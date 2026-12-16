@@ -51,8 +51,16 @@ impl Report {
 
 pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Report, String> {
     let fork = git::merge_base(root, base_ref, head_ref.unwrap_or("HEAD"));
-    let changed = git::changed_files(root, &fork, head_ref)?;
-    let mut hunks = git::hunks(root, &fork, head_ref)?;
+    let source = git::Source::for_head(root, head_ref);
+    // Independent git calls run side by side; the file list and diff size are only needed later.
+    let (changed, hunks, paths, diff_bytes) = std::thread::scope(|s| {
+        let hunks = s.spawn(|| git::hunks(root, &fork, head_ref));
+        let paths = s.spawn(|| git::list_files(root, source));
+        let diff_bytes = s.spawn(|| git::diff_bytes(root, &fork, head_ref));
+        let changed = git::changed_files(root, &fork, head_ref);
+        (changed, hunks.join().expect("git thread"), paths.join().expect("git thread"), diff_bytes.join().expect("git thread"))
+    });
+    let (changed, mut hunks) = (changed?, hunks?);
 
     // All base and head versions in one `git cat-file` (the working tree is read from disk).
     let mut specs = Vec::new();
@@ -114,7 +122,7 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         });
     }
 
-    let graph = Graph::build(root, head_ref, &overrides);
+    let graph = Graph::build(root, source, paths, &overrides);
     for f in &mut files {
         f.impacted = graph.impacted(&f.path);
     }
@@ -137,7 +145,7 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         risk,
         tests_touched,
         blast: blast.into_iter().collect(),
-        diff_bytes: git::diff_bytes(root, &fork, head_ref),
+        diff_bytes,
         graph,
     })
 }

@@ -303,6 +303,20 @@ fn head_mode_reads_the_commit_not_the_checkout() {
 }
 
 #[test]
+fn head_fast_path_matches_the_commit() {
+    let r = feature_repo("fast-path");
+    let committed = r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+    // Clean checkout of `feature`: an untracked caller is not part of the commit.
+    r.write("src/jobs/scratch.ts", "import { calculatePrice } from '../lib/pricing';\nexport const s = calculatePrice(3, 'USD');\n");
+    let with_untracked = r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+    assert_eq!(with_untracked, committed);
+    // A modified tracked file: the working tree no longer matches, so the tree must be used.
+    r.write("src/services/invoice.ts", "export const nothing = 0;\n");
+    let with_dirty = r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+    assert_eq!(with_dirty, committed);
+}
+
+#[test]
 fn working_tree_mode_respects_gitignore() {
     let r = feature_repo("gitignore");
     r.write(".gitignore", "generated/\n");

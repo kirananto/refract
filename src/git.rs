@@ -181,29 +181,59 @@ pub fn diff_bytes(root: &Path, base: &str, head: Option<&str>) -> usize {
     tracked + untracked
 }
 
-/// Files in the tree of `rev`, or tracked plus untracked (not ignored) files of the working tree.
-pub fn list_files(root: &Path, rev: Option<&str>) -> Vec<String> {
-    let out = match rev {
-        Some(r) => run(root, &["ls-tree", "-r", "-z", "--name-only", r]),
-        None => run(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
+/// Where file contents come from: a commit's tree, or the working tree (with or without
+/// untracked, non-ignored files).
+#[derive(Clone, Copy, Debug)]
+pub enum Source<'a> {
+    Tree(&'a str),
+    WorkTree { untracked: bool },
+}
+
+impl<'a> Source<'a> {
+    /// The tree of `head`, or the working tree when there is no head. When `head` is the
+    /// checked-out commit and no tracked file is modified, the working tree has the same
+    /// content and is much faster to search.
+    pub fn for_head(root: &Path, head: Option<&'a str>) -> Source<'a> {
+        let Some(h) = head else { return Source::WorkTree { untracked: true } };
+        let ids = run(root, &["rev-parse", &format!("{h}^{{commit}}"), "HEAD^{commit}"]).unwrap_or_default();
+        let ids: Vec<&str> = ids.lines().collect();
+        let same = ids.len() == 2 && ids[0] == ids[1];
+        if same && run(root, &["diff", "--quiet", "HEAD", "--"]).is_ok() {
+            Source::WorkTree { untracked: false }
+        } else {
+            Source::Tree(h)
+        }
+    }
+}
+
+/// Every file path of `source`.
+pub fn list_files(root: &Path, source: Source) -> Vec<String> {
+    let out = match source {
+        Source::Tree(r) => run(root, &["ls-tree", "-r", "-z", "--name-only", r]),
+        Source::WorkTree { untracked: true } => run(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
+        Source::WorkTree { untracked: false } => run(root, &["ls-files", "-z", "--cached"]),
     };
     out.unwrap_or_default().split('\0').filter(|p| !p.is_empty()).map(String::from).collect()
 }
 
-/// Files (in the tree of `rev`, or the working tree) whose text contains any of `needles`,
-/// limited to `pathspecs`. One `git grep` process, which is fast and multi-threaded.
-pub fn grep_files(root: &Path, rev: Option<&str>, needles: &[&str], pathspecs: &[&str]) -> Vec<String> {
+/// Files of `source` whose text contains any of `needles`, limited to `pathspecs`.
+/// One `git grep` process, which is fast and multi-threaded.
+pub fn grep_files(root: &Path, source: Source, needles: &[&str], pathspecs: &[&str]) -> Vec<String> {
     if needles.is_empty() {
         return Vec::new();
     }
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(root).args(["-c", "core.quotepath=off", "grep", "-l", "-z", "-F", "-I"]);
-    if rev.is_none() {
+    if let Source::WorkTree { untracked: true } = source {
         cmd.arg("--untracked");
     }
     for n in needles {
         cmd.arg("-e").arg(n);
     }
+    let rev = match source {
+        Source::Tree(r) => Some(r),
+        Source::WorkTree { .. } => None,
+    };
     cmd.args(rev);
     cmd.arg("--").args(pathspecs);
     // Exit status 1 means "no match"; anything unexpected also yields no files.

@@ -46,18 +46,18 @@ const SOURCE_SPECS: [&str; 9] = ["*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.c
 
 impl Graph {
     /// Builds the part of the import graph that matters for `changed`: the changed files and
-    /// everything that transitively imports them. Files come from the tree of `rev` (or the
-    /// working tree, honoring .gitignore); `changed` maps changed paths to their content (head
+    /// everything that transitively imports them. Files come from `source` (a commit's tree, or
+    /// the working tree honoring .gitignore), and `paths` lists all of them; `changed` maps changed paths to their content (head
     /// version, or base version for deleted files).
     ///
     /// Rather than parsing the whole repo, each round asks `git grep` for files that mention a
     /// module name of the current frontier (an importer must spell it out), parses only those,
     /// and keeps the ones whose imports really resolve into the reached set.
-    pub fn build(root: &Path, rev: Option<&str>, changed: &BTreeMap<String, String>) -> Graph {
+    pub fn build(root: &Path, source: git::Source, paths: Vec<String>, changed: &BTreeMap<String, String>) -> Graph {
         let mut g = Graph::default();
-        g.paths = git::list_files(root, rev).into_iter().filter(|p| Lang::of(p).is_some() && !skipped(p)).collect();
+        g.paths = paths.into_iter().filter(|p| Lang::of(p).is_some() && !skipped(p)).collect();
         g.paths.extend(changed.keys().filter(|p| Lang::of(p).is_some()).cloned());
-        g.go_module = read_many(root, rev, &["go.mod".to_string()])
+        g.go_module = read_many(root, source, &["go.mod".to_string()])
             .pop()
             .flatten()
             .and_then(|s| s.lines().find_map(|l| l.trim().strip_prefix("module ").map(|m| m.trim().to_string())));
@@ -74,15 +74,22 @@ impl Graph {
         while !frontier.is_empty() {
             let tokens: BTreeSet<String> = frontier.iter().filter_map(|p| module_token(p)).collect();
             let needles: Vec<&str> = tokens.iter().map(String::as_str).collect();
-            let hits: Vec<String> = git::grep_files(root, rev, &needles, &SOURCE_SPECS)
+            let hits: Vec<String> = git::grep_files(root, source, &needles, &SOURCE_SPECS)
                 .into_iter()
                 .filter(|p| g.paths.contains(p) && !g.nodes.contains_key(p))
                 .collect();
-            for (p, text) in hits.iter().zip(read_many(root, rev, &hits)) {
-                if let (Some(lang), Some(text)) = (Lang::of(p), text) {
-                    g.nodes.insert(p.clone(), Node { parsed: parser::parse(lang, p, &text), content: text });
-                    pending.insert(p.clone());
-                }
+            let texts = read_many(root, source, &hits);
+            let candidates: Vec<(String, Lang, String)> = hits
+                .into_iter()
+                .zip(texts)
+                .filter_map(|(p, text)| {
+                    let (lang, text) = (Lang::of(&p)?, text?);
+                    may_import(lang, &text, &needles).then_some((p, lang, text))
+                })
+                .collect();
+            for (p, parsed, content) in parse_all(candidates) {
+                pending.insert(p.clone());
+                g.nodes.insert(p, Node { parsed, content });
             }
             // A parsed file joins once one of its imports lands in the reached set; repeat,
             // since a file may import something that only joined this round.
@@ -323,12 +330,51 @@ fn module_token(path: &str) -> Option<String> {
     }
 }
 
-/// File texts from the tree of `rev`, or from disk for the working tree.
-fn read_many(root: &Path, rev: Option<&str>, paths: &[String]) -> Vec<Option<String>> {
-    match rev {
-        Some(r) => git::cat_files(root, &paths.iter().map(|p| format!("{r}:{p}")).collect::<Vec<_>>()),
-        None => paths.iter().map(|p| read_text(&root.join(p))).collect(),
+/// File texts from a commit's tree, or from disk for the working tree.
+fn read_many(root: &Path, source: git::Source, paths: &[String]) -> Vec<Option<String>> {
+    match source {
+        git::Source::Tree(r) => git::cat_files(root, &paths.iter().map(|p| format!("{r}:{p}")).collect::<Vec<_>>()),
+        git::Source::WorkTree { .. } => paths.iter().map(|p| read_text(&root.join(p))).collect(),
     }
+}
+
+/// Whether a module name appears where the parser looks for imports: a quoted specifier
+/// (TS/JS, Go), or an `import`/`from` statement (Python). Rust `use` lists can span lines,
+/// so Rust files always pass. A cheap test that skips parsing most `git grep` hits.
+fn may_import(lang: Lang, text: &str, names: &[&str]) -> bool {
+    if lang == Lang::Rs {
+        return true;
+    }
+    text.lines().any(|l| {
+        let t = l.trim_start();
+        let shaped = match lang {
+            Lang::Py => t.starts_with("import ") || t.starts_with("from "),
+            _ => t.contains(['\'', '"', '`']),
+        };
+        shaped && names.iter().any(|n| t.contains(n))
+    })
+}
+
+/// Parses files on all cores, keeping input order.
+fn parse_all(files: Vec<(String, Lang, String)>) -> Vec<(String, Parsed, String)> {
+    let parse = |(p, lang, text): (String, Lang, String)| {
+        let parsed = parser::parse(lang, &p, &text);
+        (p, parsed, text)
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    if files.len() < 64 || threads < 2 {
+        return files.into_iter().map(parse).collect();
+    }
+    let size = files.len().div_ceil(threads);
+    let mut chunks: Vec<Vec<(String, Lang, String)>> = Vec::new();
+    let mut it = files.into_iter().peekable();
+    while it.peek().is_some() {
+        chunks.push(it.by_ref().take(size).collect());
+    }
+    std::thread::scope(|s| {
+        let handles: Vec<_> = chunks.into_iter().map(|c| s.spawn(move || c.into_iter().map(parse).collect::<Vec<_>>())).collect();
+        handles.into_iter().flat_map(|h| h.join().expect("parser thread panicked")).collect()
+    })
 }
 
 fn parent(p: &str) -> &str {
