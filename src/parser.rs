@@ -12,6 +12,8 @@ pub enum Lang {
     Py,
     Rs,
     Go,
+    Java,
+    Kt,
 }
 
 impl Lang {
@@ -22,6 +24,8 @@ impl Lang {
             "py" => Some(Lang::Py),
             "rs" => Some(Lang::Rs),
             "go" => Some(Lang::Go),
+            "java" => Some(Lang::Java),
+            "kt" => Some(Lang::Kt),
             _ => None,
         }
     }
@@ -87,6 +91,23 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
         Lang::Py => py_imports(&lines),
         Lang::Rs => rs_imports(&lines),
         Lang::Go => go_imports(&lines),
+        Lang::Java | Lang::Kt => jvm_imports(&lines),
+    };
+    let jvm = matches!(lang, Lang::Java | Lang::Kt);
+    // Brace depth at the start of each line: JVM members are declared at depth 1.
+    let depths: Vec<i32> = if jvm {
+        let mut lex = Lex::default();
+        let mut d = 0;
+        lines
+            .iter()
+            .map(|l| {
+                let at = d;
+                d += lex.code(lang, l).chars().map(|c| (c == '{') as i32 - (c == '}') as i32).sum::<i32>();
+                at
+            })
+            .collect()
+    } else {
+        Vec::new()
     };
     let mut symbols = Vec::new();
     let mut impl_ty = None;
@@ -96,15 +117,27 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
             Lang::Py => py_decl(lines[i]),
             Lang::Rs => rs_decl(lines[i], &mut impl_ty),
             Lang::Go => go_decl(lines[i]),
+            Lang::Java | Lang::Kt => jvm_decl(lang, lines[i], depths[i], &mut impl_ty),
         };
         let Some((mut kind, name)) = decl else { continue };
-        let (sig, end) = extent(lang, &lines, i);
+        let (mut sig, end) = extent(lang, &lines, i);
         if kind == "const" && (sig.contains("=>") || sig.contains("function")) {
             kind = "fn";
+        }
+        if lang == Lang::Kt && matches!(kind, "fn" | "method") {
+            // An expression body (`fun f(a: Int) = a + 1`) is not part of the signature.
+            sig = kotlin_head(&sig).to_string();
         }
         symbols.push(Symbol { name, kind, sig, line: i + 1, body: fnv(&lines[i..=end]) });
     }
     let mut routes = find_routes(&lines);
+    if jvm {
+        for r in jvm_routes(&lines) {
+            if !routes.contains(&r) {
+                routes.push(r);
+            }
+        }
+    }
     // Next.js app router: `app/**/route.ts` exporting GET/POST/... handlers.
     let file = path.rsplit('/').next().unwrap_or(path);
     if lang == Lang::Ts && file.starts_with("route.") {
@@ -161,7 +194,8 @@ pub fn diff_symbols(base: &Parsed, head: &Parsed) -> Vec<SymbolDelta> {
     out
 }
 
-/// Parameter names only: `function f(a: number, b = 2)` → `(a, b)`; `func F(a int)` → `(a)`.
+/// Parameter names only: `function f(a: number, b = 2)` → `(a, b)`; `func F(a int)` → `(a)`;
+/// `void f(int a)` → `(a)`.
 pub fn short_params(sig: &str) -> String {
     // Go methods: skip the receiver `func (s *S) Name(...)`.
     let from = if sig.starts_with("func (") { sig.find(')').map_or(0, |i| i + 1) } else { 0 };
@@ -205,7 +239,9 @@ pub fn short_params(sig: &str) -> String {
         .map(|p| match p.find(':') {
             Some(i) if !p.starts_with('{') => p[..i].trim(),
             _ if p.starts_with('{') => p.split(':').next().unwrap_or(p).trim(),
-            _ => p.split_whitespace().next().unwrap_or(p),
+            // Go writes `name Type`; Java and C-likes write `Type name`.
+            _ if sig.starts_with("func") => p.split_whitespace().next().unwrap_or(p),
+            _ => p.split_whitespace().last().unwrap_or(p),
         })
         .collect();
     format!("({})", names.join(", "))
@@ -399,6 +435,130 @@ fn go_decl(line: &str) -> Option<(&'static str, String)> {
         "type"
     };
     exported(name).then(|| (kind, name.to_string()))
+}
+
+/// Java and Kotlin: top-level types (and Kotlin top-level functions and properties) at depth 0,
+/// public members of the current type at depth 1 as `Type.member`. `cls` tracks that type.
+fn jvm_decl(lang: Lang, line: &str, depth: i32, cls: &mut Option<String>) -> Option<(&'static str, String)> {
+    if depth > 1 {
+        return None;
+    }
+    let mut t = line.trim();
+    // Leading annotations: `@Override`, `@GetMapping("/x")`.
+    while let Some(r) = t.strip_prefix('@') {
+        let name = ident(r);
+        let mut rest = &r[name.len()..];
+        while let Some(x) = rest.strip_prefix('.') {
+            rest = &x[ident(x).len()..];
+        }
+        if rest.starts_with('(') {
+            let close = rest.find(')')?;
+            rest = &rest[close + 1..];
+        }
+        t = rest.trim_start();
+    }
+    const MODS: [&str; 26] = [
+        "public", "protected", "private", "internal", "abstract", "final", "static", "sealed", "non-sealed",
+        "strictfp", "synchronized", "default", "native", "open", "data", "inline", "value", "suspend", "tailrec",
+        "operator", "infix", "external", "override", "const", "lateinit", "inner",
+    ];
+    let mut mods = Vec::new();
+    loop {
+        let w = t.split_whitespace().next().unwrap_or("");
+        if !MODS.contains(&w) {
+            break;
+        }
+        mods.push(w);
+        t = t[w.len()..].trim_start();
+    }
+    // Kotlin `enum class`, `annotation class`, `fun interface`.
+    for q in ["enum class ", "annotation class ", "fun interface "] {
+        if let Some(r) = t.strip_prefix(q) {
+            t = r;
+            mods.push(if q.starts_with("fun") { "interface" } else { "class" });
+        }
+    }
+    let has = |m: &str| mods.contains(&m);
+    const TYPES: [(&str, &str); 6] =
+        [("class ", "class"), ("interface ", "interface"), ("enum ", "enum"), ("record ", "record"), ("object ", "object"), ("@interface ", "interface")];
+    let ty = TYPES.iter().find_map(|(p, k)| t.strip_prefix(p).map(|r| (*k, r))).or_else(|| {
+        mods.iter().find(|m| **m == "class" || **m == "interface").map(|m| (if *m == "class" { "class" } else { "interface" }, t))
+    });
+    let private = has("private") || (lang == Lang::Java && depth == 1 && !has("public") && !has("protected"));
+    if depth == 0 {
+        if let Some((kind, rest)) = ty {
+            let name = ident(rest.trim_start());
+            if name.is_empty() {
+                return None;
+            }
+            *cls = Some(name.to_string());
+            return (!has("private")).then(|| (kind, name.to_string()));
+        }
+        if lang != Lang::Kt || has("private") {
+            return None;
+        }
+        let (kind, rest) = if let Some(r) = t.strip_prefix("fun ") {
+            ("fn", r)
+        } else if let Some(r) = t.strip_prefix("val ").or_else(|| t.strip_prefix("var ")) {
+            ("const", r)
+        } else if let Some(r) = t.strip_prefix("typealias ") {
+            ("type", r)
+        } else {
+            return None;
+        };
+        return kotlin_name(rest).map(|n| (kind, n.to_string()));
+    }
+    // depth 1: members of the current top-level type.
+    let owner = cls.as_deref()?;
+    if ty.is_some() || private || has("protected") {
+        return None;
+    }
+    let name = match lang {
+        Lang::Kt => kotlin_name(t.strip_prefix("fun ")?)?,
+        _ => {
+            let open = t.find('(')?;
+            if t[..open].contains('=') {
+                return None;
+            }
+            let name = ident(t[..open].split_whitespace().last()?);
+            if name.is_empty() || ["if", "for", "while", "switch", "catch", "return", "new", "synchronized"].contains(&name) {
+                return None;
+            }
+            name
+        }
+    };
+    Some(("method", format!("{owner}.{name}")))
+}
+
+/// The name in a Kotlin `fun`/`val` header: skips type parameters and an extension receiver.
+fn kotlin_name(rest: &str) -> Option<&str> {
+    let mut r = rest.trim_start();
+    if r.starts_with('<') {
+        let mut depth = 0;
+        let end = r.char_indices().find(|&(_, c)| {
+            depth += (c == '<') as i32 - (c == '>') as i32;
+            depth == 0
+        })?;
+        r = r[end.0 + 1..].trim_start();
+    }
+    let head = &r[..r.find(['(', ':', '=']).unwrap_or(r.len())];
+    let name = ident(head.rsplit('.').next()?.trim());
+    (!name.is_empty()).then_some(name)
+}
+
+/// A Kotlin function header without its expression body.
+fn kotlin_head(sig: &str) -> &str {
+    let Some(open) = sig.find('(') else { return sig };
+    let mut depth = 0;
+    for (i, c) in sig[open..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            '=' if depth == 0 => return sig[..open + i].trim_end(),
+            _ => {}
+        }
+    }
+    sig
 }
 
 // ---------------------------------------------------------------- extents
@@ -705,6 +865,30 @@ fn go_imports(lines: &[&str]) -> Vec<String> {
     out
 }
 
+/// `import a.b.C`, `import static a.b.C.m;`, `import a.b.*`, `import a.b.C as D`, plus
+/// `pkg::<package>` for the classes of the same package, which need no import.
+fn jvm_imports(lines: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for l in lines {
+        let t = l.trim();
+        if let Some(r) = t.strip_prefix("package ") {
+            out.push(format!("pkg::{}", r.trim_end_matches(';').trim()));
+        } else if let Some(r) = t.strip_prefix("import ") {
+            let r = r.strip_prefix("static ").unwrap_or(r);
+            let spec = r.split(" as ").next().unwrap_or(r).trim().trim_end_matches(';').trim();
+            if !spec.is_empty() {
+                out.push(spec.to_string());
+            }
+        }
+    }
+    if !out.iter().any(|i| i.starts_with("pkg::")) {
+        out.push("pkg::".to_string());
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 // ---------------------------------------------------------------- routes
 
 const VERBS: [&str; 7] = ["get", "post", "put", "patch", "delete", "options", "head"];
@@ -747,6 +931,56 @@ fn find_routes(lines: &[&str]) -> Vec<Route> {
                 verb_in(&args[end + 2..]).unwrap_or_else(|| "ANY".to_string())
             };
             out.push(Route { method, path: line[start..start + end].to_string(), line: i + 1 });
+        }
+    }
+    out
+}
+
+/// Spring (`@GetMapping`, `@RequestMapping`), JAX-RS (`@GET` + `@Path`) and Ktor (`get("/x") {`).
+/// A class-level `@RequestMapping`/`@Path` (written at column 0) prefixes the member paths.
+fn jvm_routes(lines: &[&str]) -> Vec<Route> {
+    let quoted = |s: &str| {
+        let a = s.find('"')?;
+        let b = s[a + 1..].find('"')?;
+        Some(s[a + 1..a + 1 + b].to_string())
+    };
+    let join = |prefix: &str, p: &str| {
+        let p = format!("{}/{}", prefix.trim_end_matches('/'), p.trim_start_matches('/'));
+        if p.len() > 1 { p.trim_end_matches('/').to_string() } else { p }
+    };
+    let mut prefix = String::new();
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim_start();
+        let top = t.len() == line.len();
+        if top && (t.starts_with("@RequestMapping") || t.starts_with("@Path(")) {
+            prefix = quoted(t).unwrap_or_default();
+            continue;
+        }
+        let spring = ["Get", "Post", "Put", "Patch", "Delete", "Request"].iter().find_map(|v| {
+            let r = t.strip_prefix('@')?.strip_prefix(v)?.strip_prefix("Mapping")?;
+            (!r.starts_with(|c: char| c.is_alphanumeric())).then_some((*v, r))
+        });
+        let route = if let Some((verb, args)) = spring {
+            let method = match verb {
+                "Request" => VERBS
+                    .iter()
+                    .map(|v| v.to_ascii_uppercase())
+                    .find(|v| args.contains(&format!("RequestMethod.{v}")))
+                    .unwrap_or_else(|| "ANY".to_string()),
+                v => v.to_ascii_uppercase(),
+            };
+            Some((method, quoted(args).unwrap_or_default()))
+        } else if let Some(v) = VERBS.iter().map(|v| v.to_ascii_uppercase()).find(|v| t.strip_prefix('@').and_then(|r| r.strip_prefix(v.as_str())).is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '('))) {
+            // JAX-RS: the path is a nearby `@Path("...")`, or only the class prefix.
+            let near = lines[i.saturating_sub(3)..(i + 4).min(lines.len())].iter().filter(|l| l.starts_with(char::is_whitespace));
+            Some((v, near.filter_map(|l| l.trim().strip_prefix("@Path(").and_then(quoted)).next().unwrap_or_default()))
+        } else {
+            // Ktor routing DSL.
+            VERBS.iter().find_map(|v| t.strip_prefix(v)?.strip_prefix("(\"/").map(|_| (v.to_ascii_uppercase(), quoted(t).unwrap_or_default())))
+        };
+        if let Some((method, path)) = route {
+            out.push(Route { method, path: join(&prefix, &path), line: i + 1 });
         }
     }
     out
@@ -827,6 +1061,37 @@ mod tests {
         assert_eq!(p.imports, vec!["example.com/shop/internal/db", "fmt"]);
         assert_eq!(names(&p), vec!["Server", "Server.Routes"]);
         assert_eq!(p.routes, vec![Route { method: "ANY".into(), path: "/orders".into(), line: 13 }]);
+    }
+
+    #[test]
+    fn java() {
+        let src = "package com.shop.api;\n\nimport com.shop.pricing.PriceCalculator;\nimport static com.shop.util.Strings.slug;\nimport com.shop.model.*;\n\n\
+            @RestController\n@RequestMapping(\"/api/orders\")\npublic class OrderController {\n    private final Repo repo;\n\n\
+            public OrderController(Repo repo) {\n        this.repo = repo;\n    }\n\n    @PostMapping(\"/{id}/refund\")\n\
+            public ResponseEntity<Order> refund(@PathVariable long id,\n                                        @RequestBody Req req) {\n\
+            if (id > 0) { return ok(); }\n        return null;\n    }\n\n    @GetMapping\n    public List<Order> list() { return repo.all(); }\n\n\
+            private void helper() {}\n    static int count = 0;\n}\n";
+        let p = parse(Lang::Java, "src/main/java/com/shop/api/OrderController.java", src);
+        assert_eq!(p.imports, vec!["com.shop.model.*", "com.shop.pricing.PriceCalculator", "com.shop.util.Strings.slug", "pkg::com.shop.api"]);
+        assert_eq!(names(&p), vec!["OrderController", "OrderController.OrderController", "OrderController.refund", "OrderController.list"]);
+        assert_eq!(p.symbols[2].sig, "public ResponseEntity<Order> refund(@PathVariable long id, @RequestBody Req req)");
+        assert_eq!(short_params(&p.symbols[2].sig), "(id, req)");
+        let routes: Vec<(String, String)> = p.routes.iter().map(|r| (r.method.clone(), r.path.clone())).collect();
+        assert_eq!(routes, vec![("POST".into(), "/api/orders/{id}/refund".into()), ("GET".into(), "/api/orders".into())]);
+    }
+
+    #[test]
+    fn kotlin() {
+        let src = "package com.shop.util\n\nimport com.shop.model.Order as O\n\nfun slugify(s: String, sep: Char = '-'): String = s.lowercase()\n\
+            fun <T> List<T>.second(): T = this[1]\nprivate fun hidden() = 1\nconst val MAX = 3\n\ndata class Money(val cents: Long) {\n\
+            fun plus(o: Money) = Money(cents + o.cents)\n    private fun check() {}\n    companion object {\n        fun zero() = Money(0)\n    }\n}\n\n\
+            fun Route.orders() {\n    get(\"/orders\") { call.respond(list()) }\n}\n";
+        let p = parse(Lang::Kt, "src/main/kotlin/com/shop/util/Strings.kt", src);
+        assert_eq!(p.imports, vec!["com.shop.model.Order", "pkg::com.shop.util"]);
+        assert_eq!(names(&p), vec!["slugify", "second", "MAX", "Money", "Money.plus", "orders"]);
+        assert_eq!(p.symbols[0].sig, "fun slugify(s: String, sep: Char = \"\"): String");
+        assert_eq!(short_params(&p.symbols[0].sig), "(s, sep)");
+        assert_eq!(p.routes, vec![Route { method: "GET".into(), path: "/orders".into(), line: 19 }]);
     }
 
     #[test]

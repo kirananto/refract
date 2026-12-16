@@ -3,7 +3,7 @@
 **See what a pull request really touches before anyone reviews it, and give AI reviewers the facts in a fraction of the tokens.**
 
 `refract` is a single Rust binary with **zero dependencies** (only `std`). It shells out to `git`, parses
-TypeScript/JavaScript, Python, Rust and Go, builds a repo-wide import graph, and projects the diff into:
+TypeScript/JavaScript, Python, Rust, Go, Java and Kotlin, builds a repo-wide import graph, and projects the diff into:
 
 | Format | For |
 | --- | --- |
@@ -149,7 +149,7 @@ workflow with `permissions: security-events: write`:
 ## What it checks
 
 **Security**
-- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session` nearby
+- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS, Spring, JAX-RS, Ktor, Javalin) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session`/`@Secured`/`@RolesAllowed` nearby or on the class
 - Hardcoded secrets: AWS keys, private key headers, provider tokens (GitHub, GitLab, Slack, Stripe live,
   OpenAI, Anthropic, Google, npm, SendGrid), JWTs, database/queue URLs with an embedded password,
   bearer tokens, high-entropy values assigned to secret-like names. UUIDs, git SHAs, placeholders, lockfiles and test fixtures are ignored, and evidence is masked.
@@ -210,7 +210,9 @@ install refract from.
   needs to review a summarized file's behavior must read that file's hunks.
 - The parser is lexical rather than a full AST: it reads declarations at the start of a line and
   counts brackets. A "caller" is a file that imports the changed module and names the symbol.
-- Cycle detection skips Rust, where modules in a crate may reference each other.
+- Cycle detection skips Rust, Java and Kotlin, where modules and classes may reference each other.
+- Java/Kotlin packages are matched to directories (`com/shop/api`), the usual layout. Same-package
+  classes count as dependencies when the file names them.
 
 ## Development
 

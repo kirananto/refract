@@ -39,10 +39,21 @@ pub struct Graph {
     /// file → files that import it
     pub rdeps: BTreeMap<String, BTreeSet<String>>,
     go_module: Option<String>,
+    /// Java/Kotlin files by file stem and by directory name, for package lookups.
+    jvm_by_stem: BTreeMap<String, Vec<String>>,
+    jvm_by_dir: BTreeMap<String, Vec<String>>,
 }
 
-/// Pathspecs of the source files refract parses.
-const SOURCE_SPECS: [&str; 9] = ["*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.cjs", "*.py", "*.rs", "*.go"];
+/// Pathspecs of the files that can import a file of `lang`: the same language family.
+fn importer_specs(lang: Lang) -> &'static [&'static str] {
+    match lang {
+        Lang::Ts => &["*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.cjs"],
+        Lang::Py => &["*.py"],
+        Lang::Rs => &["*.rs"],
+        Lang::Go => &["*.go"],
+        Lang::Java | Lang::Kt => &["*.java", "*.kt"],
+    }
+}
 
 impl Graph {
     /// Builds the part of the import graph that matters for `changed`: the changed files and
@@ -57,6 +68,14 @@ impl Graph {
         let mut g = Graph::default();
         g.paths = paths.into_iter().filter(|p| Lang::of(p).is_some() && !skipped(p)).collect();
         g.paths.extend(changed.keys().filter(|p| Lang::of(p).is_some()).cloned());
+        for p in &g.paths {
+            if matches!(Lang::of(p), Some(Lang::Java | Lang::Kt)) {
+                let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
+                g.jvm_by_stem.entry(stem.to_string()).or_default().push(p.clone());
+                let dir = parent(p).rsplit('/').next().unwrap_or("");
+                g.jvm_by_dir.entry(dir.to_string()).or_default().push(p.clone());
+            }
+        }
         g.go_module = read_many(root, source, &["go.mod".to_string()])
             .pop()
             .flatten()
@@ -72,11 +91,20 @@ impl Graph {
         let mut reached: BTreeSet<String> = frontier.iter().cloned().collect();
         let mut pending: BTreeSet<String> = BTreeSet::new();
         while !frontier.is_empty() {
-            let tokens: BTreeSet<String> = frontier.iter().filter_map(|p| module_token(p)).collect();
-            let needles: Vec<&str> = tokens.iter().map(String::as_str).collect();
-            let hits: Vec<String> = git::grep_files(root, source, &needles, &SOURCE_SPECS)
-                .into_iter()
+            // One search per language family, so a TS module name does not pull in Kotlin files.
+            let mut by_specs: BTreeMap<&[&str], BTreeSet<String>> = BTreeMap::new();
+            for p in &frontier {
+                if let (Some(lang), Some(t)) = (Lang::of(p), module_token(p)) {
+                    by_specs.entry(importer_specs(lang)).or_default().insert(t);
+                }
+            }
+            let needles: Vec<&str> = by_specs.values().flatten().map(String::as_str).collect();
+            let hits: Vec<String> = by_specs
+                .iter()
+                .flat_map(|(specs, tokens)| git::grep_files(root, source, &tokens.iter().map(String::as_str).collect::<Vec<_>>(), specs))
                 .filter(|p| g.paths.contains(p) && !g.nodes.contains_key(p))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
                 .collect();
             let texts = read_many(root, source, &hits);
             let candidates: Vec<(String, Lang, String)> = hits
@@ -203,6 +231,7 @@ impl Graph {
                 }
                 vec![]
             }
+            Lang::Java | Lang::Kt => self.resolve_jvm(from, spec),
             Lang::Go => {
                 let Some(rel) = self.go_module.as_deref().and_then(|m| spec.strip_prefix(m)) else { return vec![] };
                 if !rel.is_empty() && !rel.starts_with('/') {
@@ -216,6 +245,59 @@ impl Graph {
                     .collect()
             }
         }
+    }
+
+    /// Java/Kotlin: an import names a class (file `a/b/C.java` under any source root), a static
+    /// member or nested class of one, a whole package (`a.b.*`), or a Kotlin top-level
+    /// declaration in a package. `pkg::` stands for same-package classes, which need no import:
+    /// those the file mentions by class name, or by a top-level declaration name.
+    fn resolve_jvm(&self, from: &str, spec: &str) -> Vec<String> {
+        let in_dir = |p: &str, pkg: &str| {
+            let d = parent(p);
+            pkg.is_empty() || d == pkg || d.ends_with(&format!("/{pkg}"))
+        };
+        let package = |segs: &[&str]| -> Vec<String> {
+            let pkg = segs.join("/");
+            self.jvm_by_dir.get(*segs.last().unwrap_or(&"")).into_iter().flatten().filter(|p| in_dir(p, &pkg)).cloned().collect()
+        };
+        let class = |segs: &[&str]| -> Vec<String> {
+            let Some((last, pkg)) = segs.split_last() else { return vec![] };
+            let pkg = pkg.join("/");
+            self.jvm_by_stem.get(*last).into_iter().flatten().filter(|p| in_dir(p, &pkg)).cloned().collect()
+        };
+        let declares = |p: &String, name: &str| self.nodes.get(p).is_some_and(|n| n.parsed.symbols.iter().any(|s| s.name == name));
+
+        if let Some(pkg) = spec.strip_prefix("pkg::") {
+            let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+            let dir = parent(from);
+            let siblings = match pkg.rsplit('.').next().filter(|d| !d.is_empty()) {
+                Some(last) => self.jvm_by_dir.get(last).into_iter().flatten().filter(|p| parent(p) == dir).cloned().collect::<Vec<_>>(),
+                None => self.jvm_by_dir.values().flatten().filter(|p| parent(p) == dir).cloned().collect(),
+            };
+            return siblings
+                .into_iter()
+                .filter(|p| {
+                    let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
+                    mentions(content, stem)
+                        || self.nodes.get(p).is_some_and(|n| n.parsed.symbols.iter().any(|s| !s.name.contains('.') && mentions(content, &s.name)))
+                })
+                .collect();
+        }
+        let segs: Vec<&str> = spec.split('.').collect();
+        let Some((last, pkg)) = segs.split_last() else { return vec![] };
+        if *last == "*" {
+            let hit = package(pkg);
+            return if hit.is_empty() { class(pkg) } else { hit };
+        }
+        let hit = class(&segs);
+        if !hit.is_empty() {
+            return hit;
+        }
+        let hit = class(pkg);
+        if !hit.is_empty() {
+            return hit;
+        }
+        package(pkg).into_iter().filter(|p| declares(p, last)).collect()
     }
 
     /// Every file that transitively imports `file`.
@@ -260,13 +342,13 @@ impl Graph {
     }
 
     /// Cycles closed by an import edge that `changed` files did not have at the base
-    /// (`changed` pairs each file with its base-version dependencies). Rust is skipped:
-    /// modules within a crate may reference each other freely.
+    /// (`changed` pairs each file with its base-version dependencies). Rust, Java and Kotlin are
+    /// skipped: modules and classes may reference each other freely.
     pub fn new_cycles(&self, changed: &[(String, BTreeSet<String>)]) -> Vec<Vec<String>> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
         for (f, base_deps) in changed {
-            if matches!(Lang::of(f), None | Some(Lang::Rs)) {
+            if matches!(Lang::of(f), None | Some(Lang::Rs | Lang::Java | Lang::Kt)) {
                 continue;
             }
             for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t)) {
@@ -321,7 +403,8 @@ fn module_token(path: &str) -> Option<String> {
     let file = path.rsplit('/').next().unwrap_or(path);
     let stem = file.split('.').next().unwrap_or(file);
     let dir_name = parent(path).rsplit('/').next().filter(|d| !d.is_empty());
-    let by_dir = file.ends_with(".go") || matches!(stem, "index" | "__init__" | "mod" | "lib" | "main");
+    // Kotlin importers name the package (`import a.util.slugify`), not the file.
+    let by_dir = file.ends_with(".go") || file.ends_with(".kt") || matches!(stem, "index" | "__init__" | "mod" | "lib" | "main");
     match (by_dir, dir_name) {
         (true, Some(d)) => Some(d.to_string()),
         // Root-level Rust crate files are reached through `crate::`.
@@ -339,10 +422,11 @@ fn read_many(root: &Path, source: git::Source, paths: &[String]) -> Vec<Option<S
 }
 
 /// Whether a module name appears where the parser looks for imports: a quoted specifier
-/// (TS/JS, Go), or an `import`/`from` statement (Python). Rust `use` lists can span lines,
-/// so Rust files always pass. A cheap test that skips parsing most `git grep` hits.
+/// (TS/JS, Go), or an `import`/`from` statement (Python); Rust, Java and Kotlin files always
+/// pass. A cheap test that skips parsing most `git grep` hits.
 fn may_import(lang: Lang, text: &str, names: &[&str]) -> bool {
-    if lang == Lang::Rs {
+    // Rust `use` lists span lines; Java/Kotlin use same-package classes without importing them.
+    if matches!(lang, Lang::Rs | Lang::Java | Lang::Kt) {
         return true;
     }
     text.lines().any(|l| {
@@ -455,6 +539,7 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
         || file.contains(".spec.")
         || file.starts_with("test_")
         || stem.ends_with("_test")
+        || (matches!(ext, "java" | "kt") && (stem.ends_with("test") || stem.ends_with("tests")))
     {
         Layer::Tests
     } else if low.starts_with(".github/")

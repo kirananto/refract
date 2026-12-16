@@ -516,6 +516,44 @@ fn is_json(s: &str) -> bool {
     value(s.as_bytes(), &mut i) && i == s.len()
 }
 
+/// A Spring service: a signature change with callers in another package (imported) and the
+/// same package (no import), a new unguarded endpoint next to a guarded one, and a Kotlin
+/// top-level function imported by name.
+#[test]
+fn java_and_kotlin_projects_get_callers_routes_and_blast_radius() {
+    let r = Repo::new("jvm");
+    let j = "src/main/java/com/shop";
+    r.write(&format!("{j}/pricing/PriceCalculator.java"), "package com.shop.pricing;\n\npublic class PriceCalculator {\n    public static long total(long cents) {\n        return cents * 12 / 10;\n    }\n}\n");
+    r.write(&format!("{j}/pricing/Discounts.java"), "package com.shop.pricing;\n\nclass Discounts {\n    long apply(long c) {\n        return PriceCalculator.total(c) - 5;\n    }\n}\n");
+    r.write(&format!("{j}/orders/OrderService.java"), "package com.shop.orders;\n\nimport com.shop.pricing.PriceCalculator;\n\npublic class OrderService {\n    public long charge(long c) {\n        return PriceCalculator.total(c);\n    }\n}\n");
+    r.write(&format!("{j}/orders/Unrelated.java"), "package com.shop.orders;\n\npublic class Unrelated {\n    public int one() { return 1; }\n}\n");
+    r.write("src/main/kotlin/com/shop/util/Strings.kt", "package com.shop.util\n\nfun slugify(s: String): String = s.lowercase()\n");
+    r.write("src/main/kotlin/com/shop/web/Links.kt", "package com.shop.web\n\nimport com.shop.util.slugify\n\nfun link(name: String) = \"/p/\" + slugify(name)\n");
+    r.write(
+        &format!("{j}/api/AdminController.java"),
+        "package com.shop.api;\n\n@RestController\n@RequestMapping(\"/admin\")\npublic class AdminController {\n    @PreAuthorize(\"hasRole('ADMIN')\")\n    @GetMapping(\"/stats\")\n    public String stats() { return \"ok\"; }\n}\n",
+    );
+    r.commit("base");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write(&format!("{j}/pricing/PriceCalculator.java"), "package com.shop.pricing;\n\npublic class PriceCalculator {\n    public static long total(long cents, String currency) {\n        return cents * 12 / 10;\n    }\n}\n");
+    r.write("src/main/kotlin/com/shop/util/Strings.kt", "package com.shop.util\n\nfun slugify(s: String, sep: String): String = s.lowercase().replace(\" \", sep)\n");
+    r.write(
+        &format!("{j}/api/AdminController.java"),
+        "package com.shop.api;\n\n@RestController\n@RequestMapping(\"/admin\")\npublic class AdminController {\n    @PreAuthorize(\"hasRole('ADMIN')\")\n    @GetMapping(\"/stats\")\n    public String stats() { return \"ok\"; }\n\n    @PostMapping(\"/refund\")\n    public String refund(@RequestBody String id) { return id; }\n}\n",
+    );
+    r.commit("feature");
+    let b = r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+    let calc = format!("{j}/pricing/PriceCalculator.java");
+    assert!(issue(&b, "breaking-change", "PriceCalculator.total signature changed (cents) → (cents, currency) but 2 callers"), "{b}");
+    for caller in [format!("{j}/orders/OrderService.java:7"), format!("{j}/pricing/Discounts.java:5")] {
+        assert!(b.contains(&caller), "caller {caller} missing: {b}");
+    }
+    assert!(!b.contains("Unrelated.java"), "{b}");
+    assert!(issue(&b, "breaking-change", "slugify signature changed (s) → (s, sep)") && b.contains("src/main/kotlin/com/shop/web/Links.kt:5"), "{b}");
+    assert!(issue(&b, "unauth-route", "POST /admin/refund") && !b.contains("GET /admin/stats"), "{b}");
+    assert!(b.contains(&format!("M {calc} [core] ~PriceCalculator !PriceCalculator.total(cents)->(cents, currency) | 2 dependents")), "{b}");
+}
+
 #[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");

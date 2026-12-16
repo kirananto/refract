@@ -99,7 +99,7 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | --- | --- |
 | `src/main.rs` | Arg parsing, orchestration |
 | `src/git.rs` | `git` invocations: base detection, diff, file contents |
-| `src/parser.rs` | Line-based lexical parser for TS/JS, Python, Rust, Go: imports + exported symbols |
+| `src/parser.rs` | Line-based lexical parser for TS/JS, Python, Rust, Go, Java, Kotlin: imports + exported symbols |
 | `src/graph.rs` | Repo walk, reverse-import map, blast radius, cycles, layer classification |
 | `src/report.rs` | Orchestration: diff → file changes → graph → findings → `Report` |
 | `src/checks.rs` | Security / regression findings and the overall risk score |
@@ -114,9 +114,11 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
   by line. Keep it that way unless a test shows a real miss.
 - "Callers" means files that import the changed module and mention the symbol
   by name.
-- Cycle detection skips Rust (in-crate module cycles are legal).
-- The graph is built lazily: `git grep` finds files that mention a changed
-  module's name, and only those are parsed, expanding until no new importer
+- Cycle detection skips Rust, Java and Kotlin (module/class cycles are legal).
+- Java/Kotlin packages map to directories; same-package classes need no import,
+  so `pkg::` edges come from the file naming a sibling class or declaration.
+- The graph is built lazily: `git grep` finds files of the same language family
+  that mention a changed module's name, and only those are parsed, expanding until no new importer
   joins. With `--head` it reads the commit's tree; otherwise the working tree
   (honoring .gitignore). Keep `deps`/`rdeps` limited to that reached subgraph.
 

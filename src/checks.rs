@@ -180,7 +180,11 @@ fn unauth_routes(f: &FileChange, add: &mut Add) {
         }
         let i = r.line - 1;
         let window = lines[i.saturating_sub(3)..(i + 2).min(lines.len())].join("\n").to_ascii_lowercase();
-        let router_guard = lines[..i].iter().any(|l| l.contains(".use(") && has_auth(&l.to_ascii_lowercase()));
+        // A router-level `.use(auth)`, or a class-level annotation (`@PreAuthorize`, `@UseGuards`)
+        // written at column 0 above the route.
+        let router_guard = lines[..i]
+            .iter()
+            .any(|l| (l.contains(".use(") || l.starts_with('@')) && has_auth(&l.to_ascii_lowercase()));
         if !has_auth(&window) && !router_guard {
             add(
                 Severity::High,
@@ -194,7 +198,7 @@ fn unauth_routes(f: &FileChange, add: &mut Add) {
 }
 
 fn has_auth(s: &str) -> bool {
-    ["auth", "guard", "protect", "middleware", "jwt", "session", "permission", "login", "current_user"]
+    ["auth", "guard", "protect", "middleware", "jwt", "session", "permission", "login", "current_user", "secured", "rolesallowed"]
         .iter()
         .any(|w| s.contains(w))
         // `requireAuth`, `login_required`, but not `require('express')`
