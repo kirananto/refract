@@ -210,6 +210,12 @@ fn secrets(f: &FileChange, add: &mut Add) {
             add(Severity::Critical, "secret", *n, "AWS access key ID committed".into(), mask(line, k));
         } else if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
             add(Severity::Critical, "secret", *n, "Private key committed".into(), "-----BEGIN … PRIVATE KEY-----".into());
+        } else if let Some((what, severity, t)) = provider_token(line) {
+            add(severity, "secret", *n, format!("{what} committed"), mask(line, t));
+        } else if let Some(t) = jwt(line) {
+            add(Severity::High, "secret", *n, "JSON Web Token committed".into(), mask(line, t));
+        } else if let Some(pw) = url_password(line) {
+            add(Severity::High, "secret", *n, "Connection URL with an embedded password".into(), mask(line, pw));
         } else if let Some(t) = bearer(line) {
             add(Severity::High, "secret", *n, "Hardcoded bearer token".into(), mask(line, t));
         } else if let Some(v) = secret_assignment(line) {
@@ -229,6 +235,86 @@ fn aws_key(line: &str) -> Option<&str> {
         let body_ok = cand[4..].bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
         let bounded = (i == 0 || !b[i - 1].is_ascii_alphanumeric()) && !b.get(i + 20).is_some_and(|c| c.is_ascii_alphanumeric());
         (body_ok && bounded).then_some(cand)
+    })
+}
+
+/// Tokens with a provider prefix: (prefix, body characters, minimum body length, name, severity).
+const TOKENS: [(&str, fn(u8) -> bool, usize, &str, Severity); 17] = [
+    ("github_pat_", word, 60, "GitHub fine-grained token", Severity::Critical),
+    ("ghp_", alnum, 36, "GitHub personal access token", Severity::Critical),
+    ("gho_", alnum, 36, "GitHub OAuth token", Severity::Critical),
+    ("ghu_", alnum, 36, "GitHub user-to-server token", Severity::Critical),
+    ("ghs_", alnum, 36, "GitHub server-to-server token", Severity::Critical),
+    ("ghr_", alnum, 36, "GitHub refresh token", Severity::Critical),
+    ("glpat-", dashed, 20, "GitLab personal access token", Severity::Critical),
+    ("xoxb-", dashed, 20, "Slack bot token", Severity::Critical),
+    ("xoxp-", dashed, 20, "Slack user token", Severity::Critical),
+    ("xoxa-", dashed, 20, "Slack app token", Severity::Critical),
+    ("sk_live_", alnum, 20, "Stripe live secret key", Severity::Critical),
+    ("rk_live_", alnum, 20, "Stripe live restricted key", Severity::Critical),
+    ("sk-ant-", dashed, 40, "Anthropic API key", Severity::Critical),
+    ("sk-proj-", dashed, 40, "OpenAI API key", Severity::Critical),
+    ("npm_", alnum, 36, "npm access token", Severity::Critical),
+    ("AIza", dashed, 35, "Google API key", Severity::High),
+    ("SG.", dashed, 60, "SendGrid API key", Severity::Critical),
+];
+
+fn alnum(c: u8) -> bool {
+    c.is_ascii_alphanumeric()
+}
+
+fn word(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
+}
+
+fn dashed(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_' || c == b'-' || c == b'.'
+}
+
+/// The first provider token on the line that is not a documented placeholder.
+fn provider_token(line: &str) -> Option<(&'static str, Severity, &str)> {
+    let b = line.as_bytes();
+    TOKENS.iter().find_map(|&(prefix, body, min, name, severity)| {
+        line.match_indices(prefix).find_map(|(i, _)| {
+            if i > 0 && word(b[i - 1]) {
+                return None;
+            }
+            let start = i + prefix.len();
+            let len = b[start..].iter().take_while(|&&c| body(c)).count();
+            let token = &line[i..start + len];
+            (len >= min && !is_placeholder(token) && entropy(&token[prefix.len()..]) >= 3.0).then_some((name, severity, token))
+        })
+    })
+}
+
+/// `header.payload.signature`, each part base64url, header and payload starting `eyJ` (`{"`).
+fn jwt(line: &str) -> Option<&str> {
+    let b = line.as_bytes();
+    line.match_indices("eyJ").find_map(|(i, _)| {
+        if i > 0 && word(b[i - 1]) {
+            return None;
+        }
+        let len = b[i..].iter().take_while(|&&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.')).count();
+        let token = &line[i..i + len];
+        let parts: Vec<&str> = token.split('.').collect();
+        (parts.len() == 3 && parts[1].starts_with("eyJ") && parts.iter().all(|p| p.len() >= 10)).then_some(token)
+    })
+}
+
+/// The password in `scheme://user:password@host` for database and queue URLs.
+fn url_password(line: &str) -> Option<&str> {
+    const SCHEMES: [&str; 10] =
+        ["postgres://", "postgresql://", "mysql://", "mariadb://", "mongodb://", "mongodb+srv://", "redis://", "rediss://", "amqp://", "amqps://"];
+    SCHEMES.iter().find_map(|scheme| {
+        let at = line.find(scheme)? + scheme.len();
+        let rest = &line[at..];
+        let end = rest.find(|c: char| c.is_whitespace() || "'\"`".contains(c)).unwrap_or(rest.len());
+        let auth = &rest[..end];
+        let (creds, _) = auth.rsplit_once('@')?;
+        let (_, pw) = creds.split_once(':')?;
+        let fake = pw.is_empty() || pw.starts_with('$') || pw.starts_with('{') || pw.starts_with('<') || pw.starts_with('%');
+        let plain = ["password", "pass", "secret", "postgres", "root", "admin", "changeme"].contains(&pw.to_ascii_lowercase().as_str());
+        (!fake && !plain && !is_placeholder(pw)).then_some(pw)
     })
 }
 
@@ -563,6 +649,38 @@ mod tests {
         assert!(secret_assignment("deploy_token = 'e83c5163316f89bfbde7d9ab23ca2e25604af290'").is_none());
         assert!(secret_assignment("password = 'your-password-here'").is_none());
         assert!(secret_assignment("if (token === 'Zx8Qp2Lm9Rt3Vw7Kc4Nb')").is_none());
+    }
+
+    #[test]
+    fn provider_tokens() {
+        let cases = [
+            ("token = 'ghp_7Hq2Lm9Rt3Vw8Kc4Nb1Px5Zy6Ad0Fg2Hj4Kl'", "GitHub personal access token"),
+            (concat!("SLACK=xox", "b-2841727301-9917260345-Q7mWr2xPz8KdLs4Vn6Ty"), "Slack bot token"),
+            (concat!("stripe.key = \"sk_", "live_51Hq2Lm9Rt3Vw8Kc4Nb1Px5Zy\""), "Stripe live secret key"),
+            ("const k = 'sk-ant-api03-Hq2Lm9Rt3Vw8Kc4Nb1Px5Zy6Ad0Fg2Hj4Kl7Qw'", "Anthropic API key"),
+            ("OPENAI=sk-proj-Hq2Lm9Rt3Vw8Kc4Nb1Px5Zy6Ad0Fg2Hj4Kl7QwEr", "OpenAI API key"),
+            ("maps: 'AIzaSyD7Hq2Lm9Rt3Vw8Kc4Nb1Px5Zy6Ad0Fg2H'", "Google API key"),
+            (concat!("glp", "at-Hq2Lm9Rt3Vw8Kc4Nb1Px"), "GitLab personal access token"),
+        ];
+        for (line, name) in cases {
+            assert_eq!(provider_token(line).map(|t| t.0), Some(name), "{line}");
+        }
+        // Test keys, placeholders, short or embedded prefixes are not secrets.
+        for line in ["sk_test_51Hq2Lm9Rt3Vw8Kc4Nb1Px5Zy", "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "ghp_short", "the_ghp_7Hq2Lm9Rt3Vw8Kc4Nb1Px5Zy6Ad0Fg2Hj4Kl"] {
+            assert_eq!(provider_token(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn jwts_and_urls() {
+        let jwt_line = "Authorization: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U";
+        assert!(jwt(jwt_line).is_some_and(|t| t.ends_with("R8U")));
+        assert_eq!(jwt("const header = 'eyJhbGciOi';"), None);
+        assert_eq!(url_password("DATABASE_URL=postgres://app:Zq8vL2mWx9@db.internal:5432/app"), Some("Zq8vL2mWx9"));
+        assert_eq!(url_password("url: 'mongodb+srv://svc:K7pR2nV9qT@cluster0.mongodb.net/db'"), Some("K7pR2nV9qT"));
+        for line in ["postgres://app:${DB_PASSWORD}@db/app", "postgres://postgres:postgres@localhost/test", "postgres://app@db/app", "https://user:pw@example.com"] {
+            assert_eq!(url_password(line), None, "{line}");
+        }
     }
 
     #[test]

@@ -138,7 +138,9 @@ refract --base origin/main --head HEAD --out /dev/null --fail-on high   # CI gat
 
 **Security**
 - New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session` nearby
-- Hardcoded secrets: AWS keys, private key headers, bearer tokens, high-entropy values assigned to secret-like names. UUIDs, git SHAs, placeholders, lockfiles and test fixtures are ignored, and evidence is masked.
+- Hardcoded secrets: AWS keys, private key headers, provider tokens (GitHub, GitLab, Slack, Stripe live,
+  OpenAI, Anthropic, Google, npm, SendGrid), JWTs, database/queue URLs with an embedded password,
+  bearer tokens, high-entropy values assigned to secret-like names. UUIDs, git SHAs, placeholders, lockfiles and test fixtures are ignored, and evidence is masked.
 - Dangerous sinks: `eval(`, `dangerouslySetInnerHTML`, SQL built by interpolation, dynamic shell execution
 - Every new package in `package.json`, `Cargo.toml`, `requirements*.txt` or `go.mod` (slopsquatting review)
 

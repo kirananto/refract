@@ -402,6 +402,24 @@ fn refract_config_comes_from_the_base_branch() {
 }
 
 #[test]
+fn provider_tokens_jwts_and_database_urls_are_secrets() {
+    let r = Repo::new("provider-secrets");
+    r.write("deploy/env.ts", "export const region = 'eu-west-1';\n");
+    r.commit("base");
+    r.write(
+        "deploy/env.ts",
+        "export const region = 'eu-west-1';\nexport const gh = 'ghp_7Hq2Lm9Rt3Vw8Kc4Nb1Px5Zy6Ad0Fg2Hj4Kl';\nexport const db = 'postgres://app:Zq8vL2mWx9@db.internal:5432/app';\nexport const session = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';\nexport const local = 'postgres://postgres:postgres@localhost/test';\n",
+    );
+    r.commit("creds");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("#1 CRITICAL secret deploy/env.ts:2 GitHub personal access token committed"), "{b}");
+    assert!(issue(&b, "secret", "deploy/env.ts:3") && issue(&b, "secret", "deploy/env.ts:4"), "{b}");
+    assert!(!issue(&b, "secret", "deploy/env.ts:5"), "default local credentials are not a secret: {b}");
+    // Evidence is masked: the full values never appear.
+    assert!(!b.contains("7Hq2Lm9Rt3Vw8Kc4") && !b.contains("Zq8vL2mWx9") && !b.contains("dozjgNry"), "{b}");
+}
+
+#[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");
     let md = r.ok(&[]);
