@@ -179,13 +179,26 @@ fn unauth_routes(f: &FileChange, add: &mut Add) {
             continue;
         }
         let i = r.line - 1;
-        let window = lines[i.saturating_sub(3)..(i + 2).min(lines.len())].join("\n").to_ascii_lowercase();
-        // A router-level `.use(auth)`, or a class-level annotation (`@PreAuthorize`, `@UseGuards`)
-        // written at column 0 above the route.
-        let router_guard = lines[..i]
-            .iter()
-            .any(|l| (l.contains(".use(") || l.starts_with('@')) && has_auth(&l.to_ascii_lowercase()));
-        if !has_auth(&window) && !router_guard {
+        // ASP.NET minimal APIs chain the guard onto the route statement itself
+        // (`app.MapGet(...).RequireAuthorization()`), so neighbouring routes say nothing.
+        let chained = ["Get", "Post", "Put", "Patch", "Delete"].iter().any(|v| lines[i].contains(&format!(".Map{v}(")));
+        let window = if chained {
+            let end = (i + 1..lines.len()).find(|&j| !lines[j].trim_start().starts_with('.')).unwrap_or(lines.len());
+            lines[i..end].join("\n").to_ascii_lowercase()
+        } else {
+            lines[i.saturating_sub(3)..(i + 2).min(lines.len())].join("\n").to_ascii_lowercase()
+        };
+        // A router-level `.use(auth)`, or a class-level annotation (`@PreAuthorize`, `@UseGuards`,
+        // `[Authorize]`): one indented less than the route, above it.
+        let depth = |l: &str| l.len() - l.trim_start().len();
+        let router_guard = lines[..i].iter().any(|l| {
+            let t = l.trim_start();
+            (l.contains(".use(") || ((t.starts_with('@') || t.starts_with('[')) && depth(l) < depth(lines[i])))
+                && has_auth(&l.to_ascii_lowercase())
+        });
+        // An explicit opt-out (`[AllowAnonymous]`, `@PermitAll`) overrides class-level guards.
+        let anonymous = ["allowanonymous", "permitall"].iter().any(|w| window.contains(w));
+        if anonymous || (!has_auth(&window) && !router_guard) {
             add(
                 Severity::High,
                 "unauth-route",

@@ -14,6 +14,7 @@ pub enum Lang {
     Go,
     Java,
     Kt,
+    Cs,
 }
 
 impl Lang {
@@ -26,6 +27,7 @@ impl Lang {
             "go" => Some(Lang::Go),
             "java" => Some(Lang::Java),
             "kt" => Some(Lang::Kt),
+            "cs" => Some(Lang::Cs),
             _ => None,
         }
     }
@@ -94,22 +96,28 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
         Lang::Rs => rs_imports(&lines),
         Lang::Go => go_imports(&lines),
         Lang::Java | Lang::Kt => jvm_imports(&lines),
+        Lang::Cs => cs_imports(&lines),
     };
     // Go tests in the package's own directory use it without importing it.
     if lang == Lang::Go && path.ends_with("_test.go") {
         imports.push("pkg::".to_string());
     }
-    let jvm = matches!(lang, Lang::Java | Lang::Kt);
-    // Brace depth at the start of each line: JVM members are declared at depth 1.
+    let jvm = matches!(lang, Lang::Java | Lang::Kt | Lang::Cs);
+    // Brace depth at the start of each line: class members are declared at depth 1. A C# block
+    // `namespace X { ... }` does not count as a level.
     let depths: Vec<i32> = if jvm {
         let mut lex = Lex::default();
-        let mut d = 0;
+        let (mut d, mut ns) = (0, 0);
         lines
             .iter()
             .map(|l| {
-                let at = d;
+                let at = d - ns;
+                let t = l.trim();
+                if lang == Lang::Cs && t.starts_with("namespace ") && !t.ends_with(';') {
+                    ns = d + 1;
+                }
                 d += lex.code(lang, l).chars().map(|c| (c == '{') as i32 - (c == '}') as i32).sum::<i32>();
-                at
+                at.max(0)
             })
             .collect()
     } else {
@@ -123,22 +131,24 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
             Lang::Py => py_decl(lines[i]),
             Lang::Rs => rs_decl(lines[i], &mut impl_ty),
             Lang::Go => go_decl(lines[i]),
-            Lang::Java | Lang::Kt => jvm_decl(lang, lines[i], depths[i], &mut impl_ty),
+            Lang::Java | Lang::Kt | Lang::Cs => jvm_decl(lang, lines[i], depths[i], &mut impl_ty),
         };
         let Some((mut kind, name)) = decl else { continue };
         let (mut sig, end) = extent(lang, &lines, i);
         if kind == "const" && (sig.contains("=>") || sig.contains("function")) {
             kind = "fn";
         }
-        if lang == Lang::Kt && matches!(kind, "fn" | "method") {
-            // An expression body (`fun f(a: Int) = a + 1`) is not part of the signature.
-            sig = kotlin_head(&sig).to_string();
+        if matches!(lang, Lang::Kt | Lang::Cs) && matches!(kind, "fn" | "method") {
+            // An expression body (`fun f(a: Int) = a + 1`, `int F(int a) => a;`) is not part of
+            // the signature.
+            sig = without_expr_body(&sig).to_string();
         }
         symbols.push(Symbol { name, kind, sig, line: i + 1, body: fnv(&lines[i..=end]) });
     }
     let mut routes = find_routes(&lines);
     if jvm {
-        for r in jvm_routes(&lines) {
+        let extra = if lang == Lang::Cs { cs_routes(&lines) } else { jvm_routes(&lines) };
+        for r in extra {
             if !routes.contains(&r) {
                 routes.push(r);
             }
@@ -451,6 +461,11 @@ fn jvm_decl(lang: Lang, line: &str, depth: i32, cls: &mut Option<String>) -> Opt
         return None;
     }
     let mut t = line.trim();
+    // C# attributes: `[HttpGet("x")]`.
+    while t.starts_with('[') {
+        let close = t.find(']')?;
+        t = t[close + 1..].trim_start();
+    }
     // Leading annotations: `@Override`, `@GetMapping("/x")`.
     while let Some(r) = t.strip_prefix('@') {
         let name = ident(r);
@@ -464,10 +479,11 @@ fn jvm_decl(lang: Lang, line: &str, depth: i32, cls: &mut Option<String>) -> Opt
         }
         t = rest.trim_start();
     }
-    const MODS: [&str; 26] = [
+    const MODS: [&str; 36] = [
         "public", "protected", "private", "internal", "abstract", "final", "static", "sealed", "non-sealed",
         "strictfp", "synchronized", "default", "native", "open", "data", "inline", "value", "suspend", "tailrec",
-        "operator", "infix", "external", "override", "const", "lateinit", "inner",
+        "operator", "infix", "external", "override", "const", "lateinit", "inner", "partial", "readonly",
+        "unsafe", "virtual", "async", "extern", "new", "required", "file", "volatile",
     ];
     let mut mods = Vec::new();
     loop {
@@ -479,19 +495,31 @@ fn jvm_decl(lang: Lang, line: &str, depth: i32, cls: &mut Option<String>) -> Opt
         t = t[w.len()..].trim_start();
     }
     // Kotlin `enum class`, `annotation class`, `fun interface`.
-    for q in ["enum class ", "annotation class ", "fun interface "] {
+    for q in ["enum class ", "annotation class ", "fun interface ", "record struct ", "record class "] {
         if let Some(r) = t.strip_prefix(q) {
             t = r;
-            mods.push(if q.starts_with("fun") { "interface" } else { "class" });
+            mods.push(match q {
+                "fun interface " => "interface",
+                "record struct " | "record class " => "record",
+                _ => "class",
+            });
         }
     }
     let has = |m: &str| mods.contains(&m);
-    const TYPES: [(&str, &str); 6] =
-        [("class ", "class"), ("interface ", "interface"), ("enum ", "enum"), ("record ", "record"), ("object ", "object"), ("@interface ", "interface")];
+    const TYPES: [(&str, &str); 7] = [
+        ("class ", "class"),
+        ("interface ", "interface"),
+        ("enum ", "enum"),
+        ("record ", "record"),
+        ("struct ", "struct"),
+        ("object ", "object"),
+        ("@interface ", "interface"),
+    ];
     let ty = TYPES.iter().find_map(|(p, k)| t.strip_prefix(p).map(|r| (*k, r))).or_else(|| {
-        mods.iter().find(|m| **m == "class" || **m == "interface").map(|m| (if *m == "class" { "class" } else { "interface" }, t))
+        mods.iter().find_map(|m| ["class", "interface", "record"].into_iter().find(|k| k == m)).map(|k| (k, t))
     });
-    let private = has("private") || (lang == Lang::Java && depth == 1 && !has("public") && !has("protected"));
+    // Java and C# members default to package/private visibility.
+    let private = has("private") || (matches!(lang, Lang::Java | Lang::Cs) && depth == 1 && !has("public") && !has("protected"));
     if depth == 0 {
         if let Some((kind, rest)) = ty {
             let name = ident(rest.trim_start());
@@ -553,8 +581,8 @@ fn kotlin_name(rest: &str) -> Option<&str> {
     (!name.is_empty()).then_some(name)
 }
 
-/// A Kotlin function header without its expression body.
-fn kotlin_head(sig: &str) -> &str {
+/// A Kotlin or C# function header without its expression body (`= ...`, `=> ...`).
+fn without_expr_body(sig: &str) -> &str {
     let Some(open) = sig.find('(') else { return sig };
     let mut depth = 0;
     for (i, c) in sig[open..].char_indices() {
@@ -896,6 +924,42 @@ fn jvm_imports(lines: &[&str]) -> Vec<String> {
     out
 }
 
+/// `using A.B;`, `global using`, `using static A.B.C;`, `using X = A.B.C;`, plus `ns::<namespace>`
+/// for the file's own namespace, whose types need no `using`.
+fn cs_imports(lines: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for l in lines {
+        let t = l.trim();
+        let t = t.strip_prefix("global ").unwrap_or(t);
+        if let Some(r) = t.strip_prefix("namespace ") {
+            out.push(format!("ns::{}", ident_path(r)));
+        } else if let Some(r) = t.strip_prefix("using ") {
+            // Not `using (var x = ...)` or `using var x = ...` statements.
+            if !t.ends_with(';') || r.contains('(') || r.starts_with("var ") {
+                continue;
+            }
+            let r = r.strip_prefix("static ").unwrap_or(r);
+            let r = r.split_once('=').map_or(r, |(_, target)| target);
+            let spec = ident_path(r.trim());
+            if !spec.is_empty() {
+                out.push(spec.to_string());
+            }
+        }
+    }
+    if !out.iter().any(|i| i.starts_with("ns::")) {
+        out.push("ns::".to_string());
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The dotted name at the start of `s`: `A.B.C` in `A.B.C;` or `A.B {`.
+fn ident_path(s: &str) -> &str {
+    let end = s.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).unwrap_or(s.len());
+    &s[..end]
+}
+
 // ---------------------------------------------------------------- routes
 
 const VERBS: [&str; 7] = ["get", "post", "put", "patch", "delete", "options", "head"];
@@ -988,6 +1052,48 @@ fn jvm_routes(lines: &[&str]) -> Vec<Route> {
         };
         if let Some((method, path)) = route {
             out.push(Route { method, path: join(&prefix, &path), line: i + 1 });
+        }
+    }
+    out
+}
+
+/// ASP.NET: `[HttpGet("x")]` on controller actions, under a class `[Route("api/[controller]")]`,
+/// and minimal APIs `app.MapGet("/x", ...)`.
+fn cs_routes(lines: &[&str]) -> Vec<Route> {
+    let quoted = |s: &str| {
+        let a = s.find('"')?;
+        let b = s[a + 1..].find('"')?;
+        Some(s[a + 1..a + 1 + b].to_string())
+    };
+    let mut prefix = String::new();
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim_start();
+        if t.starts_with("[Route(") {
+            // A class-level route sits above a class declaration, before any member.
+            let next_decl = lines[i + 1..].iter().map(|l| l.trim()).find(|l| !l.is_empty() && !l.starts_with('['));
+            if let Some(at) = next_decl.and_then(|d| d.find("class ").map(|at| &d[at + 6..])) {
+                let class = ident(at.trim_start());
+                prefix = quoted(t).unwrap_or_default().replace("[controller]", class.strip_suffix("Controller").unwrap_or(class));
+            }
+            continue;
+        }
+        let verb = ["Get", "Post", "Put", "Patch", "Delete"].iter().find_map(|v| {
+            if let Some(r) = t.strip_prefix("[Http").and_then(|r| r.strip_prefix(v)) {
+                return (!r.starts_with(|c: char| c.is_alphanumeric())).then(|| (v.to_ascii_uppercase(), quoted(r.split(']').next().unwrap_or("")).unwrap_or_default(), true));
+            }
+            let at = t.find(&format!(".Map{v}("))?;
+            let args = &t[at + 5 + v.len()..];
+            args.trim_start().starts_with('"').then(|| (v.to_ascii_uppercase(), quoted(args).unwrap_or_default(), false))
+        });
+        if let Some((method, path, attr)) = verb {
+            let path = if attr && !path.starts_with('/') && !path.starts_with("~/") {
+                format!("{}/{}", prefix.trim_end_matches('/'), path)
+            } else {
+                path.trim_start_matches('~').to_string()
+            };
+            let path = format!("/{}", path.trim_start_matches('/').trim_end_matches('/'));
+            out.push(Route { method, path, line: i + 1 });
         }
     }
     out
@@ -1099,6 +1205,27 @@ mod tests {
         assert_eq!(p.symbols[0].sig, "fun slugify(s: String, sep: Char = \"\"): String");
         assert_eq!(short_params(&p.symbols[0].sig), "(s, sep)");
         assert_eq!(p.routes, vec![Route { method: "GET".into(), path: "/orders".into(), line: 19 }]);
+    }
+
+    #[test]
+    fn csharp() {
+        let src = "using System;\nusing Shop.Pricing;\nusing static Shop.Util.Strings;\nusing Money = Shop.Model.Money;\n\n\
+            namespace Shop.Api\n{\n    [ApiController]\n    [Route(\"api/[controller]\")]\n    public class OrdersController : ControllerBase\n    {\n\
+            private readonly IRepo _repo;\n        public int Count { get; set; }\n\n        [HttpPost(\"{id}/refund\")]\n\
+            public async Task<IActionResult> Refund(int id,\n            [FromBody] RefundRequest req)\n        {\n\
+            using (var tx = _repo.Begin()) { }\n            return Ok();\n        }\n\n        [HttpGet]\n        public int Total(int a = 1) => a * 2;\n\n\
+            void Helper() { }\n    }\n\n    internal record struct Point(int X, int Y);\n}\n";
+        let p = parse(Lang::Cs, "src/Api/OrdersController.cs", src);
+        assert_eq!(p.imports, vec!["Shop.Model.Money", "Shop.Pricing", "Shop.Util.Strings", "System", "ns::Shop.Api"]);
+        assert_eq!(names(&p), vec!["OrdersController", "OrdersController.Refund", "OrdersController.Total", "Point"]);
+        assert_eq!(p.symbols[1].sig, "public async Task<IActionResult> Refund(int id, [FromBody] RefundRequest req)");
+        assert_eq!(short_params(&p.symbols[1].sig), "(id, req)");
+        assert_eq!(p.symbols[2].sig, "public int Total(int a = 1)");
+        assert_eq!(p.symbols[3].kind, "record");
+        let routes: Vec<(&str, &str)> = p.routes.iter().map(|r| (r.method.as_str(), r.path.as_str())).collect();
+        assert_eq!(routes, vec![("POST", "/api/Orders/{id}/refund"), ("GET", "/api/Orders")]);
+        let minimal = parse(Lang::Cs, "Program.cs", "var app = builder.Build();\napp.MapPost(\"/orders\", Create).RequireAuthorization();\n");
+        assert_eq!(minimal.routes, vec![Route { method: "POST".into(), path: "/orders".into(), line: 2 }]);
     }
 
     #[test]

@@ -55,6 +55,7 @@ fn importer_specs(lang: Lang) -> &'static [&'static str] {
         Lang::Rs => &["*.rs"],
         Lang::Go => &["*.go"],
         Lang::Java | Lang::Kt => &["*.java", "*.kt"],
+        Lang::Cs => &["*.cs"],
     }
 }
 
@@ -248,6 +249,7 @@ impl Graph {
                 vec![]
             }
             Lang::Java | Lang::Kt => self.resolve_jvm(from, spec),
+            Lang::Cs => self.resolve_cs(from, spec),
             Lang::Go if spec == "pkg::" => {
                 // A same-package test: the package's files whose declarations it names.
                 let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
@@ -333,6 +335,33 @@ impl Graph {
         package(pkg).into_iter().filter(|p| declares(p, last)).collect()
     }
 
+    /// C#: `using A.B` (or the file's own namespace, `ns::A.B`) reaches the files declaring
+    /// namespace `A.B` whose types `from` names; `using static A.B.C` reaches type `C` of
+    /// `A.B`. Namespaces are not paths, so only parsed files (changed or reached) can match.
+    fn resolve_cs(&self, from: &str, spec: &str) -> Vec<String> {
+        let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+        let ns = spec.strip_prefix("ns::").unwrap_or(spec);
+        let ns_of = |n: &Node| n.parsed.imports.iter().find_map(|i| i.strip_prefix("ns::").map(String::from)).unwrap_or_default();
+        let types = |n: &Node| {
+            n.parsed
+                .symbols
+                .iter()
+                .filter(|s| !s.name.contains('.') && matches!(s.kind, "class" | "interface" | "struct" | "enum" | "record"))
+                .map(|s| s.name.clone())
+                .collect::<Vec<_>>()
+        };
+        let cs_nodes = || self.nodes.iter().filter(|(p, _)| p.as_str() != from && p.ends_with(".cs"));
+        let hits: Vec<String> = cs_nodes()
+            .filter(|(_, n)| ns_of(n) == ns && types(n).iter().any(|t| mentions(content, t)))
+            .map(|(p, _)| p.clone())
+            .collect();
+        if !hits.is_empty() || spec.starts_with("ns::") {
+            return hits;
+        }
+        let Some((outer, ty)) = ns.rsplit_once('.') else { return vec![] };
+        cs_nodes().filter(|(_, n)| ns_of(n) == outer && types(n).iter().any(|t| t == ty)).map(|(p, _)| p.clone()).collect()
+    }
+
     /// The share of source files that are tests, by path.
     pub fn test_share(&self) -> f64 {
         let tests = self.paths.iter().filter(|p| classify(p, &Parsed::default()) == Layer::Tests).count();
@@ -381,13 +410,13 @@ impl Graph {
     }
 
     /// Cycles closed by an import edge that `changed` files did not have at the base
-    /// (`changed` pairs each file with its base-version dependencies). Rust, Java and Kotlin are
-    /// skipped: modules and classes may reference each other freely.
+    /// (`changed` pairs each file with its base-version dependencies). Rust, Java, Kotlin and C#
+    /// are skipped: modules and classes may reference each other freely.
     pub fn new_cycles(&self, changed: &[(String, BTreeSet<String>)]) -> Vec<Vec<String>> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
         for (f, base_deps) in changed {
-            if matches!(Lang::of(f), None | Some(Lang::Rs | Lang::Java | Lang::Kt)) {
+            if matches!(Lang::of(f), None | Some(Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs)) {
                 continue;
             }
             for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t)) {
@@ -461,11 +490,11 @@ fn read_many(root: &Path, source: git::Source, paths: &[String]) -> Vec<Option<S
 }
 
 /// Whether a module name appears where the parser looks for imports: a quoted specifier
-/// (TS/JS, Go), or an `import`/`from` statement (Python); Rust, Java and Kotlin files always
+/// (TS/JS, Go), or an `import`/`from` statement (Python); Rust, Java, Kotlin and C# files always
 /// pass. A cheap test that skips parsing most `git grep` hits.
 fn may_import(lang: Lang, text: &str, names: &[&str]) -> bool {
-    // Rust `use` lists span lines; Java/Kotlin use same-package classes without importing them.
-    if matches!(lang, Lang::Rs | Lang::Java | Lang::Kt) {
+    // Rust `use` lists span lines; Java/Kotlin/C# use same-package classes without importing them.
+    if matches!(lang, Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs) {
         return true;
     }
     text.lines().any(|l| {
@@ -578,7 +607,8 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
         || file.contains(".spec.")
         || file.starts_with("test_")
         || stem.ends_with("_test")
-        || (matches!(ext, "java" | "kt") && (stem.ends_with("test") || stem.ends_with("tests")))
+        || (matches!(ext, "java" | "kt" | "cs") && (stem.ends_with("test") || stem.ends_with("tests")))
+        || dirs.iter().any(|d| d.ends_with(".tests") || d.ends_with(".test"))
     {
         Layer::Tests
     } else if low.starts_with(".github/")

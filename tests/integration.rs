@@ -610,6 +610,39 @@ fn test_hints_find_same_package_and_in_file_tests() {
     assert!(b.contains("M pricing/pricing.go [core] ~Discount ~Total | 1 dependent | tests: pricing_test.go\n"), "{b}");
 }
 
+/// An ASP.NET solution: a signature change with callers through `using` and in the same
+/// namespace, a test project, an `[AllowAnonymous]` action under a class-level `[Authorize]`,
+/// and minimal-API routes with and without `RequireAuthorization()`.
+#[test]
+fn csharp_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("csharp");
+    r.write("src/Shop/Pricing/PriceCalculator.cs", "namespace Shop.Pricing;\n\npublic static class PriceCalculator\n{\n    public static decimal Total(decimal cents)\n    {\n        return cents * 1.2m;\n    }\n}\n");
+    r.write("src/Shop/Pricing/Discounts.cs", "namespace Shop.Pricing;\n\ninternal class Discounts\n{\n    public decimal Apply(decimal c)\n    {\n        return PriceCalculator.Total(c) - 1;\n    }\n}\n");
+    r.write("src/Shop/Orders/OrderService.cs", "using Shop.Pricing;\n\nnamespace Shop.Orders\n{\n    public class OrderService\n    {\n        public decimal Charge(decimal c) => PriceCalculator.Total(c);\n    }\n}\n");
+    r.write("src/Shop/Orders/Unrelated.cs", "using Shop.Pricing;\n\nnamespace Shop.Orders;\n\npublic class Unrelated\n{\n    public int One() => 1;\n}\n");
+    r.write("tests/Shop.Tests/PriceCalculatorTests.cs", "using Shop.Pricing;\n\nnamespace Shop.Tests;\n\npublic class PriceCalculatorTests\n{\n    [Fact]\n    public void Totals() => Assert.Equal(12m, PriceCalculator.Total(10m));\n}\n");
+    let controller = |extra: &str| {
+        format!("namespace Shop.Api;\n\n[ApiController]\n[Route(\"api/[controller]\")]\n[Authorize]\npublic class AdminController : ControllerBase\n{{\n    [HttpGet(\"stats\")]\n    public string Stats() => \"ok\";\n{extra}}}\n")
+    };
+    r.write("src/Shop/Api/AdminController.cs", &controller(""));
+    r.write("src/Shop/Program.cs", "var app = WebApplication.Create();\napp.Run();\n");
+    r.commit("base");
+    r.write("src/Shop/Pricing/PriceCalculator.cs", "namespace Shop.Pricing;\n\npublic static class PriceCalculator\n{\n    public static decimal Total(decimal cents, string currency)\n    {\n        return cents * 1.2m;\n    }\n}\n");
+    r.write("src/Shop/Api/AdminController.cs", &controller("\n    [HttpPost(\"export\")]\n    public string Export() => \"csv\";\n\n    [AllowAnonymous]\n    [HttpPost(\"refund/{id}\")]\n    public string Refund(int id) => \"x\";\n"));
+    r.write("src/Shop/Program.cs", "var app = WebApplication.Create();\napp.MapPost(\"/orders\", Create).RequireAuthorization();\napp.MapDelete(\"/cache\", Clear);\napp.Run();\n");
+    r.commit("feature");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "breaking-change", "PriceCalculator.Total signature changed (cents) → (cents, currency) but 3 callers not updated"), "{b}");
+    for caller in ["src/Shop/Orders/OrderService.cs:7", "src/Shop/Pricing/Discounts.cs:7", "tests/Shop.Tests/PriceCalculatorTests.cs:8"] {
+        assert!(b.contains(caller), "caller {caller} missing: {b}");
+    }
+    assert!(!b.contains("Unrelated.cs"), "a using without naming the type is not a dependency: {b}");
+    assert!(b.contains("| 3 dependents | tests: PriceCalculatorTests.cs |"), "{b}");
+    assert!(issue(&b, "unauth-route", "POST /api/Admin/refund/{id}"), "[AllowAnonymous] overrides the class guard: {b}");
+    assert!(!b.contains("POST /api/Admin/export"), "class-level [Authorize] guards it: {b}");
+    assert!(issue(&b, "unauth-route", "DELETE /cache") && !b.contains("POST /orders"), "{b}");
+}
+
 #[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");
