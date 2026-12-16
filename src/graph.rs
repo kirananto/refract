@@ -1,0 +1,388 @@
+//! Repo-wide import graph: blast radius, callers, new cycles and layer classification.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fs;
+use std::path::Path;
+
+use crate::parser::{self, Lang, Parsed};
+
+const SKIP_DIRS: [&str; 8] = [".git", "node_modules", "target", "dist", "build", ".next", "vendor", "__pycache__"];
+const MAX_FILE_BYTES: u64 = 1 << 20;
+
+pub fn skipped(path: &str) -> bool {
+    path.split('/').any(|s| SKIP_DIRS.contains(&s))
+}
+
+/// A UTF-8 text file under 1 MiB, or `None`.
+pub fn read_text(path: &Path) -> Option<String> {
+    if fs::metadata(path).ok()?.len() > MAX_FILE_BYTES {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    (!bytes.contains(&0)).then(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+pub struct Node {
+    pub parsed: Parsed,
+    pub content: String,
+}
+
+#[derive(Default)]
+pub struct Graph {
+    pub nodes: BTreeMap<String, Node>,
+    /// file → files it imports
+    pub deps: BTreeMap<String, BTreeSet<String>>,
+    /// file → files that import it
+    pub rdeps: BTreeMap<String, BTreeSet<String>>,
+    go_module: Option<String>,
+}
+
+impl Graph {
+    /// Walks `root` for source files. `overrides` replaces file contents (head versions of
+    /// changed files, base versions of deleted ones) and adds files missing from disk.
+    pub fn build(root: &Path, overrides: &BTreeMap<String, String>) -> Graph {
+        let mut paths = BTreeSet::new();
+        walk(root, "", &mut paths);
+        paths.extend(overrides.keys().cloned());
+        let go_module = fs::read_to_string(root.join("go.mod"))
+            .ok()
+            .and_then(|s| s.lines().find_map(|l| l.trim().strip_prefix("module ").map(|m| m.trim().to_string())));
+        let mut g = Graph { go_module, ..Default::default() };
+        for p in paths {
+            let Some(lang) = Lang::of(&p) else { continue };
+            let content = match overrides.get(&p) {
+                Some(c) => c.clone(),
+                None => match read_text(&root.join(&p)) {
+                    Some(c) => c,
+                    None => continue,
+                },
+            };
+            let parsed = parser::parse(lang, &p, &content);
+            g.nodes.insert(p, Node { parsed, content });
+        }
+        let edges: Vec<_> = g.nodes.iter().map(|(p, n)| (p.clone(), g.resolve_all(p, &n.parsed))).collect();
+        for (from, tos) in edges {
+            for t in &tos {
+                g.rdeps.entry(t.clone()).or_default().insert(from.clone());
+            }
+            g.deps.insert(from, tos);
+        }
+        g
+    }
+
+    /// The repo files `parsed.imports` (as written in `from`) point at.
+    pub fn resolve_all(&self, from: &str, parsed: &Parsed) -> BTreeSet<String> {
+        let Some(lang) = Lang::of(from) else { return BTreeSet::new() };
+        parsed.imports.iter().flat_map(|s| self.resolve(from, lang, s)).filter(|t| t != from).collect()
+    }
+
+    fn resolve(&self, from: &str, lang: Lang, spec: &str) -> Vec<String> {
+        let dir = parent(from);
+        let first = |cands: Vec<String>| -> Vec<String> {
+            cands.into_iter().find(|c| self.nodes.contains_key(c)).into_iter().collect()
+        };
+        match lang {
+            Lang::Ts => {
+                let bases = if spec.starts_with("./") || spec.starts_with("../") {
+                    vec![join(dir, spec)]
+                } else if let Some(r) = spec.strip_prefix("@/").or_else(|| spec.strip_prefix("~/")) {
+                    vec![join("src", r), join("", r)]
+                } else {
+                    return vec![];
+                };
+                let mut c = Vec::new();
+                for base in bases {
+                    // ESM TypeScript imports `./x.js` for `./x.ts`.
+                    let stem = [".js", ".jsx", ".mjs", ".cjs"].iter().find_map(|e| base.strip_suffix(e)).unwrap_or(&base);
+                    c.push(base.clone());
+                    c.extend(["ts", "tsx", "js", "jsx", "mjs", "cjs"].iter().map(|e| format!("{stem}.{e}")));
+                    c.extend(["ts", "tsx", "js", "jsx"].iter().map(|e| format!("{base}/index.{e}")));
+                }
+                first(c)
+            }
+            Lang::Py => {
+                let dots = spec.chars().take_while(|c| *c == '.').count();
+                let rel = spec[dots..].replace('.', "/");
+                let bases = if dots > 0 {
+                    let mut d = dir.to_string();
+                    for _ in 1..dots {
+                        d = parent(&d).to_string();
+                    }
+                    vec![d]
+                } else {
+                    vec![String::new(), "src".to_string()]
+                };
+                let mut c = Vec::new();
+                for b in bases {
+                    let p = join(&b, &rel);
+                    if !rel.is_empty() {
+                        c.push(format!("{p}.py"));
+                    }
+                    c.push(join(&p, "__init__.py"));
+                }
+                first(c)
+            }
+            Lang::Rs => {
+                if let Some(m) = spec.strip_prefix("mod::") {
+                    let md = mod_dir(from);
+                    return first(vec![join(&md, &format!("{m}.rs")), join(&md, &format!("{m}/mod.rs"))]);
+                }
+                let segs: Vec<&str> = spec.split("::").filter(|s| !s.is_empty()).collect();
+                let (mut d, mut k) = match segs.first() {
+                    Some(&"crate") => (crate_src(from), 1),
+                    Some(&"self") => (mod_dir(from), 1),
+                    Some(&"super") => (mod_dir(from), 0),
+                    _ => return vec![],
+                };
+                while segs.get(k) == Some(&"super") {
+                    d = parent(&d).to_string();
+                    k += 1;
+                }
+                let rest = &segs[k..];
+                for n in (1..=rest.len()).rev() {
+                    let p = join(&d, &rest[..n].join("/"));
+                    let hit: Vec<String> = first(vec![format!("{p}.rs"), join(&p, "mod.rs")]);
+                    if !hit.is_empty() {
+                        return hit;
+                    }
+                }
+                vec![]
+            }
+            Lang::Go => {
+                let Some(rel) = self.go_module.as_deref().and_then(|m| spec.strip_prefix(m)) else { return vec![] };
+                if !rel.is_empty() && !rel.starts_with('/') {
+                    return vec![];
+                }
+                let rel = rel.trim_start_matches('/');
+                self.nodes
+                    .keys()
+                    .filter(|p| parent(p) == rel && p.ends_with(".go") && !p.ends_with("_test.go"))
+                    .cloned()
+                    .collect()
+            }
+        }
+    }
+
+    /// Every file that transitively imports `file`.
+    pub fn impacted(&self, file: &str) -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        let mut q = VecDeque::from([file.to_string()]);
+        while let Some(f) = q.pop_front() {
+            for r in self.rdeps.get(&f).into_iter().flatten() {
+                if r != file && seen.insert(r.clone()) {
+                    q.push_back(r.clone());
+                }
+            }
+        }
+        seen.into_iter().collect()
+    }
+
+    /// Files that import `file` and mention `symbol` by name.
+    pub fn callers(&self, file: &str, symbol: &str) -> Vec<String> {
+        let short = symbol.rsplit([':', '.']).next().unwrap_or(symbol);
+        self.rdeps
+            .get(file)
+            .into_iter()
+            .flatten()
+            .filter(|r| self.nodes.get(*r).is_some_and(|n| mentions(&n.content, short)))
+            .cloned()
+            .collect()
+    }
+
+    /// The first line in `file` that uses `symbol` (an import line only if nothing else does).
+    pub fn site(&self, file: &str, symbol: &str) -> Option<(usize, String)> {
+        let short = symbol.rsplit([':', '.']).next().unwrap_or(symbol);
+        let content = &self.nodes.get(file)?.content;
+        let is_import = |l: &str| {
+            let t = l.trim_start();
+            ["import ", "from ", "use ", "export {", "export *"].iter().any(|p| t.starts_with(p)) || t.contains("require(")
+        };
+        let hits: Vec<(usize, &str)> = content.lines().enumerate().filter(|(_, l)| mentions(l, short)).collect();
+        hits.iter()
+            .find(|(_, l)| !is_import(l))
+            .or(hits.first())
+            .map(|(i, l)| (i + 1, l.trim().to_string()))
+    }
+
+    /// Cycles closed by an import edge that `changed` files did not have at the base
+    /// (`changed` pairs each file with its base-version dependencies). Rust is skipped:
+    /// modules within a crate may reference each other freely.
+    pub fn new_cycles(&self, changed: &[(String, BTreeSet<String>)]) -> Vec<Vec<String>> {
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        for (f, base_deps) in changed {
+            if matches!(Lang::of(f), None | Some(Lang::Rs)) {
+                continue;
+            }
+            for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t)) {
+                if let Some(mut path) = self.path(t, f) {
+                    path.insert(0, f.clone());
+                    if seen.insert(path.iter().cloned().collect::<BTreeSet<_>>()) {
+                        out.push(path);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn path(&self, from: &str, to: &str) -> Option<Vec<String>> {
+        let mut prev: BTreeMap<String, String> = BTreeMap::new();
+        let mut seen = BTreeSet::from([from.to_string()]);
+        let mut q = VecDeque::from([from.to_string()]);
+        while let Some(n) = q.pop_front() {
+            if n == to {
+                let mut p = vec![n.clone()];
+                let mut cur = n;
+                while let Some(x) = prev.get(&cur) {
+                    p.push(x.clone());
+                    cur = x.clone();
+                }
+                p.reverse();
+                return Some(p);
+            }
+            for d in self.deps.get(&n).into_iter().flatten() {
+                if seen.insert(d.clone()) {
+                    prev.insert(d.clone(), n.clone());
+                    q.push_back(d.clone());
+                }
+            }
+        }
+        None
+    }
+}
+
+/// `word` appears in `text` as a whole identifier.
+pub fn mentions(text: &str, word: &str) -> bool {
+    let is_id = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    text.match_indices(word).any(|(i, _)| {
+        !text[..i].chars().next_back().is_some_and(is_id) && !text[i + word.len()..].chars().next().is_some_and(is_id)
+    })
+}
+
+fn walk(root: &Path, rel: &str, out: &mut BTreeSet<String>) {
+    let Ok(entries) = fs::read_dir(root.join(rel)) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Ok(ft) = e.file_type() else { continue };
+        let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        if ft.is_dir() && !SKIP_DIRS.contains(&name.as_str()) {
+            walk(root, &path, out);
+        } else if ft.is_file() && Lang::of(&name).is_some() {
+            out.insert(path);
+        }
+    }
+}
+
+fn parent(p: &str) -> &str {
+    p.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+fn join(dir: &str, rel: &str) -> String {
+    let mut parts: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
+    for seg in rel.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+/// The `src` directory of the crate `from` belongs to.
+fn crate_src(from: &str) -> String {
+    let parts: Vec<&str> = from.split('/').collect();
+    match parts[..parts.len() - 1].iter().rposition(|p| *p == "src") {
+        Some(i) => parts[..=i].join("/"),
+        None => parent(from).to_string(),
+    }
+}
+
+/// The directory holding the child modules of the Rust module in `from`.
+fn mod_dir(from: &str) -> String {
+    let file = from.rsplit('/').next().unwrap_or(from);
+    if matches!(file, "mod.rs" | "lib.rs" | "main.rs") {
+        parent(from).to_string()
+    } else {
+        from.strip_suffix(".rs").unwrap_or(from).to_string()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Layer {
+    Api,
+    Auth,
+    Data,
+    Core,
+    Infra,
+    Tests,
+}
+
+impl Layer {
+    pub const ALL: [Layer; 6] = [Layer::Api, Layer::Auth, Layer::Data, Layer::Core, Layer::Infra, Layer::Tests];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Layer::Api => "API/Routes",
+            Layer::Auth => "Auth/Security",
+            Layer::Data => "Data/Schema",
+            Layer::Core => "Core Logic",
+            Layer::Infra => "Infra/Config",
+            Layer::Tests => "Tests",
+        }
+    }
+}
+
+/// Classifies a path by its directories and file name; a file with routes counts as API.
+pub fn classify(path: &str, parsed: &Parsed) -> Layer {
+    let low = path.to_ascii_lowercase();
+    let segs: Vec<&str> = low.split('/').collect();
+    let file = segs[segs.len() - 1];
+    let dirs = &segs[..segs.len() - 1];
+    let stem = file.split('.').next().unwrap_or(file);
+    let ext = file.rsplit_once('.').map_or("", |(_, e)| e);
+    let dir_is = |names: &[&str]| dirs.iter().any(|d| names.contains(d));
+    let seg_has = |subs: &[&str]| segs.iter().any(|s| subs.iter().any(|x| s.contains(x)));
+
+    if dir_is(&["test", "tests", "__tests__", "spec", "specs", "testdata", "e2e", "fixtures"])
+        || file.contains(".test.")
+        || file.contains(".spec.")
+        || file.starts_with("test_")
+        || stem.ends_with("_test")
+    {
+        Layer::Tests
+    } else if low.starts_with(".github/")
+        || dir_is(&["infra", "deploy", "deployment", "k8s", "helm", "terraform", ".circleci", "ci", "config", "configs"])
+        || [
+            "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "cargo.toml", "cargo.lock", "go.mod",
+            "go.sum", "requirements.txt", "pyproject.toml", "dockerfile", "makefile", "tsconfig.json",
+        ]
+        .contains(&file)
+        || matches!(ext, "yml" | "yaml" | "toml" | "tf" | "ini" | "cfg" | "lock")
+        || file.starts_with(".env")
+        || file.contains(".config.")
+        || matches!(stem, "config" | "settings")
+    {
+        Layer::Infra
+    } else if matches!(ext, "sql" | "prisma")
+        || dir_is(&["migrations", "migration", "migrate", "db", "database", "models", "model", "schema", "schemas", "entities", "entity"])
+        || seg_has(&["schema", "migration"])
+        || matches!(stem, "models" | "model" | "db" | "database")
+    {
+        Layer::Data
+    } else if seg_has(&["auth", "security", "session", "jwt", "oauth", "permission", "guard", "login", "crypto", "rbac"]) {
+        Layer::Auth
+    } else if !parsed.routes.is_empty()
+        // Folder names alone do not make a UI component (`routes/Page.tsx`) an endpoint.
+        || (!matches!(ext, "tsx" | "jsx" | "vue" | "svelte")
+            && (dir_is(&["api", "routes", "route", "routers", "router", "controllers", "controller", "handlers", "handler", "endpoints", "views"])
+                || matches!(stem, "routes" | "router" | "urls" | "views" | "handlers" | "controller" | "controllers" | "api")))
+    {
+        Layer::Api
+    } else {
+        Layer::Core
+    }
+}

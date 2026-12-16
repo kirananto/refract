@@ -1,0 +1,268 @@
+//! Output formats and the impact view they share.
+
+pub mod agent;
+pub mod github_md;
+pub mod html;
+pub mod svg;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::checks::Severity;
+use crate::git::Status;
+use crate::graph;
+use crate::parser::{short_params, Change, SymbolDelta};
+use crate::report::{FileChange, Report};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    GithubMd,
+    Svg,
+    Agent,
+    Html,
+}
+
+impl Format {
+    pub fn parse(s: &str) -> Result<Format, String> {
+        match s {
+            "github-md" | "md" => Ok(Format::GithubMd),
+            "svg" => Ok(Format::Svg),
+            "agent" => Ok(Format::Agent),
+            "html" => Ok(Format::Html),
+            _ => Err(format!("unknown format `{s}`; use github-md, svg, agent or html")),
+        }
+    }
+}
+
+pub fn render(format: Format, r: &Report) -> String {
+    match format {
+        Format::GithubMd => github_md::render(r),
+        Format::Svg => svg::render(r),
+        Format::Agent => agent::render(r),
+        Format::Html => html::render(r),
+    }
+}
+
+/// A changed file, with the numbers (1-based, into `Report::findings`) of its issues.
+pub struct Card<'a> {
+    pub file: &'a FileChange,
+    pub issues: Vec<(usize, Severity)>,
+    /// The most severe Critical/High issue, if any.
+    pub alarm: Option<Severity>,
+}
+
+/// An unchanged file that imports a changed one.
+pub struct Dependent {
+    pub path: String,
+    /// Symbols of the changed files that it mentions.
+    pub uses: Vec<String>,
+    /// It uses a symbol that was removed or whose signature changed.
+    pub broken: bool,
+}
+
+/// `cards[from]` is imported by `dependents[to]`.
+pub struct Link {
+    pub from: usize,
+    pub to: usize,
+    pub symbols: Vec<String>,
+    pub broken: bool,
+}
+
+/// Changed files, the files that depend on them, and how they connect.
+pub struct View<'a> {
+    pub cards: Vec<Card<'a>>,
+    pub dependents: Vec<Dependent>,
+    pub links: Vec<Link>,
+    /// `cards[a]` is imported by `cards[b]` (both changed).
+    pub inner: Vec<(usize, usize)>,
+    pub hidden_cards: usize,
+    pub hidden_dependents: usize,
+}
+
+pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
+    // Files with issues first, then by blast radius.
+    let mut files: Vec<&FileChange> = r.files.iter().collect();
+    let rank = |f: &FileChange| {
+        let worst = r.findings.iter().filter(|x| x.file == f.path).map(|x| x.severity).min().unwrap_or(Severity::Info);
+        (worst, std::cmp::Reverse(f.impacted.len()))
+    };
+    files.sort_by_key(|f| rank(f));
+    let hidden_cards = files.len().saturating_sub(max_cards);
+    files.truncate(max_cards);
+
+    let cards: Vec<Card> = files
+        .iter()
+        .map(|f| {
+            let issues: Vec<(usize, Severity)> = r
+                .findings
+                .iter()
+                .enumerate()
+                .filter(|(_, x)| x.file == f.path)
+                .map(|(i, x)| (i + 1, x.severity))
+                .collect();
+            let alarm = issues.iter().map(|(_, s)| *s).filter(|s| *s <= Severity::High).min();
+            Card { file: f, issues, alarm }
+        })
+        .collect();
+
+    let index: BTreeMap<&str, usize> = cards.iter().enumerate().map(|(i, c)| (c.file.path.as_str(), i)).collect();
+    let changed: BTreeSet<&str> = r.files.iter().map(|f| f.path.as_str()).collect();
+    let mut per_dep: BTreeMap<&str, Vec<(usize, Vec<String>, bool)>> = BTreeMap::new();
+    let mut inner = Vec::new();
+    for (ci, c) in cards.iter().enumerate() {
+        let f = c.file;
+        let names: BTreeSet<&str> = f
+            .head_parsed
+            .symbols
+            .iter()
+            .chain(&f.base_parsed.symbols)
+            .map(|s| s.name.as_str())
+            .collect();
+        for importer in r.graph.rdeps.get(&f.path).into_iter().flatten() {
+            if let Some(&to) = index.get(importer.as_str()) {
+                inner.push((ci, to));
+                continue;
+            }
+            if changed.contains(importer.as_str()) {
+                continue;
+            }
+            let content = r.graph.nodes.get(importer).map_or("", |n| n.content.as_str());
+            let uses: Vec<String> = names
+                .iter()
+                .filter(|n| graph::mentions(content, n.rsplit([':', '.']).next().unwrap_or(n)))
+                .map(|n| n.to_string())
+                .collect();
+            let broken = f
+                .deltas
+                .iter()
+                .any(|d| matches!(d.change, Change::Deleted | Change::SignatureChanged) && uses.contains(&d.name));
+            per_dep.entry(importer.as_str()).or_default().push((ci, uses, broken));
+        }
+    }
+
+    // Broken dependents first, then the most connected.
+    let mut deps: Vec<(&str, Vec<(usize, Vec<String>, bool)>)> = per_dep.into_iter().collect();
+    deps.sort_by_key(|(path, links)| (!links.iter().any(|l| l.2), std::cmp::Reverse(links.len()), *path));
+    let hidden_dependents = deps.len().saturating_sub(max_dependents);
+    deps.truncate(max_dependents);
+
+    let mut dependents = Vec::new();
+    let mut links = Vec::new();
+    for (to, (path, ls)) in deps.into_iter().enumerate() {
+        let mut uses: Vec<String> = ls.iter().flat_map(|l| l.1.clone()).collect();
+        uses.sort();
+        uses.dedup();
+        let broken = ls.iter().any(|l| l.2);
+        for (from, symbols, b) in ls {
+            links.push(Link { from, to, symbols, broken: b });
+        }
+        dependents.push(Dependent { path: path.to_string(), uses, broken });
+    }
+    View { cards, dependents, links, inner, hidden_cards, hidden_dependents }
+}
+
+/// One plain-English line: what the reviewer should worry about.
+pub fn headline(r: &Report) -> String {
+    const PHRASES: [(&str, &str, &str); 9] = [
+        ("breaking-change", "breaking change", "breaking changes"),
+        ("secret", "leaked secret", "leaked secrets"),
+        ("unauth-route", "unprotected route", "unprotected routes"),
+        ("dangerous-sink", "dangerous call", "dangerous calls"),
+        ("destructive-migration", "destructive migration", "destructive migrations"),
+        ("circular-import", "import cycle", "import cycles"),
+        ("untested-blast-radius", "wide change without tests", "wide changes without tests"),
+        ("new-dependency", "new package to vet", "new packages to vet"),
+        ("no-tests", "no test changes", "no test changes"),
+    ];
+    // Order by the most severe finding in each category.
+    let mut seen: Vec<(Severity, usize, String)> = Vec::new();
+    for (i, (cat, one, many)) in PHRASES.iter().enumerate() {
+        let hits: Vec<Severity> = r.findings.iter().filter(|f| f.category == *cat).map(|f| f.severity).collect();
+        if let Some(worst) = hits.iter().min() {
+            let n = hits.len();
+            let text = if *cat == "no-tests" { one.to_string() } else { format!("{n} {}", if n == 1 { one } else { many }) };
+            seen.push((*worst, i, text));
+        }
+    }
+    seen.sort();
+    if seen.is_empty() {
+        return "No issues found".to_string();
+    }
+    seen.into_iter().take(4).map(|s| s.2).collect::<Vec<_>>().join(" · ")
+}
+
+/// What happened to a symbol, in words.
+pub fn change_words(d: &SymbolDelta) -> String {
+    match d.change {
+        Change::Added => "added".into(),
+        Change::Modified => "changed".into(),
+        Change::SignatureChanged => format!("now {}", short_params(&d.new_sig)),
+        Change::Deleted => "removed".into(),
+    }
+}
+
+pub fn status_word(s: Status) -> &'static str {
+    match s {
+        Status::Added => "NEW",
+        Status::Modified => "EDITED",
+        Status::Deleted => "DELETED",
+        Status::Renamed => "RENAMED",
+    }
+}
+
+pub fn sev_color(s: Severity) -> &'static str {
+    match s {
+        Severity::Critical => "#ef4444",
+        Severity::High => "#f97316",
+        Severity::Medium => "#f59e0b",
+        Severity::Info => "#3b82f6",
+    }
+}
+
+pub fn basename(p: &str) -> &str {
+    p.rsplit('/').next().unwrap_or(p)
+}
+
+pub fn dirname(p: &str) -> &str {
+    p.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+pub fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// `1 file depends on this`, `3 files depend on this`.
+pub fn depend(n: usize, noun: &str, object: &str) -> String {
+    if n == 1 {
+        format!("1 {noun} depends on {object}")
+    } else {
+        format!("{n} {noun}s depend on {object}")
+    }
+}
+
+/// Drops the backticks used for inline code in finding messages.
+pub fn plain(s: &str) -> String {
+    s.replace('`', "")
+}
+
+pub fn xml(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            '\'' => o.push_str("&#39;"),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+pub fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() > max {
+        format!("{}…", s.chars().take(max.saturating_sub(1)).collect::<String>())
+    } else {
+        s.to_string()
+    }
+}

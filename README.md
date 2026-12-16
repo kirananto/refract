@@ -1,0 +1,180 @@
+# refract
+
+**See what a pull request really touches before anyone reviews it, and give AI reviewers the facts in a fraction of the tokens.**
+
+`refract` is a single Rust binary with **zero dependencies** (only `std`). It shells out to `git`, parses
+TypeScript/JavaScript, Python, Rust and Go, builds a repo-wide import graph, and projects the diff into:
+
+| Format | For |
+| --- | --- |
+| `agent` | A plain-text review brief that replaces the full diff for AI agents |
+| `github-md` | PR descriptions and comments: verdict, numbered issues, Mermaid impact map |
+| `svg` | An animated, script-free impact picture that GitHub renders (light/dark aware) |
+| `html` | A self-contained page with pan/zoom and clickable issues |
+
+Output is deterministic: no AI, no network, same refs → byte-identical output.
+
+## Why: fewer tokens, fewer tool calls
+
+An AI reviewer normally reads the whole `git diff`, then opens and greps other files to find out who
+calls what changed. The brief does both jobs up front:
+
+- **Risky hunks verbatim, everything else in one line.** Zero-context hunks only for files with issues,
+  removed or re-signed exports, server routes, or auth/data code. Whitespace-only hunks and blank
+  lines are dropped, secrets are masked.
+- **Callers resolved.** A breaking change names the callers that were not updated and quotes the call
+  site, so the agent does not have to open them.
+
+Measured on 16 real merge commits from two private repositories (3 to 25 files each):
+
+| | Tokens (≈ bytes / 4) |
+| --- | --: |
+| Full `git diff` | 57,412 |
+| refract brief | 9,360 (**−84%**) |
+
+That excludes the caller lookups the brief also saves. On a tiny PR the brief can be *larger* than the
+diff (the test fixture's is ~840 vs ~640 tokens), because it adds the caller and issue facts.
+
+```
+REFRACT BRIEF main..feature risk=CRITICAL
+7 files +25/-8 | 7 unchanged dependents | no test files changed
+...
+ISSUES (most severe first; check each in the code)
+#1 CRITICAL breaking-change app/utils.py:1 format_name removed but 1 caller not updated: app/api.py:5
+  > return {"name": format_name(user.first, user.last)}
+#2 CRITICAL secret src/config.ts:1 AWS access key ID committed
+  > export const AWS_ACCESS_KEY_ID = 'AKIA…';
+...
+FILES
+M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | #4 #5
+...
+DIFF (risky files only, no context lines)
+@@ src/lib/pricing.ts:1
+-export function calculatePrice(base: number): number {
++export function calculatePrice(base: number, currency: string): number {
+...
+NOT SHOWN (summarized above; read with `git diff main...feature -- <path>`): package.json +2/-1, src/services/discount.ts +5/-0
+```
+
+## For humans: the impact map
+
+`refract --format github-md` on the test fixture leads with the verdict and the numbered issues
+(**🔴 CRITICAL · 2 breaking changes · 2 leaked secrets · 1 unprotected route · 1 dangerous call**), then:
+
+```mermaid
+flowchart LR
+  classDef crit fill:#fef2f2,stroke:#ef4444,stroke-width:2px,color:#991b1b
+  classDef high fill:#fff7ed,stroke:#f97316,stroke-width:2px,color:#9a3412
+  classDef added fill:#f0fdf4,stroke:#22c55e,stroke-width:1.5px,color:#166534
+  classDef modified fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#92400e
+  classDef impacted fill:#f8fafc,stroke:#64748b,stroke-dasharray:4 3,color:#334155
+  classDef broken fill:#fef2f2,stroke:#ef4444,stroke-width:2px,stroke-dasharray:4 3,color:#991b1b
+  subgraph changed["Changed in this PR"]
+    c0["<b>utils.py</b> · edited<br/>− format_name<br/>⚠ issue 1"]
+    c1["<b>config.ts</b> · new<br/>+ AWS_ACCESS_KEY_ID<br/>+ RELEASE_TOKEN_SHA<br/>+ REQUEST_NAMESPACE_TOKEN<br/>+1 more<br/>⚠ issues 2, 3"]
+    c2["<b>pricing.ts</b> · edited<br/>! calculatePrice(base, currency)<br/>⚠ issues 4, 5"]
+    c3["<b>cart.ts</b> · edited<br/>~ cartTotal<br/>⚠ issue 8"]
+    c4["<b>admin.ts</b> · new<br/>+ adminRouter<br/>⚠ issues 6, 7"]
+    c5["<b>package.json</b> · edited<br/>⚠ issue 9"]
+    c6["<b>discount.ts</b> · new<br/>+ discount"]
+  end
+  subgraph deps["Depend on them · not changed"]
+    d0["<b>checkout.ts</b><br/>uses calculatePrice, cartTotal<br/>❌ not updated"]
+    d1["<b>api.py</b><br/>uses format_name<br/>❌ not updated"]
+    d2["<b>report.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
+    d3["<b>orders.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
+    d4["<b>invoice.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
+    d5["<b>pricing.test.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
+  end
+  c2 --> c3
+  c3 --> c6
+  c6 --> c3
+  c2 ==>|"calculatePrice"| d0
+  c3 -.->|"cartTotal"| d0
+  c0 ==>|"format_name"| d1
+  c2 ==>|"calculatePrice"| d2
+  c2 ==>|"calculatePrice"| d3
+  c2 ==>|"calculatePrice"| d4
+  c2 ==>|"calculatePrice"| d5
+  class c0,c1 crit
+  class c2,c3,c4 high
+  class c6 added
+  class c5 modified
+  class d0,d1,d2,d3,d4,d5 broken
+  linkStyle 3,5,6,7,8,9 stroke:#ef4444,stroke-width:2.5px
+```
+
+The SVG tells the same story left to right: what changed (each symbol change in words, numbered issue
+markers), which unchanged files depend on it (red **NOT UPDATED** when a caller will break, with an
+animated arrow), and the numbered issues underneath.
+
+## Install
+
+```bash
+cargo install --path .
+```
+
+## Usage
+
+```
+refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html] [--out <path>]
+refract init [--ci]
+refract --version | --help
+```
+
+- `--base` defaults to `origin/main`, then `origin/master`, then `HEAD~1`. The diff starts at the merge base.
+- Without `--head`, refract compares against the working tree: staged, unstaged and untracked files.
+
+```bash
+refract --format agent                                   # brief for this branch + uncommitted work
+refract --base main --head HEAD --format svg --out pr.svg
+refract --format github-md --out /tmp/pr.md && gh pr edit 42 --body-file /tmp/pr.md
+```
+
+## What it checks
+
+**Security**
+- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session` nearby
+- Hardcoded secrets: AWS keys, private key headers, bearer tokens, high-entropy values assigned to secret-like names. UUIDs, git SHAs, placeholders, lockfiles and test fixtures are ignored, and evidence is masked.
+- Dangerous sinks: `eval(`, `dangerouslySetInnerHTML`, SQL built by interpolation, dynamic shell execution
+- Every new package in `package.json`, `Cargo.toml`, `requirements*.txt` or `go.mod` (slopsquatting review)
+
+**Regression**
+- Removed or signature-changed exported symbols that still have callers, with the exact call sites
+- `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN`, and `NOT NULL` without `DEFAULT`
+- Changes reaching ≥ 5 downstream files in a PR with no test changes
+- Newly introduced circular imports
+
+The overall risk is the highest issue severity: `LOW`, `MEDIUM`, `HIGH` or `CRITICAL`.
+
+## Agent setup (60 seconds)
+
+Run `refract init` (add `--ci` for the GitHub Action) in your repository. It writes the Agent Skill to
+`.agents/skills/refract/SKILL.md` and links it to `.claude/skills/refract`. Then paste this prompt into
+Claude Code, GitHub Copilot, Antigravity or Cursor:
+
+> Use the refract skill for every PR you review or open in this repo. Start with `refract --format agent`
+> and read that brief instead of the full diff; open other hunks only when its summary is not enough.
+> Lead your review with its Critical and High issues, checking each in the code. When you create or edit
+> a PR, put `refract --format github-md` output in the description (`gh pr create --body-file` /
+> `gh pr edit --body-file`); for review comments use `gh pr comment --body-file`.
+
+With `--ci`, `.github/workflows/refract.yml` comments the projection on every PR. Set the
+`REFRACT_GIT_URL` repository variable to the git URL the workflow should install refract from.
+
+## Limits
+
+- The brief summarizes low-risk files instead of showing them. It cannot judge logic: an agent that
+  needs to review a summarized file's behavior must read that file's hunks.
+- The parser is lexical rather than a full AST: it reads declarations at the start of a line and
+  counts brackets. A "caller" is a file that imports the changed module and names the symbol.
+- Cycle detection skips Rust, where modules in a crate may reference each other.
+- The graph is built from the working tree on disk, with the head versions of changed files swapped in.
+
+## Development
+
+```bash
+cargo test                                          # unit + end-to-end tests against temp git repos
+cargo test -- --ignored --nocapture print_sample    # print the fixture's Markdown
+cargo build --release
+```

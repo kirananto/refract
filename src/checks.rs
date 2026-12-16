@@ -1,0 +1,581 @@
+//! Deterministic security, regression and supply-chain checks over a set of file changes.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::git::Status;
+use crate::graph::{Graph, Layer};
+use crate::parser::{short_params, Change, Lang};
+use crate::report::{FileChange, HIGH_BLAST};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    Critical,
+    High,
+    Medium,
+    Info,
+}
+
+impl Severity {
+    pub const ALL: [Severity; 4] = [Severity::Critical, Severity::High, Severity::Medium, Severity::Info];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Severity::Critical => "Critical",
+            Severity::High => "High",
+            Severity::Medium => "Medium",
+            Severity::Info => "Info",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Severity::Critical => "critical",
+            Severity::High => "high",
+            Severity::Medium => "medium",
+            Severity::Info => "info",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Risk {
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+impl Risk {
+    pub fn name(self) -> &'static str {
+        match self {
+            Risk::Low => "LOW",
+            Risk::Medium => "MEDIUM",
+            Risk::High => "HIGH",
+            Risk::Critical => "CRITICAL",
+        }
+    }
+
+    pub fn color(self) -> &'static str {
+        match self {
+            Risk::Low => "#22c55e",
+            Risk::Medium => "#f59e0b",
+            Risk::High => "#f97316",
+            Risk::Critical => "#ef4444",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Finding {
+    pub severity: Severity,
+    pub category: &'static str,
+    pub file: String,
+    /// 1-based; 0 means the whole file.
+    pub line: usize,
+    pub message: String,
+    pub evidence: String,
+}
+
+/// The highest finding severity decides the risk.
+pub fn risk(findings: &[Finding]) -> Risk {
+    match findings.iter().map(|f| f.severity).min() {
+        Some(Severity::Critical) => Risk::Critical,
+        Some(Severity::High) => Risk::High,
+        Some(Severity::Medium) => Risk::Medium,
+        _ => Risk::Low,
+    }
+}
+
+const BLAST: &str = "untested-blast-radius";
+
+pub fn run(files: &[FileChange], graph: &Graph, cycles: &[Vec<String>], tests_touched: bool) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let changed: BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    for f in files {
+        let mut add = |severity, category, line, message: String, evidence: String| {
+            out.push(Finding { severity, category, file: f.path.clone(), line, message, evidence })
+        };
+        let test_like = f.layer == Layer::Tests || is_fixture(&f.path);
+        if !test_like {
+            unauth_routes(f, &mut add);
+            secrets(f, &mut add);
+            sinks(f, &mut add);
+        }
+        new_dependencies(f, &mut add);
+        breaking_changes(f, graph, &changed, &mut add);
+        destructive_sql(f, &mut add);
+        if !tests_touched && f.layer != Layer::Tests && f.impacted.len() >= HIGH_BLAST {
+            add(
+                Severity::High,
+                BLAST,
+                0,
+                format!("Change reaches {} downstream files but the PR changes no tests", f.impacted.len()),
+                f.impacted.iter().take(5).cloned().collect::<Vec<_>>().join(", "),
+            );
+        }
+    }
+    for c in cycles {
+        out.push(Finding {
+            severity: Severity::High,
+            category: "circular-import",
+            file: c[0].clone(),
+            line: 0,
+            message: format!("New circular import: {}", c.join(" → ")),
+            evidence: c.join(" → "),
+        });
+    }
+    let code_changed = files.iter().any(|f| Lang::of(&f.path).is_some() && f.status != Status::Deleted);
+    if !tests_touched && code_changed && !out.iter().any(|x| x.category == BLAST) {
+        out.push(Finding {
+            severity: Severity::Info,
+            category: "no-tests",
+            file: String::new(),
+            line: 0,
+            message: "Code changed but no test files did".to_string(),
+            evidence: String::new(),
+        });
+    }
+    out
+}
+
+type Add<'a> = dyn FnMut(Severity, &'static str, usize, String, String) + 'a;
+
+fn is_fixture(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    ["fixture", "mock", "__snapshots__", "testdata", "example"].iter().any(|w| p.contains(w))
+}
+
+fn is_lockfile(path: &str) -> bool {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    matches!(
+        file,
+        "package-lock.json" | "yarn.lock" | "pnpm-lock.yaml" | "Cargo.lock" | "go.sum" | "poetry.lock" | "Pipfile.lock" | "composer.lock"
+    )
+}
+
+fn clip(s: &str) -> String {
+    let t = s.trim();
+    if t.chars().count() > 120 {
+        format!("{}…", t.chars().take(119).collect::<String>())
+    } else {
+        t.to_string()
+    }
+}
+
+// ---------------------------------------------------------------- security
+
+fn unauth_routes(f: &FileChange, add: &mut Add) {
+    let Some(head) = &f.head else { return };
+    let lines: Vec<&str> = head.lines().collect();
+    for r in &f.head_parsed.routes {
+        if f.base_parsed.routes.iter().any(|b| b.method == r.method && b.path == r.path) {
+            continue;
+        }
+        let i = r.line - 1;
+        let window = lines[i.saturating_sub(3)..(i + 2).min(lines.len())].join("\n").to_ascii_lowercase();
+        let router_guard = lines[..i].iter().any(|l| l.contains(".use(") && has_auth(&l.to_ascii_lowercase()));
+        if !has_auth(&window) && !router_guard {
+            add(
+                Severity::High,
+                "unauth-route",
+                r.line,
+                format!("New route `{} {}` has no auth/guard/middleware nearby", r.method, r.path),
+                clip(lines[i]),
+            );
+        }
+    }
+}
+
+fn has_auth(s: &str) -> bool {
+    ["auth", "guard", "protect", "middleware", "jwt", "session", "permission", "login", "current_user"]
+        .iter()
+        .any(|w| s.contains(w))
+        // `requireAuth`, `login_required`, but not `require('express')`
+        || s.match_indices("require").any(|(i, _)| !s[i + 7..].starts_with('('))
+}
+
+fn secrets(f: &FileChange, add: &mut Add) {
+    if is_lockfile(&f.path) {
+        return;
+    }
+    for (n, line) in &f.added {
+        if let Some(k) = aws_key(line) {
+            add(Severity::Critical, "secret", *n, "AWS access key ID committed".into(), mask(line, k));
+        } else if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
+            add(Severity::Critical, "secret", *n, "Private key committed".into(), "-----BEGIN … PRIVATE KEY-----".into());
+        } else if let Some(t) = bearer(line) {
+            add(Severity::High, "secret", *n, "Hardcoded bearer token".into(), mask(line, t));
+        } else if let Some(v) = secret_assignment(line) {
+            add(Severity::High, "secret", *n, "High-entropy value assigned to a secret-like name".into(), mask(line, v));
+        }
+    }
+}
+
+fn mask(line: &str, secret: &str) -> String {
+    clip(&line.replacen(secret, &format!("{}…", secret.chars().take(4).collect::<String>()), 1))
+}
+
+fn aws_key(line: &str) -> Option<&str> {
+    let b = line.as_bytes();
+    ["AKIA", "ASIA"].iter().flat_map(|p| line.match_indices(p)).find_map(|(i, _)| {
+        let cand = line.get(i..i + 20)?;
+        let body_ok = cand[4..].bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+        let bounded = (i == 0 || !b[i - 1].is_ascii_alphanumeric()) && !b.get(i + 20).is_some_and(|c| c.is_ascii_alphanumeric());
+        (body_ok && bounded).then_some(cand)
+    })
+}
+
+fn bearer(line: &str) -> Option<&str> {
+    let i = line.to_ascii_lowercase().find("bearer ")? + 7;
+    let rest = &line[i..];
+    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || "-._~+/=".contains(c))).unwrap_or(rest.len());
+    let tok = &rest[..end];
+    (tok.len() >= 20 && entropy(tok) >= 3.0).then_some(tok)
+}
+
+const SECRET_NAMES: [&str; 11] = [
+    "secret", "token", "password", "passwd", "api_key", "apikey", "api-key", "private_key", "access_key", "credential", "auth_key",
+];
+
+/// `<secret-like name> = "<high-entropy literal>"`, skipping UUIDs, git SHAs and placeholders.
+fn secret_assignment(line: &str) -> Option<&str> {
+    let low = line.to_ascii_lowercase();
+    let at = SECRET_NAMES.iter().filter_map(|n| low.find(n)).min()?;
+    let rest = &line[at..];
+    let op = rest.find(['=', ':'])?;
+    let after = &rest[op..];
+    let after = if let Some(a) = after.strip_prefix(":=") {
+        a
+    } else if after.starts_with("==") || after.starts_with("=>") {
+        return None;
+    } else {
+        &after[1..]
+    };
+    let s = after.trim_start();
+    let q = s.chars().next().filter(|c| matches!(c, '"' | '\'' | '`'))?;
+    let lit = &s[1..1 + s[1..].find(q)?];
+    let plausible = lit.len() >= 12
+        && !lit.contains(char::is_whitespace)
+        && !is_uuid(lit)
+        && !is_sha(lit)
+        && !is_placeholder(lit)
+        && entropy(lit) >= 3.5;
+    plausible.then_some(lit)
+}
+
+fn is_uuid(s: &str) -> bool {
+    s.len() == 36
+        && s.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() })
+}
+
+fn is_sha(s: &str) -> bool {
+    matches!(s.len(), 40 | 64) && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn is_placeholder(s: &str) -> bool {
+    let l = s.to_ascii_lowercase();
+    ["example", "changeme", "your_", "your-", "xxxx", "placeholder", "dummy", "redacted", "<", "${", "{{", "process.env", "os.environ"]
+        .iter()
+        .any(|p| l.contains(p))
+}
+
+/// Shannon entropy in bits per character.
+fn entropy(s: &str) -> f64 {
+    let mut counts = [0usize; 256];
+    for b in s.bytes() {
+        counts[b as usize] += 1;
+    }
+    let n = s.len() as f64;
+    counts.iter().filter(|&&c| c > 0).map(|&c| c as f64 / n).map(|p| -p * p.log2()).sum()
+}
+
+fn sinks(f: &FileChange, add: &mut Add) {
+    if Lang::of(&f.path).is_none() {
+        return;
+    }
+    for (n, line) in &f.added {
+        let t = line.trim_start();
+        if t.starts_with("//") || t.starts_with('#') || t.starts_with('*') {
+            continue;
+        }
+        let low = line.to_ascii_lowercase();
+        let msg = if call(&low, "eval(") {
+            "`eval()` runs arbitrary code"
+        } else if line.contains("dangerouslySetInnerHTML") {
+            "`dangerouslySetInnerHTML` renders raw HTML (XSS risk)"
+        } else if is_sql(&low) && interpolated(&low) {
+            "SQL built by string interpolation (injection risk)"
+        } else if shell_exec(&low) {
+            "Shell command built dynamically (command injection risk)"
+        } else {
+            continue;
+        };
+        add(Severity::High, "dangerous-sink", *n, msg.into(), clip(line));
+    }
+}
+
+/// `name(` called as a free function, not as a method (`model.eval()` is fine).
+fn call(low: &str, name: &str) -> bool {
+    low.match_indices(name)
+        .any(|(i, _)| !low[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || "_.$".contains(c)))
+}
+
+fn is_sql(low: &str) -> bool {
+    (low.contains("select ") && low.contains(" from "))
+        || low.contains("insert into")
+        || low.contains("delete from")
+        || (low.contains("update ") && low.contains(" set "))
+}
+
+fn interpolated(low: &str) -> bool {
+    ["${", "\" +", "' +", "+ \"", "+ '", "\" %", "' %", ".format(", "format!(", "sprintf(", "f\"", "f'", "#{"]
+        .iter()
+        .any(|p| low.contains(p))
+}
+
+fn shell_exec(low: &str) -> bool {
+    let dynamic = low.contains("${") || low.contains(" + ") || low.contains("f\"") || low.contains("format");
+    low.contains("os.system(")
+        || low.contains("os.popen(")
+        || (low.contains("subprocess.") && low.contains("shell=true"))
+        || ((call(low, "exec(") || low.contains("execsync(") || low.contains("child_process.exec(")) && dynamic)
+        || low.contains("command::new(\"sh\")")
+        || low.contains("command::new(\"bash\")")
+        || ((low.contains("exec.command(\"sh\"") || low.contains("exec.command(\"bash\"")) && low.contains("\"-c\""))
+}
+
+// ---------------------------------------------------------------- supply chain
+
+type DepParser = fn(&str) -> BTreeMap<String, String>;
+
+fn new_dependencies(f: &FileChange, add: &mut Add) {
+    let file = f.path.rsplit('/').next().unwrap_or(&f.path);
+    let (eco, parse): (&str, DepParser) = match file {
+        "package.json" => ("npm", npm_deps),
+        "Cargo.toml" => ("crates.io", cargo_deps),
+        "go.mod" => ("Go", go_deps),
+        _ if file.starts_with("requirements") && file.ends_with(".txt") => ("PyPI", pip_deps),
+        _ => return,
+    };
+    let Some(head) = &f.head else { return };
+    let before = f.base.as_deref().map(parse).unwrap_or_default();
+    for (name, version) in parse(head) {
+        if before.contains_key(&name) {
+            continue;
+        }
+        let needle = name.to_ascii_lowercase();
+        let line = head.lines().position(|l| l.to_ascii_lowercase().contains(&needle)).map_or(0, |i| i + 1);
+        add(
+            Severity::Medium,
+            "new-dependency",
+            line,
+            format!("New {eco} package `{name}`: confirm it exists, is the intended package (slopsquatting) and is maintained"),
+            format!("{name} {version}").trim().to_string(),
+        );
+    }
+}
+
+fn npm_deps(s: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for sec in ["\"dependencies\"", "\"devDependencies\"", "\"peerDependencies\"", "\"optionalDependencies\""] {
+        for (i, _) in s.match_indices(sec) {
+            let rest = &s[i + sec.len()..];
+            let Some(open) = rest.find('{') else { continue };
+            if rest[..open].trim() != ":" {
+                continue;
+            }
+            let Some(close) = rest[open..].find('}') else { continue };
+            let strs = json_strings(&rest[open + 1..open + close]);
+            for pair in strs.chunks(2) {
+                if let [k, v] = pair {
+                    out.insert(k.clone(), v.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+fn json_strings(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c != '"' {
+            continue;
+        }
+        let mut v = String::new();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => v.extend(chars.next()),
+                '"' => break,
+                c => v.push(c),
+            }
+        }
+        out.push(v);
+    }
+    out
+}
+
+fn cargo_deps(s: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut in_deps = false;
+    for l in s.lines() {
+        let t = l.trim();
+        if let Some(h) = t.strip_prefix('[') {
+            let h = h.trim_end_matches(']').trim();
+            in_deps = h.ends_with("dependencies");
+            // `[dependencies.serde]`
+            if let Some((sec, name)) = h.rsplit_once('.') {
+                if sec.ends_with("dependencies") {
+                    out.insert(name.trim_matches('"').to_string(), String::new());
+                }
+            }
+        } else if in_deps {
+            if let Some((k, v)) = t.split_once('=') {
+                let k = k.trim().trim_matches('"');
+                if !k.is_empty() && !k.starts_with('#') {
+                    out.insert(k.to_string(), v.trim().to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+fn pip_deps(s: &str) -> BTreeMap<String, String> {
+    s.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('-'))
+        .filter_map(|l| {
+            let end = l.find(|c: char| "=<>!~[;@ ".contains(c)).unwrap_or(l.len());
+            let name = l[..end].trim();
+            (!name.is_empty()).then(|| (name.to_ascii_lowercase(), l[end..].trim().to_string()))
+        })
+        .collect()
+}
+
+fn go_deps(s: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut block = false;
+    for l in s.lines() {
+        let t = l.trim();
+        let entry = if block {
+            block = !t.starts_with(')');
+            block.then_some(t)
+        } else if let Some(r) = t.strip_prefix("require") {
+            let r = r.trim();
+            block = r.starts_with('(');
+            (!block).then_some(r)
+        } else {
+            None
+        };
+        let mut it = entry.unwrap_or("").split_whitespace();
+        if let (Some(n), Some(v)) = (it.next(), it.next()) {
+            if !n.starts_with("//") {
+                out.insert(n.to_string(), v.to_string());
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- regression
+
+fn breaking_changes(f: &FileChange, graph: &Graph, changed: &BTreeSet<&str>, add: &mut Add) {
+    for d in &f.deltas {
+        if !matches!(d.change, Change::Deleted | Change::SignatureChanged) {
+            continue;
+        }
+        let callers = graph.callers(&f.path, &d.name);
+        if callers.is_empty() {
+            continue;
+        }
+        let stale: Vec<&String> = callers.iter().filter(|c| !changed.contains(c.as_str())).collect();
+        let deleted = d.change == Change::Deleted;
+        let what = if deleted {
+            "removed".to_string()
+        } else {
+            format!("signature changed {} → {}", short_params(&d.old_sig), short_params(&d.new_sig))
+        };
+        let plural = |n: usize| if n == 1 { "caller" } else { "callers" };
+        if stale.is_empty() {
+            let msg = format!("`{}` {what}; all {} {} changed in this PR, verify the call sites", d.name, callers.len(), plural(callers.len()));
+            add(Severity::Medium, "breaking-change", d.line, msg, String::new());
+            continue;
+        }
+        // Point at the exact call sites so nobody has to open the callers to check.
+        let sites: Vec<(String, String)> = stale
+            .iter()
+            .map(|c| match graph.site(c, &d.name) {
+                Some((n, line)) => (format!("{c}:{n}"), line),
+                None => (c.to_string(), String::new()),
+            })
+            .collect();
+        let mut at: Vec<String> = sites.iter().take(3).map(|(s, _)| format!("`{s}`")).collect();
+        if sites.len() > 3 {
+            at.push(format!("+{} more", sites.len() - 3));
+        }
+        let msg = format!("`{}` {what} but {} {} not updated: {}", d.name, stale.len(), plural(stale.len()), at.join(", "));
+        let severity = if deleted { Severity::Critical } else { Severity::High };
+        add(severity, "breaking-change", d.line, msg, clip(&sites[0].1));
+    }
+}
+
+fn destructive_sql(f: &FileChange, add: &mut Add) {
+    let low = f.path.to_ascii_lowercase();
+    if !(low.ends_with(".sql") || low.contains("migrat") || Lang::of(&f.path).is_some()) {
+        return;
+    }
+    for (n, line) in &f.added {
+        let up = line.to_ascii_uppercase();
+        let (severity, msg) = if up.contains("DROP TABLE") {
+            (Severity::Critical, "`DROP TABLE` permanently deletes data")
+        } else if up.contains("DROP COLUMN") {
+            (Severity::High, "`DROP COLUMN` permanently deletes data")
+        } else if up.contains("NOT NULL") && !up.contains("DEFAULT") && (up.contains("ADD ") || up.contains("ALTER ")) {
+            (Severity::High, "`NOT NULL` column without `DEFAULT` fails on tables that have rows")
+        } else if up.contains("ALTER COLUMN") {
+            (Severity::Medium, "`ALTER COLUMN` can rewrite or lock the table")
+        } else {
+            continue;
+        };
+        add(severity, "destructive-migration", *n, msg.into(), clip(line));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secret_detection_skips_ids_and_placeholders() {
+        assert_eq!(aws_key("key = 'AKIAZ4X7Q2LM9RT3VWPA'"), Some("AKIAZ4X7Q2LM9RT3VWPA"));
+        assert!(secret_assignment("const stripeSecret = 'sk_9fQ2xL7pVz3Kw8RtYb1MnC4d';").is_some());
+        assert!(secret_assignment("token := \"9fQ2xL7pVz3Kw8RtYb1MnC4d\"").is_some());
+        assert!(secret_assignment("REQUEST_TOKEN = '550e8400-e29b-41d4-a716-446655440000'").is_none());
+        assert!(secret_assignment("deploy_token = 'e83c5163316f89bfbde7d9ab23ca2e25604af290'").is_none());
+        assert!(secret_assignment("password = 'your-password-here'").is_none());
+        assert!(secret_assignment("if (token === 'Zx8Qp2Lm9Rt3Vw7Kc4Nb')").is_none());
+    }
+
+    #[test]
+    fn manifests() {
+        let pkg = "{\n  \"name\": \"x\",\n  \"dependencies\": {\n    \"express\": \"^4\",\n    \"left-padx\": \"1.0.0\"\n  }\n}";
+        assert_eq!(npm_deps(pkg).keys().collect::<Vec<_>>(), vec!["express", "left-padx"]);
+        let cargo = "[package]\nname = \"x\"\n\n[dependencies]\nserde = \"1\"\n\n[dependencies.tokio]\nversion = \"1\"\n";
+        assert_eq!(cargo_deps(cargo).keys().collect::<Vec<_>>(), vec!["serde", "tokio"]);
+        assert_eq!(pip_deps("# c\nrequests==2.31\nFlask>=3\n-r base.txt\n").keys().collect::<Vec<_>>(), vec!["flask", "requests"]);
+        let gomod = "module x\n\nrequire github.com/a/b v1.0.0\nrequire (\n\tgithub.com/c/d v0.1.0 // indirect\n)\n";
+        assert_eq!(go_deps(gomod).keys().collect::<Vec<_>>(), vec!["github.com/a/b", "github.com/c/d"]);
+    }
+
+    #[test]
+    fn sinks_and_auth() {
+        assert!(call("const x = eval(input)", "eval("));
+        assert!(!call("model.eval()", "eval("));
+        assert!(is_sql("db.query(`delete from users where id = ${id}`)") && interpolated("`delete from users where id = ${id}`"));
+        assert!(shell_exec("subprocess.run(cmd, shell=true)"));
+        assert!(has_auth("router.get('/x', requireauth, h)"));
+        assert!(!has_auth("const express = require('express')"));
+    }
+}

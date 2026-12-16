@@ -1,0 +1,188 @@
+//! Thin wrappers over the `git` CLI.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+}
+
+impl Status {
+    pub fn letter(self) -> &'static str {
+        match self {
+            Status::Added => "A",
+            Status::Modified => "M",
+            Status::Deleted => "D",
+            Status::Renamed => "R",
+        }
+    }
+}
+
+pub struct Changed {
+    pub status: Status,
+    pub path: String,
+    pub old_path: Option<String>,
+}
+
+/// Added lines (with their line number in the new file), a count of removed lines, and the
+/// raw zero-context hunks (`-`/`+` lines) keyed by their first line in the new file.
+#[derive(Default)]
+pub struct Hunks {
+    pub added: Vec<(usize, String)>,
+    pub removed: usize,
+    pub chunks: Vec<(usize, Vec<String>)>,
+}
+
+pub fn run(root: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.quotepath=off"])
+        .args(args)
+        .output()
+        .map_err(|e| format!("cannot run git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(format!("`git {}` failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()))
+    }
+}
+
+pub fn repo_root(dir: &Path) -> Result<PathBuf, String> {
+    run(dir, &["rev-parse", "--show-toplevel"])
+        .map(|s| PathBuf::from(s.trim()))
+        .map_err(|_| "not inside a git repository".to_string())
+}
+
+pub fn verify(root: &Path, rev: &str) -> bool {
+    run(root, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]).is_ok()
+}
+
+/// `origin/main`, then `origin/master`, then `HEAD~1`; `HEAD` for a repo with a single commit.
+pub fn default_base(root: &Path) -> Result<String, String> {
+    ["origin/main", "origin/master", "HEAD~1", "HEAD"]
+        .into_iter()
+        .find(|r| verify(root, r))
+        .map(str::to_string)
+        .ok_or_else(|| "no commits found; pass --base <ref>".to_string())
+}
+
+/// The fork point of `head` from `base`, so changes that landed on the base later are not counted.
+pub fn merge_base(root: &Path, base: &str, head: &str) -> String {
+    run(root, &["merge-base", base, head]).map(|s| s.trim().to_string()).unwrap_or_else(|_| base.to_string())
+}
+
+fn diff_args<'a>(extra: &[&'a str], base: &'a str, head: Option<&'a str>) -> Vec<&'a str> {
+    let mut a = vec!["diff", "--no-color", "--no-ext-diff", "-M"];
+    a.extend_from_slice(extra);
+    a.push(base);
+    a.extend(head);
+    a.push("--");
+    a
+}
+
+/// Files changed between `base` and `head`, or between `base` and the working tree
+/// (untracked files included) when `head` is `None`.
+pub fn changed_files(root: &Path, base: &str, head: Option<&str>) -> Result<Vec<Changed>, String> {
+    let out = run(root, &diff_args(&["--name-status", "-z"], base, head))?;
+    let mut parts = out.split('\0').filter(|s| !s.is_empty());
+    let mut files = Vec::new();
+    while let (Some(code), Some(path)) = (parts.next(), parts.next()) {
+        let (status, old_path, path) = match code.as_bytes()[0] {
+            b'R' | b'C' => {
+                let Some(new) = parts.next() else { break };
+                let status = if code.starts_with('R') { Status::Renamed } else { Status::Added };
+                (status, (status == Status::Renamed).then(|| path.to_string()), new.to_string())
+            }
+            b'A' => (Status::Added, None, path.to_string()),
+            b'D' => (Status::Deleted, None, path.to_string()),
+            _ => (Status::Modified, None, path.to_string()),
+        };
+        files.push(Changed { status, path, old_path });
+    }
+    if head.is_none() {
+        let untracked = run(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+        for p in untracked.split('\0').filter(|p| !p.is_empty() && !crate::graph::skipped(p)) {
+            if !files.iter().any(|f| f.path == p) {
+                files.push(Changed { status: Status::Added, path: p.to_string(), old_path: None });
+            }
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
+/// Added and removed lines per file, keyed by new path (old path for deletions).
+pub fn hunks(root: &Path, base: &str, head: Option<&str>) -> Result<BTreeMap<String, Hunks>, String> {
+    let out = run(root, &diff_args(&["--unified=0", "--src-prefix=a/", "--dst-prefix=b/"], base, head))?;
+    let mut map: BTreeMap<String, Hunks> = BTreeMap::new();
+    let (mut minus, mut cur): (Option<String>, Option<String>) = (None, None);
+    let (mut header, mut line_no) = (false, 0usize);
+    for l in out.lines() {
+        if l.starts_with("diff --git ") {
+            (header, minus, cur) = (true, None, None);
+            continue;
+        }
+        if l.starts_with("@@") {
+            header = false;
+            line_no = l
+                .split_whitespace()
+                .nth(2)
+                .and_then(|s| s.trim_start_matches('+').split(',').next()?.parse().ok())
+                .unwrap_or(1);
+            if let Some(path) = &cur {
+                map.entry(path.clone()).or_default().chunks.push((line_no.max(1), Vec::new()));
+            }
+            continue;
+        }
+        if header {
+            if let Some(p) = l.strip_prefix("--- ") {
+                minus = p.strip_prefix("a/").map(String::from);
+            } else if let Some(p) = l.strip_prefix("+++ ") {
+                cur = p.strip_prefix("b/").map(String::from).or_else(|| minus.clone());
+            }
+            continue;
+        }
+        let Some(path) = &cur else { continue };
+        let h = map.entry(path.clone()).or_default();
+        match l.as_bytes().first() {
+            Some(b'+') => {
+                h.added.push((line_no, l[1..].to_string()));
+                line_no += 1;
+            }
+            Some(b'-') => h.removed += 1,
+            _ => continue,
+        }
+        if let Some((_, lines)) = h.chunks.last_mut() {
+            lines.push(l.to_string());
+        }
+    }
+    Ok(map)
+}
+
+/// Size in bytes of the plain `git diff` an agent would otherwise read (untracked files included).
+pub fn diff_bytes(root: &Path, base: &str, head: Option<&str>) -> usize {
+    let tracked = run(root, &diff_args(&[], base, head)).map_or(0, |s| s.len());
+    let untracked = match head {
+        Some(_) => 0,
+        None => run(root, &["ls-files", "--others", "--exclude-standard", "-z"])
+            .unwrap_or_default()
+            .split('\0')
+            .filter(|p| !p.is_empty() && !crate::graph::skipped(p))
+            .filter_map(|p| std::fs::metadata(root.join(p)).ok())
+            .map(|m| m.len() as usize)
+            .sum(),
+    };
+    tracked + untracked
+}
+
+/// A file's text at `rev`, or `None` if it is missing or binary.
+pub fn show(root: &Path, rev: &str, path: &str) -> Option<String> {
+    let out = Command::new("git").arg("-C").arg(root).args(["show", &format!("{rev}:{path}")]).output().ok()?;
+    (out.status.success() && !out.stdout.contains(&0)).then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}

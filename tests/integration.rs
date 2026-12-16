@@ -1,0 +1,360 @@
+//! End-to-end tests: build a temporary git repo, run the refract binary, check every format.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+struct Repo {
+    dir: PathBuf,
+}
+
+impl Repo {
+    fn new(name: &str) -> Repo {
+        let dir = std::env::temp_dir().join(format!("refract-it-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let r = Repo { dir };
+        r.git(&["init", "-q", "-b", "main"]);
+        r.git(&["config", "user.email", "test@example.com"]);
+        r.git(&["config", "user.name", "refract test"]);
+        r.git(&["config", "commit.gpgsign", "false"]);
+        r
+    }
+
+    /// Runs with the user's global and system git config ignored.
+    fn cmd(&self, program: &str) -> Command {
+        let mut c = Command::new(program);
+        c.current_dir(&self.dir).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+        c
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let o = self.cmd("git").args(args).output().unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    }
+
+    fn write(&self, path: &str, content: &str) {
+        let p = self.dir.join(path);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, content).unwrap();
+    }
+
+    fn commit(&self, msg: &str) {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "--no-verify", "-m", msg]);
+    }
+
+    fn refract(&self, args: &[&str]) -> Output {
+        self.cmd(env!("CARGO_BIN_EXE_refract")).args(args).output().unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let o = self.refract(args);
+        assert!(o.status.success(), "refract {args:?} failed: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// A TypeScript + Python shop on `main`, and a `feature` branch with: a new unauthenticated
+/// route with raw SQL, a breaking signature change with five callers, a removed Python
+/// function that is still called, committed secrets (plus a UUID and a git SHA that must
+/// not be flagged), a new npm package, a new circular import, and no test changes.
+fn feature_repo(name: &str) -> Repo {
+    let r = Repo::new(name);
+    r.write("package.json", "{\n  \"name\": \"shop\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": {\n    \"express\": \"^4.19.2\"\n  }\n}\n");
+    r.write(
+        "src/lib/pricing.ts",
+        "export function calculatePrice(base: number): number {\n  return Math.round(base * 1.2);\n}\n\nexport const CURRENCY = 'USD';\n",
+    );
+    r.write(
+        "src/middleware/auth.ts",
+        "export function requireAuth(req: any, res: any, next: () => void) {\n  if (!req.user) return res.sendStatus(401);\n  next();\n}\n",
+    );
+    r.write(
+        "src/services/cart.ts",
+        "import { calculatePrice } from '../lib/pricing';\n\nexport function cartTotal(items: number[]): number {\n  return items.reduce((s, i) => s + calculatePrice(i), 0);\n}\n",
+    );
+    r.write(
+        "src/services/checkout.ts",
+        "import { calculatePrice } from '../lib/pricing';\nimport { cartTotal } from './cart';\n\nexport function checkout(items: number[]) {\n  return { total: cartTotal(items), shipping: calculatePrice(5) };\n}\n",
+    );
+    r.write(
+        "src/services/invoice.ts",
+        "import { calculatePrice } from '../lib/pricing';\n\nexport function invoiceLine(amount: number) {\n  return `Total: ${calculatePrice(amount)}`;\n}\n",
+    );
+    r.write(
+        "src/routes/orders.ts",
+        "import { Router } from 'express';\nimport { requireAuth } from '../middleware/auth';\nimport { calculatePrice } from '../lib/pricing';\n\nexport const ordersRouter = Router();\n\nordersRouter.get('/orders', requireAuth, (req, res) => {\n  res.json({ price: calculatePrice(10) });\n});\n",
+    );
+    r.write(
+        "src/jobs/report.ts",
+        "import { calculatePrice } from '../lib/pricing';\n\nexport function nightlyReport(values: number[]) {\n  return values.map(calculatePrice);\n}\n",
+    );
+    r.write("src/app.ts", "import express from 'express';\nimport { ordersRouter } from './routes/orders';\n\nconst app = express();\napp.use(ordersRouter);\napp.listen(3000);\n");
+    r.write(
+        "tests/pricing.test.ts",
+        "import { calculatePrice } from '../src/lib/pricing';\n\ntest('adds tax', () => {\n  expect(calculatePrice(10)).toBe(12);\n});\n",
+    );
+    r.write("app/__init__.py", "");
+    r.write(
+        "app/utils.py",
+        "def format_name(first, last):\n    return f\"{first} {last}\"\n\n\ndef slugify(text):\n    return text.lower().replace(\" \", \"-\")\n",
+    );
+    r.write(
+        "app/api.py",
+        "from app.utils import format_name\n\n\ndef profile(user):\n    return {\"name\": format_name(user.first, user.last)}\n",
+    );
+    r.commit("baseline");
+
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write(
+        "package.json",
+        "{\n  \"name\": \"shop\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": {\n    \"express\": \"^4.19.2\",\n    \"left-padx\": \"^0.0.1\"\n  }\n}\n",
+    );
+    r.write(
+        "src/lib/pricing.ts",
+        "export function calculatePrice(base: number, currency: string): number {\n  const rate = currency === 'EUR' ? 1.19 : 1.2;\n  return Math.round(base * rate);\n}\n\nexport const CURRENCY = 'USD';\n",
+    );
+    r.write(
+        "src/routes/admin.ts",
+        "import { Router } from 'express';\nimport { db } from '../db';\n\nexport const adminRouter = Router();\n\nadminRouter.delete('/admin/users/:id', async (req, res) => {\n  await db.query(`DELETE FROM users WHERE id = ${req.params.id}`);\n  res.sendStatus(204);\n});\n",
+    );
+    r.write(
+        "src/config.ts",
+        "export const AWS_ACCESS_KEY_ID = 'AKIAZ4X7Q2LM9RT3VWPA';\nexport const REQUEST_NAMESPACE_TOKEN = '550e8400-e29b-41d4-a716-446655440000';\nexport const RELEASE_TOKEN_SHA = 'e83c5163316f89bfbde7d9ab23ca2e25604af290';\nexport const stripeSecret = 'sk_9fQ2xL7pVz3Kw8RtYb1MnC4d';\n",
+    );
+    r.write(
+        "src/services/discount.ts",
+        "import { cartTotal } from './cart';\n\nexport function discount(items: number[]): number {\n  return cartTotal(items) > 100 ? 10 : 0;\n}\n",
+    );
+    r.write(
+        "src/services/cart.ts",
+        "import { calculatePrice } from '../lib/pricing';\nimport { discount } from './discount';\n\nexport function cartTotal(items: number[]): number {\n  return items.reduce((s, i) => s + calculatePrice(i, 'USD'), 0) - discount(items);\n}\n",
+    );
+    r.write("app/utils.py", "def slugify(text):\n    return text.lower().replace(\" \", \"-\")\n");
+    r.commit("feature work");
+    r
+}
+
+#[test]
+fn github_md_has_verdict_issues_mermaid_and_file_list() {
+    let r = feature_repo("md");
+    let md = r.ok(&["--base", "main", "--head", "feature", "--format", "github-md"]);
+
+    assert!(md.starts_with("## 🔴 CRITICAL · 2 breaking changes · 2 leaked secrets"), "{md}");
+    assert!(md.contains("7 other files depend on them") && md.contains("⚠️ no tests changed"), "{md}");
+    assert!(md.contains("### Issues (2 critical · 6 high · 1 medium)"));
+    assert!(md.contains("| 1 | 🔴 Critical | `app/utils.py:1` | `format_name` removed but 1 caller not updated: `app/api.py:5` |"), "{md}");
+    // Issues come before the map, so the action items are read first.
+    assert!(md.find("### Issues").unwrap() < md.find("```mermaid").unwrap());
+
+    let start = md.find("```mermaid\nflowchart LR\n").expect("mermaid block");
+    let block = &md[start..start + md[start..][3..].find("```").unwrap() + 6];
+    for color in ["stroke:#22c55e", "stroke:#f59e0b", "stroke:#ef4444", "stroke:#64748b"] {
+        assert!(block.contains(color), "missing {color}");
+    }
+    assert!(block.contains("subgraph changed[\"Changed in this PR\"]") && block.contains("subgraph deps["));
+    assert!(block.contains("! calculatePrice(base, currency)"), "{block}");
+    assert!(block.contains("==>|\"format_name\"| ") && block.contains("❌ not updated"), "{block}");
+    assert!(block.contains("linkStyle ") && block.contains("class "), "{block}");
+    assert_eq!(block.matches("subgraph").count(), block.matches("\n  end\n").count(), "unbalanced subgraphs");
+
+    assert!(md.contains("<details>") && md.contains("All 7 changed files by layer"));
+    assert!(md.contains("#### API/Routes") && md.contains("`calculatePrice` now (base, currency)"));
+    for secret in ["sk_9fQ2xL7pVz3Kw8RtYb1MnC4d", "AKIAZ4X7Q2LM9RT3VWPA"] {
+        assert!(!md.contains(secret), "secret leaked into output");
+    }
+}
+
+/// Issue lines of the agent brief: `#n SEVERITY category file:line message`.
+fn issue(brief: &str, cat: &str, at: &str) -> bool {
+    brief.lines().any(|l| l.starts_with('#') && l.contains(&format!(" {cat} ")) && l.contains(at))
+}
+
+#[test]
+fn findings_cover_security_supply_chain_and_regressions() {
+    let r = feature_repo("findings");
+    let b = r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+
+    assert!(issue(&b, "unauth-route", "src/routes/admin.ts:6"), "{b}");
+    assert!(issue(&b, "dangerous-sink", "src/routes/admin.ts:7"), "{b}");
+    assert!(issue(&b, "secret", "src/config.ts:1"), "AWS key: {b}");
+    assert!(issue(&b, "secret", "src/config.ts:4"), "high-entropy secret: {b}");
+    assert!(!issue(&b, "secret", "src/config.ts:2"), "UUID flagged: {b}");
+    assert!(!issue(&b, "secret", "src/config.ts:3"), "git SHA flagged: {b}");
+    assert!(issue(&b, "new-dependency", "left-padx"), "{b}");
+    assert!(!issue(&b, "new-dependency", "express"), "{b}");
+    assert!(issue(&b, "breaking-change", "calculatePrice signature changed (base) → (base, currency)"), "{b}");
+    assert!(issue(&b, "breaking-change", "format_name removed but 1 caller not updated: app/api.py:5"), "{b}");
+    assert!(issue(&b, "untested-blast-radius", "src/lib/pricing.ts"), "{b}");
+    assert!(issue(&b, "circular-import", "src/services/cart.ts → src/services/discount.ts"), "{b}");
+    assert!(!issue(&b, "unauth-route", "orders"), "authenticated route flagged: {b}");
+    assert!(b.contains("| 8 dependents |"), "blast radius of pricing.ts: {b}");
+    assert!(b.contains("7 unchanged dependents"), "{b}");
+}
+
+#[test]
+fn agent_brief_replaces_the_diff() {
+    let r = feature_repo("agent");
+    let b = r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+    let mut lines = b.lines();
+    assert_eq!(lines.next(), Some("REFRACT BRIEF main..feature risk=CRITICAL"));
+    assert_eq!(lines.next(), Some("7 files +25/-8 | 7 unchanged dependents | no test files changed"));
+    assert!(b.contains("\nsize: ~") && b.contains(" tokens; the full diff is ~"), "{b}");
+    for section in ["\nISSUES ", "\nFILES\n", "\nDIFF ", "\nNOT SHOWN "] {
+        assert!(b.contains(section), "missing {section:?}: {b}");
+    }
+    // The exact caller line, so the agent need not open app/api.py.
+    assert!(b.contains("  > return {\"name\": format_name(user.first, user.last)}"), "{b}");
+    assert!(b.contains("M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | #4 #5"), "{b}");
+    // Risky hunks are verbatim (zero context); the rest is only summarized.
+    assert!(b.contains("@@ src/lib/pricing.ts:1\n-export function calculatePrice(base: number): number {\n"), "{b}");
+    assert!(b.contains("@@ src/routes/admin.ts:1\n"), "{b}");
+    assert!(!b.contains("@@ src/services/discount.ts") && b.contains("src/services/discount.ts +5/-0"), "{b}");
+    assert!(b.contains("`git diff main...feature -- <path>`"), "{b}");
+    // Secrets stay masked inside the diff too.
+    assert!(!b.contains("sk_9fQ2xL7pVz3Kw8RtYb1MnC4d") && !b.contains("AKIAZ4X7Q2LM9RT3VWPA"), "{b}");
+}
+
+#[test]
+fn agent_brief_drops_whitespace_only_hunks_and_ui_files() {
+    let r = Repo::new("brief-noise");
+    let schema = "export function migrate(db: Db) {\n  db.run('a');\n}\n\nexport function seed(db: Db) {\n  db.run('b');\n}\n";
+    r.write("src/db/schema.ts", schema);
+    r.write("src/routes/Dashboard.tsx", "export function Dashboard() {\n  return null;\n}\n");
+    r.commit("base");
+    r.write("src/db/schema.ts", &schema.replace("  db.run('a');", "    db.run('a');").replace("db.run('b')", "db.run('c')"));
+    r.write("src/routes/Dashboard.tsx", "export function Dashboard() {\n  return <div />;\n}\n");
+    r.commit("change");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("1 whitespace-only hunks dropped"), "{b}");
+    assert!(b.contains("+  db.run('c');") && !b.contains("+    db.run('a');"), "{b}");
+    // A page component under routes/ is UI, not an endpoint: summarized, not shown.
+    assert!(b.contains("M src/routes/Dashboard.tsx [core] ~Dashboard"), "{b}");
+    assert!(!b.contains("@@ src/routes/Dashboard.tsx"), "{b}");
+}
+
+#[test]
+fn svg_tells_the_story_and_is_script_free() {
+    let r = feature_repo("svg");
+    let svg = r.ok(&["--base", "main", "--head", "feature", "--format", "svg"]);
+    assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(svg.trim_end().ends_with("</svg>"));
+    assert!(svg.contains("2 breaking changes · 2 leaked secrets"), "verdict headline");
+    assert!(svg.contains("CHANGED IN THIS PR") && svg.contains("DEPEND ON THEM · NOT CHANGED"));
+    assert!(svg.contains(">NOT UPDATED<") && svg.contains("uses format_name"));
+    assert!(svg.contains(">now (base, currency)<"), "signature change in words");
+    assert!(svg.contains("ISSUES · 9"));
+    assert!(svg.contains("@keyframes flow") && svg.contains("stroke-dashoffset") && svg.contains("class=\"link broken\""));
+    assert!(svg.contains("@keyframes ping") && svg.contains("class=\"ring\""));
+    assert!(svg.contains("prefers-color-scheme:dark") && svg.contains("prefers-reduced-motion"));
+    assert!(!svg.to_ascii_lowercase().contains("<script"));
+    let handler = svg.match_indices(" on").any(|(i, _)| {
+        let rest = &svg[i + 3..];
+        let name_len = rest.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(0);
+        name_len > 0 && rest[name_len..].starts_with('=')
+    });
+    assert!(!handler, "event handler attribute in SVG");
+    assert_eq!(svg.matches("<g ").count(), svg.matches("</g>").count(), "unbalanced groups");
+    assert!(!svg.contains("sk_9fQ2xL7pVz3Kw8RtYb1MnC4d"));
+}
+
+#[test]
+fn html_is_self_contained_and_interactive() {
+    let r = feature_repo("html");
+    let html = r.ok(&["--base", "main", "--head", "feature", "--format", "html"]);
+    assert!(html.starts_with("<!DOCTYPE html>"));
+    assert!(html.contains("<svg") && html.contains("@keyframes"));
+    assert!(html.contains("addEventListener('wheel'") && html.contains("data-zoom=\"in\""));
+    assert!(html.contains("class=\"finding sev-critical\""));
+    assert!(!html.contains("<script src") && !html.contains("<link "), "external resource");
+    assert!(!html.contains("sk_9fQ2xL7pVz3Kw8RtYb1MnC4d"), "secret leaked into evidence");
+}
+
+#[test]
+fn working_tree_changes_are_projected() {
+    let r = feature_repo("worktree");
+    r.write("src/services/refund.ts", "import { calculatePrice } from '../lib/pricing';\n\nexport function refund(a: number) {\n  return -calculatePrice(a, 'USD');\n}\n");
+    r.write("src/jobs/report.ts", "import { calculatePrice } from '../lib/pricing';\n\nexport function nightlyReport(values: number[]) {\n  return values.map((v) => calculatePrice(v, 'USD'));\n}\n");
+    let b = r.ok(&["--base", "main", "--format", "agent"]);
+    assert!(b.starts_with("REFRACT BRIEF main..working tree "), "{b}");
+    assert!(b.contains("\nA src/services/refund.ts [core] +refund"), "{b}");
+    assert!(b.contains("\nM src/jobs/report.ts [core] ~nightlyReport"), "{b}");
+    assert!(b.contains("`git diff main -- <path>`"), "{b}");
+}
+
+#[test]
+fn default_base_falls_back_to_previous_commit() {
+    let r = feature_repo("default-base");
+    let md = r.ok(&[]);
+    assert!(md.contains("`HEAD~1` → `working tree`"), "{md}");
+    assert!(md.contains("```mermaid"));
+}
+
+#[test]
+fn output_is_deterministic_and_out_writes_file() {
+    let r = feature_repo("determinism");
+    let args = ["--base", "main", "--head", "feature", "--format", "github-md"];
+    let a = r.ok(&args);
+    assert_eq!(a, r.ok(&args));
+    let out = r.dir.join("projection.svg");
+    r.ok(&["--base=main", "--head=feature", "--format=svg", "--out", out.to_str().unwrap()]);
+    assert!(fs::read_to_string(out).unwrap().starts_with("<svg"));
+}
+
+#[test]
+fn init_scaffolds_skill_symlink_and_workflow() {
+    let r = Repo::new("init");
+    let log = r.ok(&["init", "--ci"]);
+    assert!(log.contains("wrote  .agents/skills/refract/SKILL.md"), "{log}");
+    let skill = fs::read_to_string(r.dir.join(".agents/skills/refract/SKILL.md")).unwrap();
+    assert!(skill.starts_with("---\nname: refract\ndescription: "));
+    assert!(skill.contains("refract --format agent") && skill.contains("gh pr comment"));
+    let link = r.dir.join(".claude/skills/refract");
+    #[cfg(unix)]
+    assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    assert_eq!(fs::read_to_string(link.join("SKILL.md")).unwrap(), skill);
+    let wf = fs::read_to_string(r.dir.join(".github/workflows/refract.yml")).unwrap();
+    assert!(wf.contains("pull_request") && wf.contains("--format github-md") && wf.contains("gh pr comment"));
+
+    let again = r.ok(&["init"]);
+    assert!(again.contains("kept   .agents/skills/refract/SKILL.md"), "{again}");
+}
+
+#[test]
+fn cli_flags_and_errors() {
+    let r = Repo::new("cli");
+    assert_eq!(r.ok(&["--version"]), format!("refract {}\n", env!("CARGO_PKG_VERSION")));
+    assert!(r.ok(&["--help"]).contains("Usage:"));
+    for bad in [&["--format", "pdf"][..], &["--bogus"], &["--base"], &["init", "--nope"]] {
+        let o = r.refract(bad);
+        assert!(!o.status.success(), "{bad:?} should fail");
+        assert!(String::from_utf8_lossy(&o.stderr).starts_with("refract: "));
+    }
+    let outside = Command::new(env!("CARGO_BIN_EXE_refract")).current_dir(std::env::temp_dir()).output().unwrap();
+    if !outside.status.success() {
+        assert!(String::from_utf8_lossy(&outside.stderr).contains("not inside a git repository"));
+    }
+}
+
+/// Prints the fixture's GitHub Markdown: `cargo test -- --ignored --nocapture print_sample`.
+/// With `REFRACT_SAMPLE_DIR` set, also writes every format there.
+#[test]
+#[ignore]
+fn print_sample() {
+    let r = feature_repo("sample");
+    let run = |fmt: &str| r.ok(&["--base", "main", "--head", "feature", "--format", fmt]);
+    print!("{}", run("github-md"));
+    if let Ok(dir) = std::env::var("REFRACT_SAMPLE_DIR") {
+        for (fmt, file) in [("github-md", "sample.md"), ("svg", "sample.svg"), ("agent", "sample.brief.txt"), ("html", "sample.html")] {
+            fs::write(PathBuf::from(&dir).join(file), run(fmt)).unwrap();
+        }
+    }
+}

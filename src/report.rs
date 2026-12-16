@@ -1,0 +1,134 @@
+//! Turns a git diff into a `Report`: changed files, symbol deltas, blast radius and findings.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use crate::checks::{self, Finding, Risk, Severity};
+use crate::git::{self, Status};
+use crate::graph::{self, Graph, Layer};
+use crate::parser::{self, Lang, Parsed, SymbolDelta};
+
+/// Changes reaching at least this many downstream files count as high blast radius.
+pub const HIGH_BLAST: usize = 5;
+
+pub struct FileChange {
+    pub path: String,
+    pub status: Status,
+    pub layer: Layer,
+    pub base: Option<String>,
+    pub head: Option<String>,
+    pub base_parsed: Parsed,
+    pub head_parsed: Parsed,
+    /// Added lines with their line number in the head version.
+    pub added: Vec<(usize, String)>,
+    pub removed: usize,
+    /// Zero-context hunks: first line in the head version, then raw `-`/`+` lines.
+    pub chunks: Vec<(usize, Vec<String>)>,
+    pub deltas: Vec<SymbolDelta>,
+    /// Files that transitively import this one.
+    pub impacted: Vec<String>,
+}
+
+pub struct Report {
+    pub base: String,
+    pub head: String,
+    pub files: Vec<FileChange>,
+    pub findings: Vec<Finding>,
+    pub risk: Risk,
+    pub tests_touched: bool,
+    /// Unchanged files reached by the change.
+    pub blast: Vec<String>,
+    /// Size of the plain `git diff`, for comparing against the brief.
+    pub diff_bytes: usize,
+    pub graph: Graph,
+}
+
+impl Report {
+    pub fn count(&self, s: Severity) -> usize {
+        self.findings.iter().filter(|f| f.severity == s).count()
+    }
+}
+
+pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Report, String> {
+    let fork = git::merge_base(root, base_ref, head_ref.unwrap_or("HEAD"));
+    let changed = git::changed_files(root, &fork, head_ref)?;
+    let mut hunks = git::hunks(root, &fork, head_ref)?;
+
+    let mut overrides = BTreeMap::new();
+    let mut files = Vec::new();
+    for c in changed {
+        let base_path = c.old_path.as_deref().unwrap_or(&c.path);
+        let base = match c.status {
+            Status::Added => None,
+            _ => git::show(root, &fork, base_path),
+        };
+        let head = match (c.status, head_ref) {
+            (Status::Deleted, _) => None,
+            (_, Some(h)) => git::show(root, h, &c.path),
+            (_, None) => graph::read_text(&root.join(&c.path)),
+        };
+        let (added, removed, chunks) = match hunks.remove(&c.path) {
+            Some(h) => (h.added, h.removed, h.chunks),
+            // Untracked files have no hunks: every line is new.
+            None if c.status == Status::Added => {
+                let text = head.as_deref().unwrap_or("");
+                let added: Vec<(usize, String)> = text.lines().enumerate().map(|(i, l)| (i + 1, l.to_string())).collect();
+                let chunk = added.iter().map(|(_, l)| format!("+{l}")).collect();
+                (added, 0, vec![(1, chunk)])
+            }
+            None => (Vec::new(), 0, Vec::new()),
+        };
+        if let Some(text) = head.as_ref().or(base.as_ref()) {
+            overrides.insert(c.path.clone(), text.clone());
+        }
+        let parse = |text: &Option<String>, path: &str| match (Lang::of(path), text) {
+            (Some(lang), Some(t)) => parser::parse(lang, path, t),
+            _ => Parsed::default(),
+        };
+        let base_parsed = parse(&base, base_path);
+        let head_parsed = parse(&head, &c.path);
+        let deltas = parser::diff_symbols(&base_parsed, &head_parsed);
+        let layer = graph::classify(&c.path, if head.is_some() { &head_parsed } else { &base_parsed });
+        files.push(FileChange {
+            path: c.path,
+            status: c.status,
+            layer,
+            base,
+            head,
+            base_parsed,
+            head_parsed,
+            added,
+            removed,
+            chunks,
+            deltas,
+            impacted: Vec::new(),
+        });
+    }
+
+    let graph = Graph::build(root, &overrides);
+    for f in &mut files {
+        f.impacted = graph.impacted(&f.path);
+    }
+    let changed_paths: BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    let blast: BTreeSet<String> =
+        files.iter().flat_map(|f| &f.impacted).filter(|p| !changed_paths.contains(p.as_str())).cloned().collect();
+    let tests_touched = files.iter().any(|f| f.layer == Layer::Tests);
+    let base_deps: Vec<_> = files.iter().map(|f| (f.path.clone(), graph.resolve_all(&f.path, &f.base_parsed))).collect();
+    let cycles = graph.new_cycles(&base_deps);
+
+    let mut findings = checks::run(&files, &graph, &cycles, tests_touched);
+    findings.sort_by(|a, b| (a.severity, &a.file, a.line, a.category).cmp(&(b.severity, &b.file, b.line, b.category)));
+    let risk = checks::risk(&findings);
+
+    Ok(Report {
+        base: base_ref.to_string(),
+        head: head_ref.unwrap_or("working tree").to_string(),
+        files,
+        findings,
+        risk,
+        tests_touched,
+        blast: blast.into_iter().collect(),
+        diff_bytes: git::diff_bytes(root, &fork, head_ref),
+        graph,
+    })
+}

@@ -1,0 +1,209 @@
+//! GitHub Markdown: verdict, numbered issues, a Mermaid impact map, and every changed file.
+
+use std::fmt::Write;
+
+use super::{basename, change_words, depend, headline, plural, status_word, truncate, view, Card};
+use crate::checks::{Risk, Severity};
+use crate::git::Status;
+use crate::graph::Layer;
+use crate::parser::{short_params, Change};
+use crate::report::Report;
+
+const MAX_CARDS: usize = 12;
+const MAX_DEPS: usize = 10;
+
+pub fn render(r: &Report) -> String {
+    let mut o = String::new();
+    let _ = writeln!(o, "## {} {} · {}\n", risk_dot(r.risk), r.risk.name(), headline(r));
+    let (adds, dels) = r.files.iter().fold((0, 0), |(a, d), f| (a + f.added.len(), d + f.removed));
+    let tests = if r.tests_touched { "✅ tests changed" } else { "⚠️ no tests changed" };
+    let _ = writeln!(
+        o,
+        "`{}` → `{}` · {} changed (+{adds} −{dels}) · {} · {tests}\n",
+        r.base,
+        r.head,
+        plural(r.files.len(), "file", "files"),
+        depend(r.blast.len(), "other file", "them"),
+    );
+    if r.files.is_empty() {
+        o.push_str("No changes.\n");
+        return o;
+    }
+
+    if !r.findings.is_empty() {
+        let counts: Vec<String> = Severity::ALL
+            .iter()
+            .filter(|s| r.count(**s) > 0)
+            .map(|s| format!("{} {}", r.count(*s), s.key()))
+            .collect();
+        let _ = writeln!(o, "### Issues ({})\n\n| # | Severity | Where | What |\n| --: | :-- | :-- | :-- |", counts.join(" · "));
+        for (i, f) in r.findings.iter().enumerate().take(50) {
+            let at = match (f.file.as_str(), f.line) {
+                ("", _) => "—".to_string(),
+                (file, 0) => format!("`{file}`"),
+                (file, line) => format!("`{file}:{line}`"),
+            };
+            let _ = writeln!(o, "| {} | {} {} | {at} | {} |", i + 1, sev_dot(f.severity), f.severity.name(), cell(&f.message));
+        }
+        if r.findings.len() > 50 {
+            let _ = writeln!(o, "\n_…and {} more._", r.findings.len() - 50);
+        }
+        o.push('\n');
+    }
+
+    o.push_str("### Impact map\n\n");
+    o.push_str(&mermaid(r));
+    o.push_str("<sub><code>+</code> added · <code>~</code> changed · <code>!</code> new signature · <code>−</code> removed. Arrows point from a changed file to the files that import it; thick red arrows reach callers that were not updated. Issue numbers refer to the table above.</sub>\n\n");
+
+    let layers: Vec<Layer> = Layer::ALL.into_iter().filter(|l| r.files.iter().any(|f| f.layer == *l)).collect();
+    let _ = writeln!(o, "<details>\n<summary><b>All {} changed files by layer</b></summary>\n", r.files.len());
+    for layer in layers {
+        let _ = writeln!(o, "#### {}\n", layer.name());
+        for f in r.files.iter().filter(|f| f.layer == layer) {
+            let symbols: Vec<String> = f.deltas.iter().take(8).map(|d| format!("`{}` {}", d.name, change_words(d))).collect();
+            let what = if symbols.is_empty() { format!("+{} −{} lines", f.added.len(), f.removed) } else { symbols.join(", ") };
+            let deps = if f.impacted.is_empty() { String::new() } else { format!(" · {}", depend(f.impacted.len(), "file", "it")) };
+            let _ = writeln!(o, "- `{}` · {} · {what}{deps}", f.path, status_word(f.status).to_lowercase());
+        }
+        o.push('\n');
+    }
+    o.push_str("</details>\n\n");
+    let _ = writeln!(o, "<sub>refract v{} · deterministic static analysis of the diff</sub>", env!("CARGO_PKG_VERSION"));
+    o
+}
+
+fn mermaid(r: &Report) -> String {
+    let v = view(r, MAX_CARDS, MAX_DEPS);
+    let mut o = String::from("```mermaid\nflowchart LR\n");
+    o.push_str("  classDef crit fill:#fef2f2,stroke:#ef4444,stroke-width:2px,color:#991b1b\n");
+    o.push_str("  classDef high fill:#fff7ed,stroke:#f97316,stroke-width:2px,color:#9a3412\n");
+    o.push_str("  classDef added fill:#f0fdf4,stroke:#22c55e,stroke-width:1.5px,color:#166534\n");
+    o.push_str("  classDef modified fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#92400e\n");
+    o.push_str("  classDef impacted fill:#f8fafc,stroke:#64748b,stroke-dasharray:4 3,color:#334155\n");
+    o.push_str("  classDef broken fill:#fef2f2,stroke:#ef4444,stroke-width:2px,stroke-dasharray:4 3,color:#991b1b\n");
+
+    o.push_str("  subgraph changed[\"Changed in this PR\"]\n");
+    for (i, c) in v.cards.iter().enumerate() {
+        let _ = writeln!(o, "    c{i}[\"{}\"]", card_label(c));
+    }
+    if v.hidden_cards > 0 {
+        let _ = writeln!(o, "    cmore[\"+{} more\"]", plural(v.hidden_cards, "file", "files"));
+    }
+    o.push_str("  end\n");
+
+    if !v.dependents.is_empty() {
+        o.push_str("  subgraph deps[\"Depend on them · not changed\"]\n");
+        for (i, d) in v.dependents.iter().enumerate() {
+            let uses = if d.uses.is_empty() { "imports a changed file".to_string() } else { format!("uses {}", d.uses.join(", ")) };
+            let mut label = format!("<b>{}</b><br/>{}", esc(basename(&d.path)), esc(&truncate(&uses, 40)));
+            if d.broken {
+                label.push_str("<br/>❌ not updated");
+            }
+            let _ = writeln!(o, "    d{i}[\"{label}\"]");
+        }
+        if v.hidden_dependents > 0 {
+            let _ = writeln!(o, "    dmore[\"+{} more\"]", plural(v.hidden_dependents, "file", "files"));
+        }
+        o.push_str("  end\n");
+    }
+
+    for &(a, b) in &v.inner {
+        let _ = writeln!(o, "  c{a} --> c{b}");
+    }
+    for l in &v.links {
+        let arrow = if l.broken { "==>" } else { "-.->" };
+        let label = esc(&truncate(&l.symbols.join(", "), 30));
+        if label.is_empty() {
+            let _ = writeln!(o, "  c{} {arrow} d{}", l.from, l.to);
+        } else {
+            let _ = writeln!(o, "  c{} {arrow}|\"{label}\"| d{}", l.from, l.to);
+        }
+    }
+
+    let mut classes: Vec<(&str, Vec<String>)> = vec![("crit", vec![]), ("high", vec![]), ("added", vec![]), ("modified", vec![]), ("impacted", vec![]), ("broken", vec![])];
+    let mut put = |class: &str, id: String| classes.iter_mut().find(|(c, _)| *c == class).unwrap().1.push(id);
+    for (i, c) in v.cards.iter().enumerate() {
+        let class = match (c.alarm, c.file.status) {
+            (Some(Severity::Critical), _) => "crit",
+            (Some(_), _) => "high",
+            (None, Status::Added) => "added",
+            _ => "modified",
+        };
+        put(class, format!("c{i}"));
+    }
+    for (i, d) in v.dependents.iter().enumerate() {
+        put(if d.broken { "broken" } else { "impacted" }, format!("d{i}"));
+    }
+    if v.hidden_cards > 0 {
+        put("modified", "cmore".into());
+    }
+    if v.hidden_dependents > 0 {
+        put("impacted", "dmore".into());
+    }
+    for (class, ids) in classes.iter().filter(|(_, ids)| !ids.is_empty()) {
+        let _ = writeln!(o, "  class {} {class}", ids.join(","));
+    }
+    // Thick red arrows for links that reach a broken caller.
+    let broken: Vec<String> = v
+        .links
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.broken)
+        .map(|(i, _)| (v.inner.len() + i).to_string())
+        .collect();
+    if !broken.is_empty() {
+        let _ = writeln!(o, "  linkStyle {} stroke:#ef4444,stroke-width:2.5px", broken.join(","));
+    }
+    o.push_str("```\n");
+    o
+}
+
+/// `<b>pricing.ts</b> · edited` then up to three symbol lines and the issue numbers.
+fn card_label(c: &Card) -> String {
+    let f = c.file;
+    let mut s = format!("<b>{}</b> · {}", esc(basename(&f.path)), status_word(f.status).to_lowercase());
+    for d in f.deltas.iter().take(3) {
+        let line = match d.change {
+            Change::Added => format!("+ {}", d.name),
+            Change::Modified => format!("~ {}", d.name),
+            Change::SignatureChanged => format!("! {}{}", d.name, short_params(&d.new_sig)),
+            Change::Deleted => format!("− {}", d.name),
+        };
+        let _ = write!(s, "<br/>{}", esc(&truncate(&line, 34)));
+    }
+    if f.deltas.len() > 3 {
+        let _ = write!(s, "<br/>+{} more", f.deltas.len() - 3);
+    }
+    if !c.issues.is_empty() {
+        let nums: Vec<String> = c.issues.iter().map(|(n, _)| n.to_string()).collect();
+        let _ = write!(s, "<br/>⚠ {} {}", if nums.len() == 1 { "issue" } else { "issues" }, nums.join(", "));
+    }
+    s
+}
+
+/// Mermaid label text: entity-escape the characters that break a quoted label.
+fn esc(s: &str) -> String {
+    s.replace('#', "#35;").replace('"', "#quot;").replace('<', "#lt;").replace('>', "#gt;")
+}
+
+fn cell(s: &str) -> String {
+    s.replace('|', "\\|").replace('\n', " ")
+}
+
+fn risk_dot(r: Risk) -> &'static str {
+    match r {
+        Risk::Low => "🟢",
+        Risk::Medium => "🟡",
+        Risk::High => "🟠",
+        Risk::Critical => "🔴",
+    }
+}
+
+fn sev_dot(s: Severity) -> &'static str {
+    match s {
+        Severity::Critical => "🔴",
+        Severity::High => "🟠",
+        Severity::Medium => "🟡",
+        Severity::Info => "🔵",
+    }
+}
