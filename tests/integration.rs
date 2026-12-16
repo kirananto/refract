@@ -291,6 +291,28 @@ fn working_tree_changes_are_projected() {
 }
 
 #[test]
+fn head_mode_reads_the_commit_not_the_checkout() {
+    let r = feature_repo("head-tree");
+    // A caller that exists only on another branch, which is what is checked out.
+    r.git(&["checkout", "-q", "-b", "other", "main"]);
+    r.write("src/jobs/legacy.ts", "import { calculatePrice } from '../lib/pricing';\n\nexport const legacy = () => calculatePrice(1);\n");
+    r.commit("legacy caller");
+    let b = r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+    assert!(!b.contains("legacy.ts"), "counted a file that is not in `feature`: {b}");
+    assert!(b.contains("7 unchanged dependents"), "{b}");
+}
+
+#[test]
+fn working_tree_mode_respects_gitignore() {
+    let r = feature_repo("gitignore");
+    r.write(".gitignore", "generated/\n");
+    r.write("generated/client.ts", "import { calculatePrice } from '../src/lib/pricing';\nexport const c = calculatePrice(2, 'USD');\n");
+    let b = r.ok(&["--base", "main", "--format", "agent"]);
+    assert!(!b.contains("generated/client.ts"), "{b}");
+    assert!(b.contains("7 unchanged dependents"), "ignored file counted as a dependent: {b}");
+}
+
+#[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");
     let md = r.ok(&[]);

@@ -114,9 +114,10 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 - "Callers" means files that import the changed module and mention the symbol
   by name.
 - Cycle detection skips Rust (in-crate module cycles are legal).
-- The graph walks the working tree on disk and swaps in head versions of the
-  changed files, so `--head` on a commit other than the checkout is approximate
-  for unchanged files.
+- The graph is built lazily: `git grep` finds files that mention a changed
+  module's name, and only those are parsed, expanding until no new importer
+  joins. With `--head` it reads the commit's tree; otherwise the working tree
+  (honoring .gitignore). Keep `deps`/`rdeps` limited to that reached subgraph.
 
 ### Local toolchain note
 

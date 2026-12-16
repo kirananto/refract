@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::Path;
 
+use crate::git;
 use crate::parser::{self, Lang, Parsed};
 
 const SKIP_DIRS: [&str; 8] = [".git", "node_modules", "target", "dist", "build", ".next", "vendor", "__pycache__"];
@@ -29,6 +30,9 @@ pub struct Node {
 
 #[derive(Default)]
 pub struct Graph {
+    /// Every source file in the tree, parsed or not (import resolution only needs paths).
+    paths: BTreeSet<String>,
+    /// The changed files and every file that (transitively) imports one of them.
     pub nodes: BTreeMap<String, Node>,
     /// file → files it imports
     pub deps: BTreeMap<String, BTreeSet<String>>,
@@ -37,29 +41,73 @@ pub struct Graph {
     go_module: Option<String>,
 }
 
+/// Pathspecs of the source files refract parses.
+const SOURCE_SPECS: [&str; 9] = ["*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.cjs", "*.py", "*.rs", "*.go"];
+
 impl Graph {
-    /// Walks `root` for source files. `overrides` replaces file contents (head versions of
-    /// changed files, base versions of deleted ones) and adds files missing from disk.
-    pub fn build(root: &Path, overrides: &BTreeMap<String, String>) -> Graph {
-        let mut paths = BTreeSet::new();
-        walk(root, "", &mut paths);
-        paths.extend(overrides.keys().cloned());
-        let go_module = fs::read_to_string(root.join("go.mod"))
-            .ok()
+    /// Builds the part of the import graph that matters for `changed`: the changed files and
+    /// everything that transitively imports them. Files come from the tree of `rev` (or the
+    /// working tree, honoring .gitignore); `changed` maps changed paths to their content (head
+    /// version, or base version for deleted files).
+    ///
+    /// Rather than parsing the whole repo, each round asks `git grep` for files that mention a
+    /// module name of the current frontier (an importer must spell it out), parses only those,
+    /// and keeps the ones whose imports really resolve into the reached set.
+    pub fn build(root: &Path, rev: Option<&str>, changed: &BTreeMap<String, String>) -> Graph {
+        let mut g = Graph::default();
+        g.paths = git::list_files(root, rev).into_iter().filter(|p| Lang::of(p).is_some() && !skipped(p)).collect();
+        g.paths.extend(changed.keys().filter(|p| Lang::of(p).is_some()).cloned());
+        g.go_module = read_many(root, rev, &["go.mod".to_string()])
+            .pop()
+            .flatten()
             .and_then(|s| s.lines().find_map(|l| l.trim().strip_prefix("module ").map(|m| m.trim().to_string())));
-        let mut g = Graph { go_module, ..Default::default() };
-        for p in paths {
-            let Some(lang) = Lang::of(&p) else { continue };
-            let content = match overrides.get(&p) {
-                Some(c) => c.clone(),
-                None => match read_text(&root.join(&p)) {
-                    Some(c) => c,
-                    None => continue,
-                },
-            };
-            let parsed = parser::parse(lang, &p, &content);
-            g.nodes.insert(p, Node { parsed, content });
+
+        let mut frontier: Vec<String> = Vec::new();
+        for (p, text) in changed {
+            if let Some(lang) = Lang::of(p) {
+                g.nodes.insert(p.clone(), Node { parsed: parser::parse(lang, p, text), content: text.clone() });
+                frontier.push(p.clone());
+            }
         }
+        let mut reached: BTreeSet<String> = frontier.iter().cloned().collect();
+        let mut pending: BTreeSet<String> = BTreeSet::new();
+        while !frontier.is_empty() {
+            let tokens: BTreeSet<String> = frontier.iter().filter_map(|p| module_token(p)).collect();
+            let needles: Vec<&str> = tokens.iter().map(String::as_str).collect();
+            let hits: Vec<String> = git::grep_files(root, rev, &needles, &SOURCE_SPECS)
+                .into_iter()
+                .filter(|p| g.paths.contains(p) && !g.nodes.contains_key(p))
+                .collect();
+            for (p, text) in hits.iter().zip(read_many(root, rev, &hits)) {
+                if let (Some(lang), Some(text)) = (Lang::of(p), text) {
+                    g.nodes.insert(p.clone(), Node { parsed: parser::parse(lang, p, &text), content: text });
+                    pending.insert(p.clone());
+                }
+            }
+            // A parsed file joins once one of its imports lands in the reached set; repeat,
+            // since a file may import something that only joined this round.
+            let mut next = Vec::new();
+            loop {
+                let joined: Vec<String> = pending
+                    .iter()
+                    .filter(|p| g.resolve_all(p, &g.nodes[*p].parsed).iter().any(|d| reached.contains(d)))
+                    .cloned()
+                    .collect();
+                if joined.is_empty() {
+                    break;
+                }
+                for p in joined {
+                    pending.remove(&p);
+                    reached.insert(p.clone());
+                    next.push(p);
+                }
+            }
+            frontier = next;
+        }
+        for p in pending {
+            g.nodes.remove(&p);
+        }
+
         let edges: Vec<_> = g.nodes.iter().map(|(p, n)| (p.clone(), g.resolve_all(p, &n.parsed))).collect();
         for (from, tos) in edges {
             for t in &tos {
@@ -79,7 +127,7 @@ impl Graph {
     fn resolve(&self, from: &str, lang: Lang, spec: &str) -> Vec<String> {
         let dir = parent(from);
         let first = |cands: Vec<String>| -> Vec<String> {
-            cands.into_iter().find(|c| self.nodes.contains_key(c)).into_iter().collect()
+            cands.into_iter().find(|c| self.paths.contains(c)).into_iter().collect()
         };
         match lang {
             Lang::Ts => {
@@ -154,8 +202,8 @@ impl Graph {
                     return vec![];
                 }
                 let rel = rel.trim_start_matches('/');
-                self.nodes
-                    .keys()
+                self.paths
+                    .iter()
                     .filter(|p| parent(p) == rel && p.ends_with(".go") && !p.ends_with("_test.go"))
                     .cloned()
                     .collect()
@@ -260,17 +308,26 @@ pub fn mentions(text: &str, word: &str) -> bool {
     })
 }
 
-fn walk(root: &Path, rel: &str, out: &mut BTreeSet<String>) {
-    let Ok(entries) = fs::read_dir(root.join(rel)) else { return };
-    for e in entries.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let Ok(ft) = e.file_type() else { continue };
-        let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
-        if ft.is_dir() && !SKIP_DIRS.contains(&name.as_str()) {
-            walk(root, &path, out);
-        } else if ft.is_file() && Lang::of(&name).is_some() {
-            out.insert(path);
-        }
+/// What an importer of `path` must spell out: the module's file stem, or its directory name for
+/// index/`__init__`/`mod`/`lib`/`main` files and for Go (which imports packages by directory).
+fn module_token(path: &str) -> Option<String> {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let stem = file.split('.').next().unwrap_or(file);
+    let dir_name = parent(path).rsplit('/').next().filter(|d| !d.is_empty());
+    let by_dir = file.ends_with(".go") || matches!(stem, "index" | "__init__" | "mod" | "lib" | "main");
+    match (by_dir, dir_name) {
+        (true, Some(d)) => Some(d.to_string()),
+        // Root-level Rust crate files are reached through `crate::`.
+        (true, None) if file.ends_with(".rs") => Some("crate".to_string()),
+        _ => (!stem.is_empty()).then(|| stem.to_string()),
+    }
+}
+
+/// File texts from the tree of `rev`, or from disk for the working tree.
+fn read_many(root: &Path, rev: Option<&str>, paths: &[String]) -> Vec<Option<String>> {
+    match rev {
+        Some(r) => git::cat_files(root, &paths.iter().map(|p| format!("{r}:{p}")).collect::<Vec<_>>()),
+        None => paths.iter().map(|p| read_text(&root.join(p))).collect(),
     }
 }
 

@@ -169,7 +169,6 @@ With `--ci`, `.github/workflows/refract.yml` comments the projection on every PR
 - The parser is lexical rather than a full AST: it reads declarations at the start of a line and
   counts brackets. A "caller" is a file that imports the changed module and names the symbol.
 - Cycle detection skips Rust, where modules in a crate may reference each other.
-- The graph is built from the working tree on disk, with the head versions of changed files swapped in.
 
 ## Development
 

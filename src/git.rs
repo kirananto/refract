@@ -181,8 +181,88 @@ pub fn diff_bytes(root: &Path, base: &str, head: Option<&str>) -> usize {
     tracked + untracked
 }
 
-/// A file's text at `rev`, or `None` if it is missing or binary.
-pub fn show(root: &Path, rev: &str, path: &str) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(root).args(["show", &format!("{rev}:{path}")]).output().ok()?;
-    (out.status.success() && !out.stdout.contains(&0)).then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+/// Files in the tree of `rev`, or tracked plus untracked (not ignored) files of the working tree.
+pub fn list_files(root: &Path, rev: Option<&str>) -> Vec<String> {
+    let out = match rev {
+        Some(r) => run(root, &["ls-tree", "-r", "-z", "--name-only", r]),
+        None => run(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
+    };
+    out.unwrap_or_default().split('\0').filter(|p| !p.is_empty()).map(String::from).collect()
+}
+
+/// Files (in the tree of `rev`, or the working tree) whose text contains any of `needles`,
+/// limited to `pathspecs`. One `git grep` process, which is fast and multi-threaded.
+pub fn grep_files(root: &Path, rev: Option<&str>, needles: &[&str], pathspecs: &[&str]) -> Vec<String> {
+    if needles.is_empty() {
+        return Vec::new();
+    }
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(root).args(["-c", "core.quotepath=off", "grep", "-l", "-z", "-F", "-I"]);
+    if rev.is_none() {
+        cmd.arg("--untracked");
+    }
+    for n in needles {
+        cmd.arg("-e").arg(n);
+    }
+    cmd.args(rev);
+    cmd.arg("--").args(pathspecs);
+    // Exit status 1 means "no match"; anything unexpected also yields no files.
+    let Ok(out) = cmd.output() else { return Vec::new() };
+    let prefix = rev.map(|r| format!("{r}:"));
+    String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(|p| prefix.as_deref().and_then(|x| p.strip_prefix(x)).unwrap_or(p).to_string())
+        .collect()
+}
+
+/// The text of many `rev:path` objects through one `git cat-file --batch`; `None` for
+/// missing, binary or oversized (> 1 MiB) blobs.
+pub fn cat_files(root: &Path, specs: &[String]) -> Vec<Option<String>> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::process::Stdio;
+    if specs.is_empty() {
+        return Vec::new();
+    }
+    let child = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else { return vec![None; specs.len()] };
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let input: String = specs.iter().map(|s| format!("{s}\n")).collect();
+    // Write from another thread so a full stdout pipe cannot deadlock us.
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let mut reader = BufReader::new(child.stdout.take().expect("piped stdout"));
+    let mut out = Vec::with_capacity(specs.len());
+    for _ in specs {
+        let mut header = String::new();
+        if reader.read_line(&mut header).unwrap_or(0) == 0 {
+            out.push(None);
+            continue;
+        }
+        // `<oid> <type> <size>` or `<spec> missing`
+        let size = header.split_whitespace().nth(2).and_then(|s| s.parse::<usize>().ok());
+        let Some(size) = size else {
+            out.push(None);
+            continue;
+        };
+        let mut buf = vec![0u8; size + 1];
+        if reader.read_exact(&mut buf).is_err() {
+            out.push(None);
+            continue;
+        }
+        buf.pop();
+        let text = (size <= 1 << 20 && !buf.contains(&0)).then(|| String::from_utf8_lossy(&buf).into_owned());
+        out.push(text);
+    }
+    let _ = writer.join();
+    let _ = child.wait();
+    out
 }

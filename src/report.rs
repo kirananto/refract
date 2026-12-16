@@ -54,17 +54,26 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
     let changed = git::changed_files(root, &fork, head_ref)?;
     let mut hunks = git::hunks(root, &fork, head_ref)?;
 
+    // All base and head versions in one `git cat-file` (the working tree is read from disk).
+    let mut specs = Vec::new();
+    for c in &changed {
+        if c.status != Status::Added {
+            specs.push(format!("{fork}:{}", c.old_path.as_deref().unwrap_or(&c.path)));
+        }
+        if let (Some(h), true) = (head_ref, c.status != Status::Deleted) {
+            specs.push(format!("{h}:{}", c.path));
+        }
+    }
+    let mut blobs = git::cat_files(root, &specs).into_iter();
+
     let mut overrides = BTreeMap::new();
     let mut files = Vec::new();
     for c in changed {
         let base_path = c.old_path.as_deref().unwrap_or(&c.path);
-        let base = match c.status {
-            Status::Added => None,
-            _ => git::show(root, &fork, base_path),
-        };
+        let base = if c.status == Status::Added { None } else { blobs.next().flatten() };
         let head = match (c.status, head_ref) {
             (Status::Deleted, _) => None,
-            (_, Some(h)) => git::show(root, h, &c.path),
+            (_, Some(_)) => blobs.next().flatten(),
             (_, None) => graph::read_text(&root.join(&c.path)),
         };
         let (added, removed, chunks) = match hunks.remove(&c.path) {
@@ -105,7 +114,7 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         });
     }
 
-    let graph = Graph::build(root, &overrides);
+    let graph = Graph::build(root, head_ref, &overrides);
     for f in &mut files {
         f.impacted = graph.impacted(&f.path);
     }
