@@ -554,6 +554,29 @@ fn java_and_kotlin_projects_get_callers_routes_and_blast_radius() {
     assert!(b.contains(&format!("M {calc} [core] ~PriceCalculator !PriceCalculator.total(cents)->(cents, currency) | 2 dependents")), "{b}");
 }
 
+/// A monorepo: the app imports a shared lib through a tsconfig `paths` alias (declared in a
+/// base config it extends) and a UI package by its package.json name.
+#[test]
+fn tsconfig_aliases_and_workspace_packages_resolve() {
+    let r = Repo::new("monorepo");
+    r.write("package.json", "{ \"name\": \"acme\", \"private\": true, \"workspaces\": [\"apps/*\", \"packages/*\", \"libs/*\"] }\n");
+    r.write("tsconfig.base.json", "{\n  // shared settings\n  \"compilerOptions\": {\n    \"baseUrl\": \".\",\n    \"paths\": { \"#lib/*\": [\"libs/shared/src/*\"], },\n  },\n}\n");
+    r.write("apps/web/tsconfig.json", "{ \"extends\": \"../../tsconfig.base.json\" }\n");
+    r.write("libs/shared/src/pricing.ts", "export function calculatePrice(base: number): number {\n  return base * 2;\n}\n");
+    r.write("packages/ui/package.json", "{ \"name\": \"@acme/ui\", \"main\": \"dist/index.js\" }\n");
+    r.write("packages/ui/src/index.ts", "export function formatMoney(cents: number): string {\n  return `$${cents / 100}`;\n}\n");
+    r.write("apps/web/src/cart.ts", "import { calculatePrice } from '#lib/pricing';\n\nexport const total = calculatePrice(10);\n");
+    r.write("apps/web/src/checkout.ts", "import { formatMoney } from '@acme/ui';\n\nexport const label = formatMoney(500);\n");
+    r.commit("base");
+    r.write("libs/shared/src/pricing.ts", "export function calculatePrice(base: number, currency: string): number {\n  return base * 2;\n}\n");
+    r.write("packages/ui/src/index.ts", "export function formatMoney(cents: number, locale: string): string {\n  return `$${cents / 100}`;\n}\n");
+    r.commit("feature");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "breaking-change", "calculatePrice signature changed (base) → (base, currency) but 1 caller not updated: apps/web/src/cart.ts:3"), "{b}");
+    assert!(issue(&b, "breaking-change", "formatMoney signature changed (cents) → (cents, locale) but 1 caller not updated: apps/web/src/checkout.ts:3"), "{b}");
+    assert!(b.contains("2 unchanged dependents"), "{b}");
+}
+
 #[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");

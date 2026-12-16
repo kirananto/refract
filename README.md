@@ -3,7 +3,8 @@
 **See what a pull request really touches before anyone reviews it, and give AI reviewers the facts in a fraction of the tokens.**
 
 `refract` is a single Rust binary with **zero dependencies** (only `std`). It shells out to `git`, parses
-TypeScript/JavaScript, Python, Rust, Go, Java and Kotlin, builds a repo-wide import graph, and projects the diff into:
+TypeScript/JavaScript, Python, Rust, Go, Java and Kotlin, builds a repo-wide import graph (following
+tsconfig `paths` aliases and monorepo package names), and projects the diff into:
 
 | Format | For |
 | --- | --- |

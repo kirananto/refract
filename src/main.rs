@@ -4,10 +4,12 @@ mod checks;
 mod git;
 mod graph;
 mod init;
+mod json;
 mod parser;
 mod render;
 mod report;
 mod suppress;
+mod workspace;
 
 use std::env;
 use std::fs;

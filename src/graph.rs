@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::git;
 use crate::parser::{self, Lang, Parsed};
+use crate::workspace::Workspace;
 
 const SKIP_DIRS: [&str; 8] = [".git", "node_modules", "target", "dist", "build", ".next", "vendor", "__pycache__"];
 const MAX_FILE_BYTES: u64 = 1 << 20;
@@ -42,6 +43,8 @@ pub struct Graph {
     /// Java/Kotlin files by file stem and by directory name, for package lookups.
     jvm_by_stem: BTreeMap<String, Vec<String>>,
     jvm_by_dir: BTreeMap<String, Vec<String>>,
+    /// tsconfig `paths` aliases and monorepo package names.
+    ws: Workspace,
 }
 
 /// Pathspecs of the files that can import a file of `lang`: the same language family.
@@ -66,6 +69,9 @@ impl Graph {
     /// and keeps the ones whose imports really resolve into the reached set.
     pub fn build(root: &Path, source: git::Source, paths: Vec<String>, changed: &BTreeMap<String, String>) -> Graph {
         let mut g = Graph::default();
+        let ws_files: Vec<String> = Workspace::files(&paths).into_iter().filter(|p| !skipped(p)).collect();
+        let ws_texts = read_many(root, source, &ws_files);
+        g.ws = Workspace::load(ws_files.into_iter().zip(ws_texts).filter_map(|(p, t)| Some((p, t?))).collect());
         g.paths = paths.into_iter().filter(|p| Lang::of(p).is_some() && !skipped(p)).collect();
         g.paths.extend(changed.keys().filter(|p| Lang::of(p).is_some()).cloned());
         for p in &g.paths {
@@ -94,8 +100,12 @@ impl Graph {
             // One search per language family, so a TS module name does not pull in Kotlin files.
             let mut by_specs: BTreeMap<&[&str], BTreeSet<String>> = BTreeMap::new();
             for p in &frontier {
-                if let (Some(lang), Some(t)) = (Lang::of(p), module_token(p)) {
-                    by_specs.entry(importer_specs(lang)).or_default().insert(t);
+                let Some(lang) = Lang::of(p) else { continue };
+                let tokens = by_specs.entry(importer_specs(lang)).or_default();
+                tokens.extend(module_token(p));
+                // Other workspace packages import it by package name (`@acme/ui`).
+                if lang == Lang::Ts {
+                    tokens.extend(g.ws.package_of(p).map(String::from));
                 }
             }
             let needles: Vec<&str> = by_specs.values().flatten().map(String::as_str).collect();
@@ -168,10 +178,15 @@ impl Graph {
             Lang::Ts => {
                 let bases = if spec.starts_with("./") || spec.starts_with("../") {
                     vec![join(dir, spec)]
-                } else if let Some(r) = spec.strip_prefix("@/").or_else(|| spec.strip_prefix("~/")) {
-                    vec![join("src", r), join("", r)]
                 } else {
-                    return vec![];
+                    let ws = self.ws.resolve(from, spec);
+                    if !ws.is_empty() {
+                        ws
+                    } else if let Some(r) = spec.strip_prefix("@/").or_else(|| spec.strip_prefix("~/")) {
+                        vec![join("src", r), join("", r)]
+                    } else {
+                        return vec![];
+                    }
                 };
                 let mut c = Vec::new();
                 for base in bases {
