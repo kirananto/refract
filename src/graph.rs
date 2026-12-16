@@ -122,7 +122,8 @@ impl Graph {
                 .zip(texts)
                 .filter_map(|(p, text)| {
                     let (lang, text) = (Lang::of(&p)?, text?);
-                    may_import(lang, &text, &needles).then_some((p, lang, text))
+                    // Same-package Go tests name the package only in `package x`.
+                    (may_import(lang, &text, &needles) || p.ends_with("_test.go")).then_some((p, lang, text))
                 })
                 .collect();
             for (p, parsed, content) in parse_all(candidates) {
@@ -247,6 +248,20 @@ impl Graph {
                 vec![]
             }
             Lang::Java | Lang::Kt => self.resolve_jvm(from, spec),
+            Lang::Go if spec == "pkg::" => {
+                // A same-package test: the package's files whose declarations it names.
+                let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+                self.nodes
+                    .iter()
+                    .filter(|(p, n)| {
+                        parent(p) == dir
+                            && !p.ends_with("_test.go")
+                            && p.ends_with(".go")
+                            && n.parsed.symbols.iter().any(|s| mentions(content, s.name.rsplit('.').next().unwrap_or(&s.name)))
+                    })
+                    .map(|(p, _)| p.clone())
+                    .collect()
+            }
             Lang::Go => {
                 let Some(rel) = self.go_module.as_deref().and_then(|m| spec.strip_prefix(m)) else { return vec![] };
                 if !rel.is_empty() && !rel.starts_with('/') {
@@ -284,10 +299,13 @@ impl Graph {
 
         if let Some(pkg) = spec.strip_prefix("pkg::") {
             let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
-            let dir = parent(from);
+            // Tests under src/test/... share the package of src/main/...
+            let norm = |d: &str| d.replacen("src/test/", "src/main/", 1);
+            let dir = norm(parent(from));
+            let same = |p: &&String| norm(parent(p)) == dir;
             let siblings = match pkg.rsplit('.').next().filter(|d| !d.is_empty()) {
-                Some(last) => self.jvm_by_dir.get(last).into_iter().flatten().filter(|p| parent(p) == dir).cloned().collect::<Vec<_>>(),
-                None => self.jvm_by_dir.values().flatten().filter(|p| parent(p) == dir).cloned().collect(),
+                Some(last) => self.jvm_by_dir.get(last).into_iter().flatten().filter(same).cloned().collect::<Vec<_>>(),
+                None => self.jvm_by_dir.values().flatten().filter(same).cloned().collect(),
             };
             return siblings
                 .into_iter()
@@ -313,6 +331,12 @@ impl Graph {
             return hit;
         }
         package(pkg).into_iter().filter(|p| declares(p, last)).collect()
+    }
+
+    /// The share of source files that are tests, by path.
+    pub fn test_share(&self) -> f64 {
+        let tests = self.paths.iter().filter(|p| classify(p, &Parsed::default()) == Layer::Tests).count();
+        tests as f64 / self.paths.len().max(1) as f64
     }
 
     /// Every file that transitively imports `file`.

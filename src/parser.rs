@@ -65,6 +65,8 @@ pub enum Change {
 #[derive(Clone, Debug)]
 pub struct SymbolDelta {
     pub name: String,
+    /// `fn`, `method`, `class`, `const`, ... (from the head version, or the base if deleted).
+    pub kind: &'static str,
     pub change: Change,
     pub line: usize,
     pub old_sig: String,
@@ -86,13 +88,17 @@ impl SymbolDelta {
 
 pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
     let lines: Vec<&str> = src.lines().collect();
-    let imports = match lang {
+    let mut imports = match lang {
         Lang::Ts => ts_imports(src),
         Lang::Py => py_imports(&lines),
         Lang::Rs => rs_imports(&lines),
         Lang::Go => go_imports(&lines),
         Lang::Java | Lang::Kt => jvm_imports(&lines),
     };
+    // Go tests in the package's own directory use it without importing it.
+    if lang == Lang::Go && path.ends_with("_test.go") {
+        imports.push("pkg::".to_string());
+    }
     let jvm = matches!(lang, Lang::Java | Lang::Kt);
     // Brace depth at the start of each line: JVM members are declared at depth 1.
     let depths: Vec<i32> = if jvm {
@@ -177,12 +183,13 @@ pub fn diff_symbols(base: &Parsed, head: &Parsed) -> Vec<SymbolDelta> {
             Some(_) => continue,
         };
         let old_sig = b.get(name).map(|s| s.sig.clone()).unwrap_or_default();
-        out.push(SymbolDelta { name: name.to_string(), change, line: hs.line, old_sig, new_sig: hs.sig.clone() });
+        out.push(SymbolDelta { name: name.to_string(), kind: hs.kind, change, line: hs.line, old_sig, new_sig: hs.sig.clone() });
     }
     for (name, bs) in &b {
         if !h.contains_key(name) {
             out.push(SymbolDelta {
                 name: name.to_string(),
+                kind: bs.kind,
                 change: Change::Deleted,
                 line: bs.line,
                 old_sig: bs.sig.clone(),

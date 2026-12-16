@@ -47,7 +47,7 @@ ISSUES (most severe first; check each in the code)
   > export const AWS_ACCESS_KEY_ID = 'AKIA…';
 ...
 FILES
-M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | #4 #5
+M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5
 ...
 DIFF (risky files only, no context lines)
 @@ src/lib/pricing.ts:1
@@ -162,6 +162,11 @@ workflow with `permissions: security-events: write`:
 - `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN`, and `NOT NULL` without `DEFAULT`
 - Changes reaching ≥ 5 downstream files in a PR with no test changes
 - Newly introduced circular imports
+
+**Test hints** (not issues): for each changed function, the test files that use it (`tests:`, marked
+`(updated)` when this PR changed them; Go same-package tests, Java `src/test` and Rust `#[cfg(test)]`
+count), and the changed functions no test uses (`untested:`). Untested hints appear only in repos
+where at least 10% of source files are tests, since elsewhere they would be on every line.
 
 The overall risk is the highest issue severity: `LOW`, `MEDIUM`, `HIGH` or `CRITICAL`.
 

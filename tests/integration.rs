@@ -213,7 +213,7 @@ fn agent_brief_replaces_the_diff() {
     }
     // The exact caller line, so the agent need not open app/api.py.
     assert!(b.contains("  > return {\"name\": format_name(user.first, user.last)}"), "{b}");
-    assert!(b.contains("M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | #4 #5"), "{b}");
+    assert!(b.contains("M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5"), "{b}");
     // Risky hunks are verbatim (zero context); the rest is only summarized.
     assert!(b.contains("@@ src/lib/pricing.ts:1\n-export function calculatePrice(base: number): number {\n"), "{b}");
     assert!(b.contains("@@ src/routes/admin.ts:1\n"), "{b}");
@@ -575,6 +575,39 @@ fn tsconfig_aliases_and_workspace_packages_resolve() {
     assert!(issue(&b, "breaking-change", "calculatePrice signature changed (base) → (base, currency) but 1 caller not updated: apps/web/src/cart.ts:3"), "{b}");
     assert!(issue(&b, "breaking-change", "formatMoney signature changed (cents) → (cents, locale) but 1 caller not updated: apps/web/src/checkout.ts:3"), "{b}");
     assert!(b.contains("2 unchanged dependents"), "{b}");
+}
+
+#[test]
+fn test_hints_find_same_package_and_in_file_tests() {
+    let r = Repo::new("test-hints");
+    r.write("go.mod", "module example.com/shop\n\ngo 1.22\n");
+    r.write("pricing/pricing.go", "package pricing\n\nfunc Total(c int) int {\n\treturn c * 2\n}\n");
+    r.write("pricing/pricing_test.go", "package pricing\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\tif Total(1) != 2 {\n\t\tt.Fatal()\n\t}\n}\n");
+    r.write("src/lib.rs", "pub fn add(a: i32) -> i32 {\n    a + 1\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn adds() {\n        assert_eq!(add(1), 2);\n    }\n}\n");
+    r.write("src/main/java/com/shop/Calc.java", "package com.shop;\n\npublic class Calc {\n    public static int twice(int a) {\n        return a * 2;\n    }\n}\n");
+    r.write("src/test/java/com/shop/CalcTest.java", "package com.shop;\n\nclass CalcTest {\n    void twice() {\n        assert Calc.twice(2) == 4;\n    }\n}\n");
+    r.commit("base");
+    r.write("pricing/pricing.go", "package pricing\n\nfunc Total(c int) int {\n\treturn c * 3\n}\n\nfunc Discount(c int) int {\n\treturn c - 1\n}\n");
+    r.write("src/lib.rs", "pub fn add(a: i32) -> i32 {\n    a + 2\n}\n\npub const LIMIT: i32 = 3;\n\npub fn sub(a: i32) -> i32 {\n    a - 1\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn adds() {\n        assert_eq!(add(1), 3);\n    }\n}\n");
+    r.write("src/main/java/com/shop/Calc.java", "package com.shop;\n\npublic class Calc {\n    public static int twice(int a) {\n        return a + a;\n    }\n}\n");
+    r.write("src/test/java/com/shop/CalcTest.java", "package com.shop;\n\nclass CalcTest {\n    void twice() {\n        assert Calc.twice(3) == 6;\n    }\n}\n");
+    r.commit("feature");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("M pricing/pricing.go [core] +Discount ~Total | 1 dependent | tests: pricing_test.go | untested: Discount"), "{b}");
+    // Untested lists functions and methods, not constants or types.
+    assert!(b.contains("M src/lib.rs [core] +LIMIT ~add +sub | tests: in this file | untested: sub\n"), "{b}");
+    assert!(b.contains("M src/main/java/com/shop/Calc.java [core] ~Calc ~Calc.twice | 1 dependent | tests: CalcTest.java (updated)\n"), "{b}");
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.contains("· tested by pricing_test.go · no test uses Discount"), "{md}");
+    // In a repo that barely tests, "untested" would be on every line: it is left out.
+    for i in 0..40 {
+        r.write(&format!("pricing/extra{i}.go"), "package pricing\n");
+    }
+    r.commit("many untested files");
+    r.write("pricing/pricing.go", "package pricing\n\nfunc Total(c int) int {\n\treturn c * 4\n}\n\nfunc Discount(c int) int {\n\treturn c - 2\n}\n");
+    r.commit("change again");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("M pricing/pricing.go [core] ~Discount ~Total | 1 dependent | tests: pricing_test.go\n"), "{b}");
 }
 
 #[test]

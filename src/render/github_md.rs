@@ -75,7 +75,8 @@ pub fn render(r: &Report) -> String {
             let symbols: Vec<String> = f.deltas.iter().take(8).map(|d| format!("`{}` {}", d.name, change_words(d))).collect();
             let what = if symbols.is_empty() { format!("+{} −{} lines", f.added.len(), f.removed) } else { symbols.join(", ") };
             let deps = if f.impacted.is_empty() { String::new() } else { format!(" · {}", depend(f.impacted.len(), "file", "it")) };
-            let _ = writeln!(o, "- `{}` · {} · {what}{deps}", f.path, status_word(f.status).to_lowercase());
+            let tests = super::agent::test_hint(r, f).replace(" | tests: ", " · tested by ").replace(" | untested: ", " · no test uses ");
+            let _ = writeln!(o, "- `{}` · {} · {what}{deps}{tests}", f.path, status_word(f.status).to_lowercase());
         }
         o.push('\n');
     }

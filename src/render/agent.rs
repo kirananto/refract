@@ -60,7 +60,8 @@ pub fn render(r: &Report) -> String {
         let nums: Vec<String> =
             r.findings.iter().enumerate().filter(|(_, x)| x.file == f.path).map(|(i, _)| format!("#{}", i + 1)).collect();
         let issues = if nums.is_empty() { String::new() } else { format!(" | {}", nums.join(" ")) };
-        let _ = writeln!(body, "{} {} {} {what}{more}{deps}{issues}", f.status.letter(), f.path, layer(f.layer));
+        let tests = test_hint(r, f);
+        let _ = writeln!(body, "{} {} {} {what}{more}{deps}{tests}{issues}", f.status.letter(), f.path, layer(f.layer));
     }
 
     let (diff, skipped_ws) = hunks(r, &focus);
@@ -191,4 +192,31 @@ fn layer(l: Layer) -> &'static str {
         Layer::Infra => "[config]",
         Layer::Tests => "[test]",
     }
+}
+
+/// ` | tests: a.test.ts (updated) | untested: f, g`: test files that use the changed symbols,
+/// marked when this change updated them, and the changed symbols no test uses.
+pub fn test_hint(r: &Report, f: &FileChange) -> String {
+    let mut o = String::new();
+    if !f.tests.is_empty() {
+        let names: Vec<String> = f
+            .tests
+            .iter()
+            .take(3)
+            .map(|t| {
+                if t == &f.path {
+                    return "in this file".to_string();
+                }
+                let updated = r.files.iter().any(|c| &c.path == t);
+                format!("{}{}", super::basename(t), if updated { " (updated)" } else { "" })
+            })
+            .collect();
+        let more = if f.tests.len() > 3 { format!(" +{}", f.tests.len() - 3) } else { String::new() };
+        let _ = write!(o, " | tests: {}{more}", names.join(", "));
+    }
+    if !f.untested.is_empty() {
+        let more = if f.untested.len() > 4 { format!(" +{}", f.untested.len() - 4) } else { String::new() };
+        let _ = write!(o, " | untested: {}{more}", f.untested.iter().take(4).cloned().collect::<Vec<_>>().join(", "));
+    }
+    o
 }

@@ -6,11 +6,14 @@ use std::path::Path;
 use crate::checks::{self, Finding, Risk, Severity};
 use crate::git::{self, Status};
 use crate::graph::{self, Graph, Layer};
-use crate::parser::{self, Lang, Parsed, SymbolDelta};
+use crate::parser::{self, Change, Lang, Parsed, SymbolDelta};
 use crate::suppress;
 
 /// Changes reaching at least this many downstream files count as high blast radius.
 pub const HIGH_BLAST: usize = 5;
+
+/// Below this share of test files among source files, changed functions are not marked untested.
+const TESTED_REPO_SHARE: f64 = 0.10;
 
 pub struct FileChange {
     pub path: String,
@@ -28,6 +31,10 @@ pub struct FileChange {
     pub deltas: Vec<SymbolDelta>,
     /// Files that transitively import this one.
     pub impacted: Vec<String>,
+    /// Test files that use a changed (added, modified or re-signed) function of this file.
+    pub tests: Vec<String>,
+    /// Changed functions and methods that no test file uses.
+    pub untested: Vec<String>,
 }
 
 pub struct Report {
@@ -123,12 +130,21 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
             chunks,
             deltas,
             impacted: Vec::new(),
+            tests: Vec::new(),
+            untested: Vec::new(),
         });
     }
 
     let graph = Graph::build(root, source, paths, &overrides);
+    // "Untested" only says something where the codebase does test: in a repo with almost
+    // no tests it would be on every line.
+    let tested_repo = graph.test_share() >= TESTED_REPO_SHARE;
     for f in &mut files {
         f.impacted = graph.impacted(&f.path);
+        (f.tests, f.untested) = test_hints(f, &graph);
+        if !tested_repo {
+            f.untested.clear();
+        }
     }
     let changed_paths: BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
     let blast: BTreeSet<String> =
@@ -161,4 +177,37 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         diff_bytes,
         graph,
     })
+}
+
+/// Which test files use the file's changed functions and methods (by name, among the files that import it
+/// directly or transitively), and which changed symbols no test uses. Rust tests in the same
+/// file (`#[cfg(test)]`) count too.
+fn test_hints(f: &FileChange, graph: &Graph) -> (Vec<String>, Vec<String>) {
+    if f.layer == Layer::Tests || f.status == Status::Deleted {
+        return (Vec::new(), Vec::new());
+    }
+    let tests: Vec<(&str, &str)> = f
+        .impacted
+        .iter()
+        .filter_map(|p| graph.nodes.get(p).map(|n| (p.as_str(), n)))
+        .filter(|(p, n)| graph::classify(p, &n.parsed) == Layer::Tests)
+        .map(|(p, n)| (p, n.content.as_str()))
+        .chain(
+            f.head
+                .as_deref()
+                .filter(|_| Lang::of(&f.path) == Some(Lang::Rs))
+                .and_then(|h| h.find("#[cfg(test)]").map(|i| (f.path.as_str(), &h[i..]))),
+        )
+        .collect();
+    let (mut used, mut untested) = (BTreeSet::new(), Vec::new());
+    // Functions and methods hold the logic tests cover; types and constants are left out.
+    for d in f.deltas.iter().filter(|d| d.change != Change::Deleted && matches!(d.kind, "fn" | "method")) {
+        let short = d.name.rsplit(['.', ':']).next().unwrap_or(&d.name);
+        let users: Vec<&str> = tests.iter().filter(|(_, text)| graph::mentions(text, short)).map(|(p, _)| *p).collect();
+        if users.is_empty() {
+            untested.push(d.name.clone());
+        }
+        used.extend(users.into_iter().map(String::from));
+    }
+    (used.into_iter().collect(), untested)
 }
