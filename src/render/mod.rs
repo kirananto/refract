@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod github_md;
 pub mod html;
+pub mod sarif;
 pub mod svg;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,6 +20,7 @@ pub enum Format {
     Svg,
     Agent,
     Html,
+    Sarif,
 }
 
 impl Format {
@@ -28,7 +30,8 @@ impl Format {
             "svg" => Ok(Format::Svg),
             "agent" => Ok(Format::Agent),
             "html" => Ok(Format::Html),
-            _ => Err(format!("unknown format `{s}`; use github-md, svg, agent or html")),
+            "sarif" => Ok(Format::Sarif),
+            _ => Err(format!("unknown format `{s}`; use github-md, svg, agent, html or sarif")),
         }
     }
 }
@@ -39,6 +42,7 @@ pub fn render(format: Format, r: &Report) -> String {
         Format::Svg => svg::render(r),
         Format::Agent => agent::render(r),
         Format::Html => html::render(r),
+        Format::Sarif => sarif::render(r),
     }
 }
 

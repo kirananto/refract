@@ -117,7 +117,7 @@ cargo install --path .
 ## Usage
 
 ```
-refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html] [--out <path>] [--fail-on <severity>]
+refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html|sarif] [--out <path>] [--fail-on <severity>]
 refract init [--ci]
 refract --version | --help
 ```
@@ -132,6 +132,18 @@ refract --format agent                                   # brief for this branch
 refract --base main --head HEAD --format svg --out pr.svg
 refract --format github-md --out /tmp/pr.md && gh pr edit 42 --body-file /tmp/pr.md
 refract --base origin/main --head HEAD --out /dev/null --fail-on high   # CI gate
+```
+
+`--format sarif` writes SARIF 2.1.0 for GitHub code scanning (or any SARIF dashboard). Findings
+become annotations on the changed lines; accepted findings are uploaded as suppressed. In a
+workflow with `permissions: security-events: write`:
+
+```yaml
+- run: refract --base "origin/${{ github.base_ref }}" --head HEAD --format sarif --out refract.sarif
+- uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: refract.sarif
+    category: refract
 ```
 
 ## What it checks

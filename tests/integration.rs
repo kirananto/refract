@@ -420,6 +420,103 @@ fn provider_tokens_jwts_and_database_urls_are_secrets() {
 }
 
 #[test]
+fn sarif_is_valid_and_maps_findings_to_rules_and_lines() {
+    let r = feature_repo("sarif");
+    let s = r.ok(&["--base", "main", "--head", "feature", "--format", "sarif"]);
+    assert!(is_json("{\"a\": [1, \"x\\\"y\", true]}") && !is_json("{\"a\": 1,}") && !is_json("[1 2]"), "validator self-check");
+    assert!(is_json(&s), "not valid JSON:\n{s}");
+    assert!(s.contains("\"version\": \"2.1.0\"") && s.contains("\"name\": \"refract\""));
+    assert!(s.contains("{ \"id\": \"secret\", \"name\": \"secret\", \"shortDescription\": { \"text\": \"Hardcoded secret\" }, \"properties\": { \"tags\": [\"security\"], \"security-severity\": \"9.0\" } }"), "{s}");
+    assert!(s.contains("\"ruleId\": \"secret\"") && s.contains("\"level\": \"error\""));
+    assert!(s.contains("\"uri\": \"src/config.ts\" }, \"region\": { \"startLine\": 1 }"), "{s}");
+    assert!(s.contains("\"ruleId\": \"new-dependency\"") && s.contains("\"level\": \"warning\""));
+    assert!(!s.contains("\"ruleId\": \"no-tests\""), "file-less findings have no location: {s}");
+    assert!(!s.contains("AKIAZ4X7Q2LM9RT3VWPA"), "secret values never appear");
+    assert_eq!(s, r.ok(&["--base", "main", "--head", "feature", "--format", "sarif"]), "deterministic");
+}
+
+/// Minimal JSON syntax check, enough to catch broken escaping or commas.
+fn is_json(s: &str) -> bool {
+    fn ws(b: &[u8], i: &mut usize) {
+        while *i < b.len() && b[*i].is_ascii_whitespace() {
+            *i += 1;
+        }
+    }
+    fn string(b: &[u8], i: &mut usize) -> bool {
+        *i += 1;
+        while *i < b.len() {
+            match b[*i] {
+                b'"' => {
+                    *i += 1;
+                    return true;
+                }
+                b'\\' => *i += 2,
+                c if c < 0x20 => return false,
+                _ => *i += 1,
+            }
+        }
+        false
+    }
+    fn value(b: &[u8], i: &mut usize) -> bool {
+        ws(b, i);
+        let ok = match b.get(*i) {
+            Some(b'"') => string(b, i),
+            Some(&open @ (b'{' | b'[')) => {
+                let close = if open == b'{' { b'}' } else { b']' };
+                *i += 1;
+                ws(b, i);
+                if b.get(*i) == Some(&close) {
+                    *i += 1;
+                    return true;
+                }
+                loop {
+                    if open == b'{' {
+                        ws(b, i);
+                        if b.get(*i) != Some(&b'"') || !string(b, i) {
+                            return false;
+                        }
+                        ws(b, i);
+                        if b.get(*i) != Some(&b':') {
+                            return false;
+                        }
+                        *i += 1;
+                    }
+                    if !value(b, i) {
+                        return false;
+                    }
+                    ws(b, i);
+                    match b.get(*i) {
+                        Some(b',') => *i += 1,
+                        Some(&c) if c == close => {
+                            *i += 1;
+                            break true;
+                        }
+                        _ => return false,
+                    }
+                }
+            }
+            Some(c) if c.is_ascii_digit() || *c == b'-' => {
+                while *i < b.len() && (b[*i].is_ascii_digit() || b".-eE+".contains(&b[*i])) {
+                    *i += 1;
+                }
+                true
+            }
+            _ => ["true", "false", "null"].iter().any(|w| {
+                let hit = b[*i..].starts_with(w.as_bytes());
+                if hit {
+                    *i += w.len();
+                }
+                hit
+            }),
+        };
+        ws(b, i);
+        ok
+    }
+    let mut i = 0;
+    value(s.as_bytes(), &mut i) && i == s.len()
+}
+
+#[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");
     let md = r.ok(&[]);

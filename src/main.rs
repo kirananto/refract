@@ -29,7 +29,7 @@ Options:
                    (default: origin/main, then origin/master, then HEAD~1)
   --head <ref>     Head commit (default: the working tree, including staged,
                    unstaged and untracked files)
-  --format <fmt>   github-md (default) | svg | agent | html
+  --format <fmt>   github-md (default) | svg | agent | html | sarif
   --out <path>     Write to a file instead of stdout
   --fail-on <sev>  Exit with status 1 when any issue is at or above <sev>:
                    critical | high | medium | info (output is still written)

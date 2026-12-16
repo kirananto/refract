@@ -78,7 +78,7 @@ implementation rather than after mistakes.
 ## Project rules: `refract`
 
 `refract` is a Rust CLI that projects a git diff into a risk report, blast
-radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, HTML).
+radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, HTML, SARIF).
 
 ### Hard constraints
 
@@ -104,7 +104,7 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | `src/report.rs` | Orchestration: diff → file changes → graph → findings → `Report` |
 | `src/checks.rs` | Security / regression findings and the overall risk score |
 | `src/suppress.rs` | `refract-ignore` comments and the base branch's `.refract` policy |
-| `src/render/` | `github_md`, `svg`, `agent`, `html` renderers |
+| `src/render/` | `github_md`, `svg`, `agent`, `html`, `sarif` renderers |
 | `src/init.rs` | `refract init [--ci]` scaffolding |
 | `tests/integration.rs` | End-to-end tests against a temp git repo |
 
