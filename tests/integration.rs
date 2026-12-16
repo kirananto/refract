@@ -353,6 +353,55 @@ fn fail_on_passes_below_the_threshold() {
 }
 
 #[test]
+fn inline_comments_accept_the_named_findings() {
+    let r = Repo::new("inline-ignore");
+    r.write("src/keys.ts", "export const a = 1;\n");
+    r.commit("base");
+    r.write(
+        "src/keys.ts",
+        "// refract-ignore: secret -- test account, rotated\nexport const AWS_ACCESS_KEY_ID = 'AKIAZ4X7Q2LM9RT3VWPA';\nexport const stripeSecret = 'sk_9fQ2xL7pVz3Kw8RtYb1MnC4d'; // refract-ignore: dangerous-sink\n",
+    );
+    r.commit("keys");
+    let args = ["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"];
+    let b = r.ok(&args);
+    assert!(!issue(&b, "secret", "src/keys.ts:2"), "accepted key still an issue: {b}");
+    assert!(issue(&b, "secret", "src/keys.ts:3"), "a comment naming another category must not accept it: {b}");
+    assert!(b.contains("\nACCEPTED ") && b.contains("- CRITICAL secret src/keys.ts:2 (refract-ignore comment)"), "{b}");
+    assert!(b.starts_with("REFRACT BRIEF HEAD~1..HEAD risk=HIGH"), "accepted findings do not count: {b}");
+    let gate = r.refract(&[&args[..], &["--out", "/dev/null", "--fail-on", "critical"]].concat());
+    assert_eq!(gate.status.code(), Some(0));
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.contains("1 accepted issue (not counted in the risk)") && md.contains("| refract-ignore comment |"), "{md}");
+}
+
+#[test]
+fn refract_config_comes_from_the_base_branch() {
+    let r = feature_repo("config");
+    // The pull request tries to silence itself: no effect.
+    r.write(".refract", "allow secret\nallow breaking-change\n");
+    r.commit("try to silence");
+    let b = r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+    assert!(issue(&b, "secret", "src/config.ts:1") && !b.contains("\nACCEPTED "), "{b}");
+    // Policy on the base branch applies.
+    r.git(&["checkout", "-q", "main"]);
+    r.write(".refract", "# accepted risks\nignore src/config.ts\nallow new-dependency\n");
+    r.commit("policy");
+    r.git(&["checkout", "-q", "feature"]);
+    let b = r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+    assert!(!b.contains("src/config.ts:"), "ignored path still reported: {b}");
+    assert!(!issue(&b, "new-dependency", "left-padx") && b.contains("- MEDIUM new-dependency package.json:6 (.refract: allow new-dependency)"), "{b}");
+    assert!(issue(&b, "breaking-change", "format_name"), "{b}");
+    // A typo in the policy is an error, not a silent no-op.
+    r.git(&["checkout", "-q", "main"]);
+    r.write(".refract", "allow secrets\n");
+    r.commit("typo");
+    r.git(&["checkout", "-q", "feature"]);
+    let o = r.refract(&["--base", "main", "--head", "feature"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains(".refract:1: unknown category `secrets`"));
+}
+
+#[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");
     let md = r.ok(&[]);

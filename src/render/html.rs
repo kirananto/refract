@@ -29,6 +29,7 @@ ol{list-style:none;margin:0;padding:0}
 .finding p{margin:4px 0 0}
 .finding pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-all;font-size:12px;color:var(--muted)}
 .sev-critical{border-left-color:#ef4444}.sev-high{border-left-color:#f97316}.sev-medium{border-left-color:#f59e0b}.sev-info{border-left-color:#3b82f6}
+.finding.accepted{opacity:.65}
 .sev{font-weight:700}.cat{color:var(--muted);font-size:12px}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
 .node{cursor:pointer}
@@ -121,6 +122,22 @@ pub fn render(r: &Report) -> String {
             xml(&at),
             code_spans(&f.message)
         );
+    }
+    if !r.accepted.is_empty() {
+        let _ = writeln!(o, "</ol>\n<h2>Accepted ({})</h2>\n<ol>", r.accepted.len());
+        for (f, why) in &r.accepted {
+            let _ = writeln!(
+                o,
+                "<li class=\"finding accepted sev-{}\" data-file=\"{}\" tabindex=\"0\"><span class=\"sev\">{}</span> <span class=\"cat\">{}</span><br><code>{}</code><p>{}</p><p class=\"cat\">Accepted by {}</p></li>",
+                f.severity.key(),
+                xml(&f.file),
+                f.severity.name(),
+                f.category,
+                xml(&super::location(f)),
+                code_spans(&f.message),
+                xml(why)
+            );
+        }
     }
     let _ = write!(o, "</ol>\n</aside>\n</main>\n<script>{JS}</script>\n</body>\n</html>\n");
     o

@@ -103,6 +103,7 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | `src/graph.rs` | Repo walk, reverse-import map, blast radius, cycles, layer classification |
 | `src/report.rs` | Orchestration: diff → file changes → graph → findings → `Report` |
 | `src/checks.rs` | Security / regression findings and the overall risk score |
+| `src/suppress.rs` | `refract-ignore` comments and the base branch's `.refract` policy |
 | `src/render/` | `github_md`, `svg`, `agent`, `html` renderers |
 | `src/init.rs` | `refract init [--ci]` scaffolding |
 | `tests/integration.rs` | End-to-end tests against a temp git repo |

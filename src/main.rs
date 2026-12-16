@@ -7,6 +7,7 @@ mod init;
 mod parser;
 mod render;
 mod report;
+mod suppress;
 
 use std::env;
 use std::fs;

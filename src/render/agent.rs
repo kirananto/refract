@@ -44,6 +44,12 @@ pub fn render(r: &Report) -> String {
             let _ = writeln!(body, "(+{} more issues)", r.findings.len() - MAX_ISSUES);
         }
     }
+    if !r.accepted.is_empty() {
+        body.push_str("\nACCEPTED (suppressed; not counted in risk; mention only if the reason looks wrong)\n");
+        for (f, why) in &r.accepted {
+            let _ = writeln!(body, "- {} {} {} ({why})", f.severity.name().to_uppercase(), f.category, super::location(f));
+        }
+    }
 
     body.push_str("\nFILES\n");
     for f in &r.files {

@@ -150,6 +150,29 @@ refract --base origin/main --head HEAD --out /dev/null --fail-on high   # CI gat
 
 The overall risk is the highest issue severity: `LOW`, `MEDIUM`, `HIGH` or `CRITICAL`.
 
+## Accepting findings
+
+A finding you have reviewed and accept can be suppressed without turning off the gate:
+
+```ts
+// refract-ignore: secret -- test account, rotated weekly
+export const AWS_ACCESS_KEY_ID = 'AKIA…';
+```
+
+The comment goes on the finding's line or the line above; without a category it accepts every
+finding there. For repo-wide policy, add a `.refract` file:
+
+```text
+ignore generated/**            # drop all findings in these paths
+allow new-dependency           # accept a category everywhere
+allow secret docs/examples/**  # accept a category in these paths
+```
+
+`.refract` is read from the **base branch**, never from the pull request, so a PR cannot silence
+its own findings; a typo in it is an error, not a silent no-op. Accepted findings do not count toward
+the risk or `--fail-on`, but every format still lists them under "accepted" so reviewers can
+see what was waved through.
+
 ## Agent setup (60 seconds)
 
 Run `refract init` (add `--ci` for the GitHub Action) in your repository. It writes the Agent Skill to

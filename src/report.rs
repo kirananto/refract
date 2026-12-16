@@ -7,6 +7,7 @@ use crate::checks::{self, Finding, Risk, Severity};
 use crate::git::{self, Status};
 use crate::graph::{self, Graph, Layer};
 use crate::parser::{self, Lang, Parsed, SymbolDelta};
+use crate::suppress;
 
 /// Changes reaching at least this many downstream files count as high blast radius.
 pub const HIGH_BLAST: usize = 5;
@@ -34,6 +35,9 @@ pub struct Report {
     pub head: String,
     pub files: Vec<FileChange>,
     pub findings: Vec<Finding>,
+    /// Findings accepted by a `refract-ignore` comment or `.refract`, with the reason.
+    /// They do not count toward the risk or `--fail-on`.
+    pub accepted: Vec<(Finding, String)>,
     pub risk: Risk,
     pub tests_touched: bool,
     /// Unchanged files reached by the change.
@@ -134,6 +138,14 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
     let cycles = graph.new_cycles(&base_deps);
 
     let mut findings = checks::run(&files, &graph, &cycles, tests_touched);
+    // `.refract` comes from the base branch (its tip, so policy updates apply to open pull
+    // requests), never from the change itself: a pull request cannot silence its own findings.
+    let config = match git::cat_files(root, &[format!("{base_ref}:.refract")]).pop().flatten() {
+        Some(text) => suppress::Config::parse(&text)?,
+        None => suppress::Config::default(),
+    };
+    let accepted;
+    (findings, accepted) = suppress::apply(findings, &files, &config);
     findings.sort_by(|a, b| (a.severity, &a.file, a.line, a.category).cmp(&(b.severity, &b.file, b.line, b.category)));
     let risk = checks::risk(&findings);
 
@@ -142,6 +154,7 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         head: head_ref.unwrap_or("working tree").to_string(),
         files,
         findings,
+        accepted,
         risk,
         tests_touched,
         blast: blast.into_iter().collect(),

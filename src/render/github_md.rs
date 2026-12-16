@@ -51,6 +51,18 @@ pub fn render(r: &Report) -> String {
         o.push('\n');
     }
 
+    if !r.accepted.is_empty() {
+        let _ = writeln!(
+            o,
+            "<details>\n<summary>{} (not counted in the risk)</summary>\n\n| Severity | Where | What | Accepted by |\n| :-- | :-- | :-- | :-- |",
+            plural(r.accepted.len(), "accepted issue", "accepted issues")
+        );
+        for (f, why) in &r.accepted {
+            let _ = writeln!(o, "| {} {} | `{}` | {} | {} |", sev_dot(f.severity), f.severity.name(), super::location(f), cell(&f.message), cell(why));
+        }
+        o.push_str("\n</details>\n\n");
+    }
+
     o.push_str("### Impact map\n\n");
     o.push_str(&mermaid(r));
     o.push_str("<sub><code>+</code> added · <code>~</code> changed · <code>!</code> new signature · <code>−</code> removed. Arrows point from a changed file to the files that import it; thick red arrows reach callers that were not updated. Issue numbers refer to the table above.</sub>\n\n");

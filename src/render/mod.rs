@@ -239,6 +239,15 @@ pub fn depend(n: usize, noun: &str, object: &str) -> String {
     }
 }
 
+/// `file:line`, `file` for file-level findings, or nothing.
+pub fn location(f: &crate::checks::Finding) -> String {
+    match (f.file.as_str(), f.line) {
+        ("", _) => String::new(),
+        (file, 0) => file.to_string(),
+        (file, line) => format!("{file}:{line}"),
+    }
+}
+
 /// Drops the backticks used for inline code in finding messages.
 pub fn plain(s: &str) -> String {
     s.replace('`', "")

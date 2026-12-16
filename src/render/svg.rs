@@ -327,7 +327,10 @@ fn dependent(o: &mut String, d: &Dependent, y: usize) {
 }
 
 fn issues(o: &mut String, r: &Report, top: usize) {
-    let title = if r.findings.is_empty() { "ISSUES".to_string() } else { format!("ISSUES · {}", r.findings.len()) };
+    let mut title = if r.findings.is_empty() { "ISSUES".to_string() } else { format!("ISSUES · {}", r.findings.len()) };
+    if !r.accepted.is_empty() {
+        title.push_str(&format!(" · {} ACCEPTED", r.accepted.len()));
+    }
     let _ = writeln!(o, r#"<text class="col" x="{PAD}" y="{top}">{title}</text>"#);
     if r.findings.is_empty() {
         let _ = writeln!(o, r#"<text class="msg" x="{PAD}" y="{}">No issues found by refract's checks.</text>"#, top + 28);
