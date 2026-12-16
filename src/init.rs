@@ -118,6 +118,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: gh pr comment "$PR" --body-file refract.md --edit-last || gh pr comment "$PR" --body-file refract.md
+
+      # Fails the check when an issue reaches the threshold. Set the REFRACT_FAIL_ON
+      # repository variable to high or medium to be stricter, or delete this step.
+      - name: Gate on severity
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          FAIL_ON: ${{ vars.REFRACT_FAIL_ON || 'critical' }}
+        run: refract --base "origin/$BASE_REF" --head HEAD --format agent --out /dev/null --fail-on "$FAIL_ON"
 "#;
 
 pub fn run(ci: bool) -> Result<String, String> {

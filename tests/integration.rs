@@ -327,6 +327,32 @@ fn working_tree_mode_respects_gitignore() {
 }
 
 #[test]
+fn fail_on_fails_at_or_above_the_threshold() {
+    let r = feature_repo("fail-on");
+    let args = ["--base", "main", "--head", "feature", "--format", "agent"];
+    let o = r.refract(&[&args[..], &["--fail-on", "critical"]].concat());
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stdout).starts_with("REFRACT BRIEF"), "output is still written");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("2 issues at or above critical (--fail-on critical), risk CRITICAL"), "{err}");
+    assert_eq!(r.refract(&args).status.code(), Some(0), "no --fail-on, no gate");
+}
+
+#[test]
+fn fail_on_passes_below_the_threshold() {
+    let r = Repo::new("fail-on-pass");
+    r.write("package.json", "{\n  \"dependencies\": {\n    \"express\": \"^4\"\n  }\n}\n");
+    r.commit("base");
+    r.write("package.json", "{\n  \"dependencies\": {\n    \"express\": \"^4\",\n    \"left-padx\": \"1.0.0\"\n  }\n}\n");
+    r.commit("add a package");
+    // Only a Medium finding (new dependency).
+    let code = |sev: &str| r.refract(&["--base", "HEAD~1", "--head", "HEAD", "--out", "/dev/null", "--fail-on", sev]).status.code();
+    assert_eq!(code("critical"), Some(0));
+    assert_eq!(code("HIGH"), Some(0));
+    assert_eq!(code("medium"), Some(1));
+}
+
+#[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");
     let md = r.ok(&[]);
@@ -359,6 +385,9 @@ fn init_scaffolds_skill_symlink_and_workflow() {
     assert_eq!(fs::read_to_string(link.join("SKILL.md")).unwrap(), skill);
     let wf = fs::read_to_string(r.dir.join(".github/workflows/refract.yml")).unwrap();
     assert!(wf.contains("pull_request") && wf.contains("--format github-md") && wf.contains("gh pr comment"));
+    // The gate runs after the comment, so a failing PR still gets its projection.
+    let (comment, gate) = (wf.find("gh pr comment").unwrap(), wf.find("--fail-on \"$FAIL_ON\"").unwrap());
+    assert!(comment < gate && wf.contains("vars.REFRACT_FAIL_ON || 'critical'"), "{wf}");
 
     let again = r.ok(&["init"]);
     assert!(again.contains("kept   .agents/skills/refract/SKILL.md"), "{again}");
@@ -369,9 +398,9 @@ fn cli_flags_and_errors() {
     let r = Repo::new("cli");
     assert_eq!(r.ok(&["--version"]), format!("refract {}\n", env!("CARGO_PKG_VERSION")));
     assert!(r.ok(&["--help"]).contains("Usage:"));
-    for bad in [&["--format", "pdf"][..], &["--bogus"], &["--base"], &["init", "--nope"]] {
+    for bad in [&["--format", "pdf"][..], &["--bogus"], &["--base"], &["init", "--nope"], &["--fail-on", "severe"]] {
         let o = r.refract(bad);
-        assert!(!o.status.success(), "{bad:?} should fail");
+        assert_eq!(o.status.code(), Some(2), "{bad:?} should be a usage error");
         assert!(String::from_utf8_lossy(&o.stderr).starts_with("refract: "));
     }
     let outside = Command::new(env!("CARGO_BIN_EXE_refract")).current_dir(std::env::temp_dir()).output().unwrap();

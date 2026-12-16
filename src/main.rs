@@ -13,6 +13,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use checks::Severity;
 use render::Format;
 
 const HELP: &str = "\
@@ -29,8 +30,12 @@ Options:
                    unstaged and untracked files)
   --format <fmt>   github-md (default) | svg | agent | html
   --out <path>     Write to a file instead of stdout
+  --fail-on <sev>  Exit with status 1 when any issue is at or above <sev>:
+                   critical | high | medium | info (output is still written)
   -V, --version    Print the version
   -h, --help       Print this help
+
+Exit status: 0 = done, 1 = issues at or above --fail-on, 2 = error.
 
 Commands:
   init [--ci]      Write the refract Agent Skill to .agents/skills/refract and
@@ -40,15 +45,22 @@ Commands:
 
 fn main() -> ExitCode {
     match run(env::args().skip(1).collect()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(Gate::Pass) => ExitCode::SUCCESS,
+        Ok(Gate::Fail) => ExitCode::from(1),
         Err(e) => {
             eprintln!("refract: {e}");
-            ExitCode::FAILURE
+            ExitCode::from(2)
         }
     }
 }
 
-fn run(args: Vec<String>) -> Result<(), String> {
+/// Whether `--fail-on` tripped.
+enum Gate {
+    Pass,
+    Fail,
+}
+
+fn run(args: Vec<String>) -> Result<Gate, String> {
     if args.first().map(String::as_str) == Some("init") {
         let mut ci = false;
         for a in &args[1..] {
@@ -57,10 +69,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 other => return Err(format!("unknown init argument `{other}` (see --help)")),
             }
         }
-        return emit(&init::run(ci)?);
+        return emit(&init::run(ci)?).map(|_| Gate::Pass);
     }
 
-    let (mut base, mut head, mut out) = (None, None, None);
+    let (mut base, mut head, mut out, mut fail_on) = (None, None, None, None);
     let mut format = Format::GithubMd;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
@@ -69,12 +81,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
             _ => (arg, None),
         };
         match flag.as_str() {
-            "-h" | "--help" => return emit(HELP),
-            "-V" | "--version" => return emit(&format!("refract {}\n", env!("CARGO_PKG_VERSION"))),
+            "-h" | "--help" => return emit(HELP).map(|_| Gate::Pass),
+            "-V" | "--version" => return emit(&format!("refract {}\n", env!("CARGO_PKG_VERSION"))).map(|_| Gate::Pass),
             "--base" => base = Some(value(&flag, inline, &mut it)?),
             "--head" => head = Some(value(&flag, inline, &mut it)?),
             "--format" => format = Format::parse(&value(&flag, inline, &mut it)?)?,
             "--out" => out = Some(value(&flag, inline, &mut it)?),
+            "--fail-on" => fail_on = Some(Severity::parse(&value(&flag, inline, &mut it)?)?),
             other => return Err(format!("unknown argument `{other}` (see --help)")),
         }
     }
@@ -95,9 +108,23 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let report = report::analyze(&root, &base, head.as_deref())?;
     let text = render::render(format, &report);
     match out {
-        Some(path) => fs::write(&path, text).map_err(|e| format!("cannot write {path}: {e}")),
-        None => emit(&text),
+        Some(path) => fs::write(&path, text).map_err(|e| format!("cannot write {path}: {e}"))?,
+        None => emit(&text)?,
     }
+
+    let Some(threshold) = fail_on else { return Ok(Gate::Pass) };
+    let hits = report.findings.iter().filter(|f| f.severity <= threshold).count();
+    if hits == 0 {
+        return Ok(Gate::Pass);
+    }
+    eprintln!(
+        "refract: {hits} issue{} at or above {} (--fail-on {}), risk {}",
+        if hits == 1 { "" } else { "s" },
+        threshold.key(),
+        threshold.key(),
+        report.risk.name()
+    );
+    Ok(Gate::Fail)
 }
 
 fn value(flag: &str, inline: Option<String>, it: &mut impl Iterator<Item = String>) -> Result<String, String> {

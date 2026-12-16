@@ -117,18 +117,21 @@ cargo install --path .
 ## Usage
 
 ```
-refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html] [--out <path>]
+refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html] [--out <path>] [--fail-on <severity>]
 refract init [--ci]
 refract --version | --help
 ```
 
 - `--base` defaults to `origin/main`, then `origin/master`, then `HEAD~1`. The diff starts at the merge base.
 - Without `--head`, refract compares against the working tree: staged, unstaged and untracked files.
+- `--fail-on critical|high|medium|info` exits with status 1 when any issue reaches that severity
+  (output is still written). Exit status 2 means refract itself failed.
 
 ```bash
 refract --format agent                                   # brief for this branch + uncommitted work
 refract --base main --head HEAD --format svg --out pr.svg
 refract --format github-md --out /tmp/pr.md && gh pr edit 42 --body-file /tmp/pr.md
+refract --base origin/main --head HEAD --out /dev/null --fail-on high   # CI gate
 ```
 
 ## What it checks
@@ -159,8 +162,10 @@ Claude Code, GitHub Copilot, Antigravity or Cursor:
 > a PR, put `refract --format github-md` output in the description (`gh pr create --body-file` /
 > `gh pr edit --body-file`); for review comments use `gh pr comment --body-file`.
 
-With `--ci`, `.github/workflows/refract.yml` comments the projection on every PR. Set the
-`REFRACT_GIT_URL` repository variable to the git URL the workflow should install refract from.
+With `--ci`, `.github/workflows/refract.yml` comments the projection on every PR, then fails the
+check when an issue is Critical (set the `REFRACT_FAIL_ON` repository variable to `high` or `medium`
+to be stricter). Set the `REFRACT_GIT_URL` repository variable to the git URL the workflow should
+install refract from.
 
 ## Limits
 

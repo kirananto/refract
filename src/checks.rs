@@ -27,6 +27,13 @@ impl Severity {
         }
     }
 
+    pub fn parse(s: &str) -> Result<Severity, String> {
+        Severity::ALL
+            .into_iter()
+            .find(|v| v.key() == s.to_ascii_lowercase())
+            .ok_or_else(|| format!("unknown severity `{s}`; use critical, high, medium or info"))
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Severity::Critical => "critical",
