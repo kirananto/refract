@@ -150,7 +150,7 @@ workflow with `permissions: security-events: write`:
 ## What it checks
 
 **Security**
-- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS, Spring, JAX-RS, Ktor, Javalin, ASP.NET controllers and minimal APIs) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session`/`@Secured`/`@RolesAllowed`/`[Authorize]` nearby or on the class; `[AllowAnonymous]`/`@PermitAll` overrides a class-level guard
+- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS, Spring, JAX-RS, Ktor, Javalin, ASP.NET controllers and minimal APIs) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session`/`@Secured`/`@RolesAllowed`/`[Authorize]` in the route's own registration call (`router.get('/x', requireAuth, h)`), nearby for decorators and annotations, on the class, or on the router/group (`.use(auth)`, `.Group("/x", Auth())`); `[AllowAnonymous]`/`@PermitAll` overrides a class-level guard
 - Hardcoded secrets: AWS keys, private key headers, provider tokens (GitHub, GitLab, Slack, Stripe live,
   OpenAI, Anthropic, Google, npm, SendGrid), JWTs, database/queue URLs with an embedded password,
   bearer tokens, high-entropy values assigned to secret-like names. UUIDs, git SHAs, placeholders, lockfiles and test fixtures are ignored, and evidence is masked.

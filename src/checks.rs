@@ -179,22 +179,22 @@ fn unauth_routes(f: &FileChange, add: &mut Add) {
             continue;
         }
         let i = r.line - 1;
-        // ASP.NET minimal APIs chain the guard onto the route statement itself
-        // (`app.MapGet(...).RequireAuthorization()`), so neighbouring routes say nothing.
-        let chained = ["Get", "Post", "Put", "Patch", "Delete"].iter().any(|v| lines[i].contains(&format!(".Map{v}(")));
-        let window = if chained {
-            let end = (i + 1..lines.len()).find(|&j| !lines[j].trim_start().starts_with('.')).unwrap_or(lines.len());
-            lines[i..end].join("\n").to_ascii_lowercase()
-        } else {
-            lines[i.saturating_sub(3)..(i + 2).min(lines.len())].join("\n").to_ascii_lowercase()
+        // A route registered as a call with handler arguments (`router.get('/x', auth, h)`,
+        // `app.MapGet("/x", h).RequireAuthorization()`) carries its own guard: only that call
+        // counts, so a guarded route on the line above does not vouch for it. Decorators and
+        // annotations (`@app.route`, `@GetMapping`) keep the lines around them.
+        let window = match route_call(&lines, i, &r.path) {
+            Some(call) => call.to_ascii_lowercase(),
+            None => lines[i.saturating_sub(3)..(i + 2).min(lines.len())].join("\n").to_ascii_lowercase(),
         };
-        // A router-level `.use(auth)`, or a class-level annotation (`@PreAuthorize`, `@UseGuards`,
-        // `[Authorize]`): one indented less than the route, above it.
+        // A router- or group-level guard (`.use(auth)`, gin `.Group("/x", Auth())`), or a
+        // class-level annotation (`@PreAuthorize`, `@UseGuards`, `[Authorize]`): one indented
+        // less than the route, above it.
         let depth = |l: &str| l.len() - l.trim_start().len();
         let router_guard = lines[..i].iter().any(|l| {
-            let t = l.trim_start();
-            (l.contains(".use(") || ((t.starts_with('@') || t.starts_with('[')) && depth(l) < depth(lines[i])))
-                && has_auth(&l.to_ascii_lowercase())
+            let (t, low) = (l.trim_start(), l.to_ascii_lowercase());
+            (low.contains(".use(") || low.contains(".group(") || ((t.starts_with('@') || t.starts_with('[')) && depth(l) < depth(lines[i])))
+                && has_auth(&low)
         });
         // An explicit opt-out (`[AllowAnonymous]`, `@PermitAll`) overrides class-level guards.
         let anonymous = ["allowanonymous", "permitall"].iter().any(|w| window.contains(w));
@@ -208,6 +208,63 @@ fn unauth_routes(f: &FileChange, add: &mut Add) {
             );
         }
     }
+}
+
+/// The route registration call on line `i` when it passes more arguments after the path
+/// (middleware, handler): from the line start to the call's closing parenthesis, plus any
+/// chained calls (`.RequireAuthorization()`) on that line and on `.`-continuation lines.
+fn route_call(lines: &[&str], i: usize, path: &str) -> Option<String> {
+    let l = lines[i];
+    let t = l.trim_start();
+    if t.starts_with(['@', '#', '[']) {
+        return None;
+    }
+    let want = path.trim_start_matches('/');
+    let (q, quote) = l.char_indices().find(|&(k, c)| matches!(c, '\'' | '"' | '`') && l[k + 1..].trim_start_matches('/').starts_with(want))?;
+    let close_quote = q + 1 + l[q + 1..].find(quote)?;
+    if !l[close_quote + 1..].trim_start().starts_with(',') {
+        return None;
+    }
+    let open = l[..q].trim_end().strip_suffix('(').map(str::len)?;
+    // Find the call's closing parenthesis, skipping string literals, across lines.
+    let mut text = String::new();
+    let mut depth = 0i32;
+    let mut in_str: Option<char> = None;
+    for (j, line) in lines.iter().enumerate().skip(i) {
+        let start = if j == i { open } else { 0 };
+        let mut chars = line[start..].chars();
+        while let Some(c) = chars.next() {
+            match (in_str, c) {
+                (Some(_), '\\') => {
+                    chars.next();
+                }
+                (Some(qc), c) if c == qc => in_str = None,
+                (Some(_), _) => {}
+                (None, '\'' | '"' | '`') => in_str = Some(c),
+                (None, '(') => depth += 1,
+                (None, ')') => {
+                    depth -= 1;
+                    if depth == 0 {
+                        // The whole line: chained calls after the parenthesis count too.
+                        text.push_str(line);
+                        let chained = lines[j + 1..].iter().take_while(|n| n.trim_start().starts_with('.'));
+                        for n in chained {
+                            text.push('\n');
+                            text.push_str(n);
+                        }
+                        return Some(text);
+                    }
+                }
+                _ => {}
+            }
+        }
+        text.push_str(line);
+        text.push('\n');
+        if j > i + 200 {
+            break;
+        }
+    }
+    None
 }
 
 fn has_auth(s: &str) -> bool {

@@ -643,6 +643,28 @@ fn csharp_projects_get_callers_routes_and_test_hints() {
     assert!(issue(&b, "unauth-route", "DELETE /cache") && !b.contains("POST /orders"), "{b}");
 }
 
+/// A route registered with handler arguments carries its own middleware: a guarded route on
+/// the line above must not vouch for it. Router- and group-level guards still count.
+#[test]
+fn route_guards_do_not_leak_to_neighbouring_routes() {
+    let r = Repo::new("neighbour-guards");
+    r.write("src/routes/users.ts", "import { Router } from 'express';\nexport const router = Router();\n");
+    r.write("api/routes.go", "package api\n\nfunc Register(r *gin.Engine) {\n}\n");
+    r.write("src/routes/admin.ts", "import { Router } from 'express';\nimport { requireAuth } from '../auth';\nexport const admin = Router();\nadmin.use(requireAuth);\n");
+    r.commit("base");
+    r.write(
+        "src/routes/users.ts",
+        "import { Router } from 'express';\nexport const router = Router();\nrouter.get('/me', requireAuth, me);\nrouter.get('/export', exportAll);\nrouter.delete('/account', (req, res) => {\n  if (!req.session) return res.sendStatus(401);\n  res.sendStatus(204);\n});\n",
+    );
+    r.write("api/routes.go", "package api\n\nfunc Register(r *gin.Engine) {\n\tadmin := r.Group(\"/admin\", AuthRequired())\n\tadmin.POST(\"/purge\", purge)\n}\n");
+    r.write("src/routes/admin.ts", "import { Router } from 'express';\nimport { requireAuth } from '../auth';\nexport const admin = Router();\nadmin.use(requireAuth);\nadmin.post('/reindex', reindex);\n");
+    r.commit("routes");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "unauth-route", "GET /export"), "the guard of the route above does not cover it: {b}");
+    assert!(!b.contains("GET /me") && !b.contains("DELETE /account"), "own middleware or handler check: {b}");
+    assert!(!b.contains("POST /purge") && !b.contains("POST /reindex"), "group- and router-level guards: {b}");
+}
+
 #[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");
