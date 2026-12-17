@@ -63,18 +63,78 @@ pub fn verify(root: &Path, rev: &str) -> bool {
     run(root, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]).is_ok()
 }
 
-/// `origin/main`, then `origin/master`, then `HEAD~1`; `HEAD` for a repo with a single commit.
-pub fn default_base(root: &Path) -> Result<String, String> {
-    ["origin/main", "origin/master", "HEAD~1", "HEAD"]
-        .into_iter()
-        .find(|r| verify(root, r))
-        .map(str::to_string)
-        .ok_or_else(|| "no commits found; pass --base <ref>".to_string())
+/// Whether history was cut short (`git clone --depth`), as CI checkouts are by default.
+pub fn is_shallow(root: &Path) -> bool {
+    run(root, &["rev-parse", "--is-shallow-repository"]).is_ok_and(|s| s.trim() == "true")
 }
 
-/// The fork point of `head` from `base`, so changes that landed on the base later are not counted.
-pub fn merge_base(root: &Path, base: &str, head: &str) -> String {
-    run(root, &["merge-base", base, head]).map(|s| s.trim().to_string()).unwrap_or_else(|_| base.to_string())
+/// The base to compare against when none was given, and a note when it is a fallback the user
+/// may not expect. A remote's default branch (`origin` first: its `HEAD`, `main`, `master`),
+/// then a local `main` or `master` that `HEAD` is not on, then the previous commit.
+///
+/// A shallow clone without the remote's branch is an error: every fallback there would compare
+/// the change against itself and report that nothing changed.
+pub fn default_base(root: &Path) -> Result<(String, Option<String>), String> {
+    let mut remotes: Vec<String> = run(root, &["remote"]).unwrap_or_default().lines().map(str::to_string).collect();
+    remotes.sort_by_key(|r| (r != "origin", r.clone()));
+    for remote in &remotes {
+        let head = run(root, &["symbolic-ref", "--quiet", "--short", &format!("refs/remotes/{remote}/HEAD")]);
+        let named = head.iter().map(|h| h.trim().to_string());
+        if let Some(found) = named.chain([format!("{remote}/main"), format!("{remote}/master")]).find(|r| verify(root, r)) {
+            return Ok((found, None));
+        }
+    }
+    if is_shallow(root) {
+        return Err(format!(
+            "this is a shallow clone without the base branch, so there is nothing to compare against. \
+             Fetch full history ({}) or pass --base <ref>",
+            unshallow(remotes.first().map_or("origin", String::as_str), None)
+        ));
+    }
+    let at = |rev: &str| run(root, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]).ok();
+    let head = at("HEAD");
+    for local in ["main", "master"] {
+        if at(local).is_some_and(|c| Some(&c) != head.as_ref()) {
+            return Ok((local.to_string(), Some(format!("no remote branch to compare against; using the local `{local}` (pass --base <ref> to choose)"))));
+        }
+    }
+    if verify(root, "HEAD~1") {
+        return Ok(("HEAD~1".to_string(), Some("no base branch found; comparing against the previous commit (pass --base <ref> to choose)".to_string())));
+    }
+    if head.is_some() {
+        return Ok(("HEAD".to_string(), Some("the repository has one commit; comparing the working tree against it".to_string())));
+    }
+    Err("no commits found; pass --base <ref>".to_string())
+}
+
+/// How to bring the history a shallow clone lacks, and `branch` of `remote` with it.
+fn unshallow(remote: &str, branch: Option<&str>) -> String {
+    let refspec = branch.map(|b| format!(" +refs/heads/{b}:refs/remotes/{remote}/{b}")).unwrap_or_default();
+    format!("`git fetch --unshallow {remote}{refspec}`; in GitHub Actions, `fetch-depth: 0` on actions/checkout")
+}
+
+/// Why `rev` is not a commit here: in a shallow clone, usually because it was never fetched.
+pub fn missing_ref(root: &Path, rev: &str) -> String {
+    if !is_shallow(root) {
+        return format!("`{rev}` is not a commit");
+    }
+    let (remote, branch) = rev.split_once('/').unwrap_or(("origin", rev));
+    format!("`{rev}` is not a commit in this shallow clone. Fetch it with full history: {}", unshallow(remote, Some(branch)))
+}
+
+/// The fork point of `head` from `base`, so changes that landed on the base later are not
+/// counted. Without a shared commit the base itself, unless the clone is shallow: there the
+/// shared commit was cut off, and comparing the tips would blame the change for the base's work.
+pub fn merge_base(root: &Path, base: &str, head: &str) -> Result<String, String> {
+    match run(root, &["merge-base", base, head]) {
+        Ok(s) => Ok(s.trim().to_string()),
+        Err(_) if is_shallow(root) => Err(format!(
+            "`{base}` and `{head}` share no commit in this shallow clone, so the change cannot be told apart from the base's own. \
+             Fetch full history ({})",
+            unshallow("origin", None)
+        )),
+        Err(_) => Ok(base.to_string()),
+    }
 }
 
 fn diff_args<'a>(extra: &[&'a str], base: &'a str, head: Option<&'a str>) -> Vec<&'a str> {

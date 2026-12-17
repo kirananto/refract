@@ -27,8 +27,8 @@ Usage:
   refract init [--ci[=<host>] [--sarif]] [--hook]
 
 Options:
-  --base <ref>     Base to compare against
-                   (default: origin/main, then origin/master, then HEAD~1)
+  --base <ref>     Base to compare against (default: the remote's default
+                   branch, else a local main or master, else HEAD~1)
   --head <ref>     Head commit (default: the working tree, including staged,
                    unstaged and untracked files)
   --format <fmt>   github-md (default) | svg | agent | html | sarif
@@ -126,12 +126,18 @@ fn run(args: Vec<String>) -> Result<Gate, String> {
     let root = git::repo_root(&cwd)?;
     let base = match base {
         Some(b) if git::verify(&root, &b) => b,
-        Some(b) => return Err(format!("`{b}` is not a commit")),
-        None => git::default_base(&root)?,
+        Some(b) => return Err(git::missing_ref(&root, &b)),
+        None => {
+            let (base, note) = git::default_base(&root)?;
+            if let Some(note) = note {
+                eprintln!("refract: {note}");
+            }
+            base
+        }
     };
     if let Some(h) = &head {
         if !git::verify(&root, h) {
-            return Err(format!("`{h}` is not a commit"));
+            return Err(git::missing_ref(&root, h));
         }
     }
 

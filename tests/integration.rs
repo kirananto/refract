@@ -880,10 +880,10 @@ fn moved_symbols_are_moves_and_reexports_keep_them_importable() {
 }
 
 #[test]
-fn default_base_falls_back_to_previous_commit() {
+fn default_base_without_a_remote_is_the_local_main() {
     let r = feature_repo("default-base");
     let md = r.ok(&[]);
-    assert!(md.contains("`HEAD~1` → `working tree`"), "{md}");
+    assert!(md.contains("`main` → `working tree`"), "{md}");
     assert!(md.contains("```mermaid"));
 }
 
@@ -1638,4 +1638,95 @@ fn pre_push_hook_stops_a_push_with_a_critical_issue() {
     assert!(push(&["origin", "docs"], &[]).status.success());
     assert!(push(&["--no-verify", "origin", "feature"], &[]).status.success());
     let _ = fs::remove_dir_all(&remote);
+}
+
+/// A copy of `of` made with `git clone <args>`, at depth and branches of the caller's choosing.
+fn clone(of: &Repo, name: &str, args: &[&str]) -> Repo {
+    let dir = std::env::temp_dir().join(format!("refract-it-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    // `--depth` only applies to a `file://` URL: a plain path is copied whole.
+    let url = format!("file://{}{}", if cfg!(windows) { "/" } else { "" }, of.dir.display().to_string().replace('\\', "/"));
+    let o = of.cmd("git").args(["clone", "-q"]).args(args).arg(&url).arg(&dir).output().unwrap();
+    assert!(o.status.success(), "git clone {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    Repo { dir }
+}
+
+/// A repository with `main` and a `work` branch two commits ahead of it.
+fn branch_repo(name: &str) -> Repo {
+    let r = Repo::new(name);
+    r.write("src/a.ts", "export function a(x: number) {\n  return x;\n}\n");
+    r.commit("base");
+    r.git(&["checkout", "-q", "-b", "work"]);
+    r.write("src/b.ts", "export const b = 1;\n");
+    r.commit("first");
+    r.write("src/c.ts", "export const c = 2;\n");
+    r.commit("second");
+    r
+}
+
+#[test]
+fn default_base_is_the_branch_point_even_without_a_remote() {
+    let r = branch_repo("base-local");
+    let o = r.refract(&["--format", "agent"]);
+    let (b, note) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    // Both commits of the branch, not only the last one.
+    assert!(b.starts_with("REFRACT BRIEF main..working tree ") && b.contains("A src/b.ts ") && b.contains("A src/c.ts "), "{b}");
+    assert!(note.contains("using the local `main`"), "a fallback is named: {note}");
+
+    // On `main` itself there is no branch point: the previous commit, and the note says so.
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "work"]);
+    let o = r.refract(&["--format", "agent"]);
+    assert!(String::from_utf8_lossy(&o.stdout).starts_with("REFRACT BRIEF HEAD~1..working tree "), "{}", String::from_utf8_lossy(&o.stdout));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("comparing against the previous commit"));
+}
+
+#[test]
+fn default_base_follows_the_remotes_default_branch() {
+    // The remote's default branch is `trunk`, and the remote is not called `origin`.
+    let up = Repo::new("base-upstream");
+    up.git(&["checkout", "-q", "-b", "trunk"]);
+    up.write("src/a.ts", "export const a = 1;\n");
+    up.commit("base");
+    let r = clone(&up, "base-fork", &["--origin", "upstream"]);
+    r.git(&["config", "user.email", "test@example.com"]);
+    r.git(&["config", "user.name", "refract test"]);
+    r.git(&["checkout", "-q", "-b", "work"]);
+    r.write("src/b.ts", "export const b = 1;\n");
+    r.commit("first");
+    r.write("src/c.ts", "export const c = 2;\n");
+    r.commit("second");
+    let o = r.refract(&["--format", "agent"]);
+    let b = String::from_utf8_lossy(&o.stdout);
+    assert!(b.starts_with("REFRACT BRIEF upstream/trunk..working tree ") && b.contains("A src/b.ts ") && b.contains("A src/c.ts "), "{b}");
+    assert!(o.stderr.is_empty(), "the expected base needs no note: {}", String::from_utf8_lossy(&o.stderr));
+}
+
+#[test]
+fn shallow_clone_without_the_base_is_an_error_not_an_empty_report() {
+    let origin = branch_repo("shallow-origin");
+    // What a CI checkout does by default: one commit of one branch.
+    let ci = clone(&origin, "shallow-ci", &["--depth", "1", "--branch", "work"]);
+    let o = ci.refract(&["--format", "agent"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(o.stdout.is_empty() && err.contains("shallow clone without the base branch") && err.contains("fetch-depth: 0"), "{err}");
+
+    let o = ci.refract(&["--base", "origin/main", "--format", "agent"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    let fetch = "git fetch --unshallow origin +refs/heads/main:refs/remotes/origin/main";
+    assert!(err.contains("`origin/main` is not a commit in this shallow clone") && err.contains(fetch), "{err}");
+    // The command it names brings the base, and the report then covers the whole branch.
+    ci.git(&fetch.split(' ').skip(1).collect::<Vec<_>>());
+    let b = ci.ok(&["--base", "origin/main", "--format", "agent"]);
+    assert!(b.contains("A src/b.ts ") && b.contains("A src/c.ts ") && !b.contains(" src/a.ts "), "{b}");
+
+    // Both tips fetched but not the history that joins them: the base's own work would be
+    // reported as the change's.
+    let tips = clone(&origin, "shallow-tips", &["--depth", "1", "--no-single-branch", "--branch", "work"]);
+    let o = tips.refract(&["--base", "origin/main", "--format", "agent"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(o.stdout.is_empty() && err.contains("share no commit in this shallow clone"), "{err}");
 }
