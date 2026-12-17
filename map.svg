@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="1242" viewBox="0 0 980 1242" role="img" aria-label="refract PR projection: risk LOW">
+<title>refract · origin/main → context/direction · risk LOW</title>
+<style>
+svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
+.mono,.sym,.uses,.loc,.lang-t,.ref{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+.bg{fill:#f6f7f9;stroke:#d9dde3}
+.hd{fill:#0d0e18}
+.brand{font-size:13px;font-weight:650;fill:#ffffff;letter-spacing:-.01em}
+.ref{font-size:12px;fill:#a3a6bd}
+.pill-t{font-size:12px;font-weight:700;letter-spacing:.08em;fill:#ffffff}
+.headline{font-size:19px;font-weight:650;fill:#ffffff;letter-spacing:-.015em}
+.stat{font-size:20px;font-weight:650;fill:#ffffff;letter-spacing:-.02em}
+.stat-l{font-size:10px;font-weight:600;letter-spacing:.1em;fill:#8d90a8}
+.plus{fill:#4ade80}.minus{fill:#f87171}.amber{fill:#fbbf24}
+.vsep{stroke:#ffffff;stroke-opacity:.12}
+.track{fill:#ffffff;fill-opacity:.1}
+.legend{font-size:11.5px;fill:#c4c6d6}
+.shine{fill:#ffffff;opacity:.55;animation:shine 4.5s ease-in-out infinite}
+.col{font-size:11px;font-weight:650;letter-spacing:.09em;fill:#59636e}
+.cnt{fill:#6d5bff;font-weight:750}
+.box{fill:#ffffff;stroke:#e3e6eb}
+.card.crit .box,.dep.broken .box{stroke:#f2b8b8}
+.card.high .box{stroke:#f5d0ad}
+.hair{stroke:#eef0f3}
+.ft{fill:#f8f9fb}.card.wide .ft{fill:#fff8f1}
+.tile-t{font-size:8.5px;font-weight:750;letter-spacing:.02em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.name{font-size:14px;font-weight:650;fill:#111827;letter-spacing:-.01em}
+.path{font-size:11px;fill:#8a929c;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.status{font-size:9.5px;font-weight:650;letter-spacing:.08em;fill:#6b7280}
+.mk-t{font-size:11px;font-weight:750}
+.sym{font-size:12.5px;font-weight:600;fill:#1f2328}
+.g-add .gbox{fill:#dcfce7}.g-mod .gbox{fill:#fef3c7}.g-sig .gbox{fill:#ffedd5}.g-del .gbox{fill:#fee2e2}
+.gt{font-size:12px;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.g-add .gt{fill:#15803d}.g-mod .gt{fill:#b45309}.g-sig .gt{fill:#c2410c}.g-del .gt{fill:#b91c1c}
+.what{font-size:11.5px;fill:#6b7280}
+.foot{font-size:11.5px;fill:#59636e}.warn{fill:#c2410c;font-weight:600}
+.fan{fill:none;stroke:#9aa3ad;stroke-width:1.3;stroke-linecap:round}.fan-d{fill:#9aa3ad}.card.wide .fan{stroke:#f97316}.card.wide .fan-d{fill:#f97316}
+.dname{font-size:13.5px;font-weight:650;fill:#111827;letter-spacing:-.01em}
+.uses{font-size:11.5px;fill:#8a929c}.usym{fill:#374151;font-weight:600}
+.nu{fill:#fee2e2}.nu-t{font-size:9px;font-weight:750;letter-spacing:.08em;fill:#b91c1c}
+.port{fill:#ffffff;stroke:#c2c8d0;stroke-width:1.5}.port.hot{stroke:#ef4444}
+.link{fill:none;stroke:#c2c8d0;stroke-width:1.25}
+.link-base{fill:none;stroke:#ef4444;stroke-width:2;opacity:.2}
+.link.broken{stroke:#ef4444;stroke-width:3;stroke-linecap:round;stroke-dasharray:.1 9.9;animation:flow 1s linear infinite}
+.inner{fill:none;stroke:#c2c8d0;stroke-width:1.25;stroke-dasharray:3 3}
+.ah{fill:#c2c8d0}.ah-bad{fill:#ef4444}
+.num{font-size:11px;font-weight:700;fill:#ffffff}
+.ring{fill:none;stroke-width:2;transform-box:fill-box;transform-origin:center;animation:ping 1.8s cubic-bezier(0,0,.2,1) infinite}
+.ring.wide{stroke-width:1.5;animation-name:ping-wide}
+.table{fill:#ffffff;stroke:#e3e6eb}
+.th{fill:#f6f7f9}.th-t{font-size:10px;font-weight:700;letter-spacing:.09em;fill:#6b7280}
+.zebra{fill:#fbfbfc}
+.sevp-t{font-size:10px;font-weight:700;letter-spacing:.06em}
+.loc{font-size:12px;fill:#6b7280}
+.msg{font-size:12.5px;fill:#1f2328}
+.fine{font-size:11px;fill:#8a929c}
+.fine-b{font-size:11px;font-weight:650;fill:#59636e}
+@keyframes flow{to{stroke-dashoffset:-20}}
+@keyframes ping{0%{transform:scale(1);opacity:.9}80%,100%{transform:scale(1.6);opacity:0}}
+@keyframes ping-wide{0%{transform:scale(1);opacity:.8}80%,100%{transform:scale(1.07,1.4);opacity:0}}
+@keyframes shine{0%{transform:translateX(-160px)}60%,100%{transform:translateX(1140px)}}
+@media (prefers-color-scheme:dark){
+.bg{fill:#0d1117;stroke:#30363d}.hd{fill:#10121c}
+.name,.sym,.dname,.msg{fill:#e6edf3}.usym{fill:#c9d1d9}
+.col,.what,.foot,.loc,.th-t,.fine-b,.status{fill:#9198a1}.path,.uses,.fine{fill:#6e7681}
+.box,.table{fill:#161b22;stroke:#2a3038}.hair{stroke:#232931}.ft{fill:#12171e}.card.wide .ft{fill:#1f1710}
+.card.crit .box,.dep.broken .box{stroke:#5c2326}.card.high .box{stroke:#5a3618}
+.g-add .gbox{fill:#0f2e1a}.g-mod .gbox{fill:#3a2a06}.g-sig .gbox{fill:#3a1f0b}.g-del .gbox{fill:#3b1215}
+.g-add .gt{fill:#4ade80}.g-mod .gt{fill:#fbbf24}.g-sig .gt{fill:#fb923c}.g-del .gt{fill:#f87171}
+.nu{fill:#3b1215}.nu-t{fill:#fca5a5}
+.cnt{fill:#a89cff}.th{fill:#1a1f26}.zebra{fill:#12171e}
+.port{fill:#0d1117;stroke:#4a525c}.warn{fill:#fb923c}.link,.inner{stroke:#3d444d}.ah{fill:#4a525c}.fan{stroke:#6e7681}.fan-d{fill:#6e7681}
+}
+@media (prefers-reduced-motion:reduce){.link.broken,.ring,.shine{animation:none}.shine{opacity:0}}
+</style>
+<defs><marker id="rf-ah" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path class="ah" d="M0,0L10,5L0,10z"/></marker><marker id="rf-ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path class="ah-bad" d="M0,0L10,5L0,10z"/></marker><clipPath id="rf-hc"><path d="M0.5 14.5A14 14 0 0 1 14.5 0.5H965A14 14 0 0 1 979.5 14.5V188H0.5Z"/></clipPath><linearGradient id="rf-spec" x1="0" x2="1"><stop offset="0" stop-color="#6d5bff"/><stop offset=".55" stop-color="#ee4c9a"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient><linearGradient id="rf-shine" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><radialGradient id="rf-glow1" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6d5bff" stop-opacity=".55"/><stop offset="1" stop-color="#6d5bff" stop-opacity="0"/></radialGradient><radialGradient id="rf-glow2" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ee4c9a" stop-opacity=".4"/><stop offset="1" stop-color="#ee4c9a" stop-opacity="0"/></radialGradient><filter id="rf-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .26 0 0 0 -.07"/><feComposite operator="in" in2="SourceGraphic"/></filter><filter id="rf-sh" x="-10%" y="-20%" width="120%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation=".8" flood-color="#0d0e18" flood-opacity=".06"/><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#1c1640" flood-opacity=".07"/></filter><filter id="rf-sh-hot" x="-10%" y="-20%" width="120%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation=".8" flood-color="#0d0e18" flood-opacity=".06"/><feDropShadow dx="0" dy="8" stdDeviation="11" flood-color="#ef4444" flood-opacity=".14"/></filter></defs>
+<rect class="bg" x="0.5" y="0.5" width="979" height="1241" rx="14"/>
+<g clip-path="url(#rf-hc)"><path class="hd" d="M0.5 14.5A14 14 0 0 1 14.5 0.5H965A14 14 0 0 1 979.5 14.5V188H0.5Z"/>
+<ellipse cx="830" cy="10" rx="300" ry="170" fill="url(#rf-glow1)"/><ellipse cx="940" cy="188" rx="260" ry="120" fill="url(#rf-glow2)"/>
+<path d="M0.5 14.5A14 14 0 0 1 14.5 0.5H965A14 14 0 0 1 979.5 14.5V188H0.5Z" fill="#000" filter="url(#rf-grain)"/>
+<rect x="0" y="185" width="980" height="3" fill="url(#rf-spec)"/><rect class="shine" x="0" y="185" width="160" height="3" fill="url(#rf-shine)"/></g>
+<rect x="28" y="20" width="20" height="20" rx="5.5" fill="url(#rf-spec)"/><path d="M34.5 35V29.5L38.5 25.5H42.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><text class="brand" x="56" y="35">refract</text>
+<text class="ref" x="952" y="35" text-anchor="end">origin/main → context/direction</text>
+<rect x="28" y="58" width="52" height="30" rx="8" fill="#22c55e"/><text class="pill-t" x="54" y="77.5" text-anchor="middle">LOW</text>
+<text class="headline" x="96" y="80">No issues found</text>
+<text class="stat-l" x="28" y="128">FILES CHANGED</text><text class="stat " x="28" y="156">26</text>
+<line class="vsep" x1="133" y1="118" x2="133" y2="162"/>
+<text class="stat-l" x="144" y="128">LINES</text><text class="stat" x="144" y="156"><tspan class="plus">+823</tspan> <tspan class="minus">−193</tspan></text>
+<line class="vsep" x1="263" y1="118" x2="263" y2="162"/>
+<text class="stat-l" x="274" y="128">DEPENDENTS</text><text class="stat " x="274" y="156">1</text>
+<line class="vsep" x1="357" y1="118" x2="357" y2="162"/>
+<text class="stat-l" x="368" y="128">ISSUES</text><text class="stat " x="368" y="156">0</text>
+<line class="vsep" x1="423" y1="118" x2="423" y2="162"/>
+<text class="stat-l" x="434" y="128">TESTS</text><text class="stat plus" x="434" y="156">changed</text>
+<line class="vsep" x1="529" y1="118" x2="529" y2="162"/>
+<text class="stat-l" x="702" y="128">BY SEVERITY</text><rect class="track" x="702" y="138" width="250" height="8" rx="4"/>
+<rect x="702" y="138" width="250" height="8" rx="4" fill="#22c55e"/><text class="legend" x="702" y="166">no issues found</text>
+<text class="col" x="56" y="232">CHANGED IN THIS PR<tspan class="cnt" dx="8">26</tspan></text>
+<text class="col" x="604" y="232">DEPEND ON THEM · NOT CHANGED<tspan class="cnt" dx="8">1</tspan></text>
+<path class="inner" d="M56 276 C40 276 40 536 55 536" marker-end="url(#rf-ah)"/>
+<path class="inner" d="M56 276 C34 276 34 666 55 666" marker-end="url(#rf-ah)"/>
+<path class="inner" d="M56 406 C28 406 28 666 55 666" marker-end="url(#rf-ah)"/>
+<path class="inner" d="M56 536 C22 536 22 666 55 666" marker-end="url(#rf-ah)"/>
+<path class="inner" d="M56 666 C40 666 40 986 55 986" marker-end="url(#rf-ah)"/>
+<path class="inner" d="M56 856 C34 856 34 986 55 986" marker-end="url(#rf-ah)"/>
+<path class="link" d="M464 666 C534 666 527 279 597 279" marker-end="url(#rf-ah)"/>
+<g class="node card edited" data-file="src/render/sarif.rs"><title>src/render/sarif.rs</title>
+<rect class="box" x="56" y="250" width="404" height="116" rx="12" filter="url(#rf-sh)"/>
+<rect x="70" y="262" width="28" height="28" rx="7" fill="#b7410e" fill-opacity=".13"/><text class="tile-t" x="84" y="279" text-anchor="middle" fill="#b7410e">RS</text><circle cx="393" cy="275.5" r="3" fill="#f59e0b"/><text class="status" x="446" y="279" text-anchor="end">EDITED</text>
+<text class="name" x="108" y="275">sarif.rs</text>
+<text class="path" x="108" y="290">src/render</text>
+<line class="hair" x1="57" y1="302" x2="459" y2="302"/>
+<g class="g-add"><rect class="gbox" x="74" y="312" width="16" height="16" rx="4.5"/><text class="gt" x="82" y="324" text-anchor="middle">+</text></g><text class="sym" x="100" y="324">json</text><text class="what" x="141" y="324">added</text>
+<path class="ft" d="M56.5 336H459.5V354A11.5 11.5 0 0 1 448 365.5H68A11.5 11.5 0 0 1 56.5 354Z"/><line class="hair" x1="57" y1="336" x2="459" y2="336"/>
+<path class="fan" d="M74 351L83 347M74 351L83 355"/><circle class="fan-d" cx="73" cy="351" r="2"/><circle class="fan-d" cx="84" cy="347" r="2"/><circle class="fan-d" cx="84" cy="355" r="2"/><text class="foot" x="94" y="355">4 files depend on this</text>
+</g>
+<g class="node card edited" data-file="src/render/github_md.rs"><title>src/render/github_md.rs</title>
+<rect class="box" x="56" y="380" width="404" height="116" rx="12" filter="url(#rf-sh)"/>
+<rect x="70" y="392" width="28" height="28" rx="7" fill="#b7410e" fill-opacity=".13"/><text class="tile-t" x="84" y="409" text-anchor="middle" fill="#b7410e">RS</text><circle cx="393" cy="405.5" r="3" fill="#f59e0b"/><text class="status" x="446" y="409" text-anchor="end">EDITED</text>
+<text class="name" x="108" y="405">github_md.rs</text>
+<text class="path" x="108" y="420">src/render</text>
+<line class="hair" x1="57" y1="432" x2="459" y2="432"/>
+<g class="g-mod"><rect class="gbox" x="74" y="442" width="16" height="16" rx="4.5"/><text class="gt" x="82" y="454" text-anchor="middle">~</text></g><text class="sym" x="100" y="454">render</text><text class="what" x="156" y="454">changed</text>
+<path class="ft" d="M56.5 466H459.5V484A11.5 11.5 0 0 1 448 495.5H68A11.5 11.5 0 0 1 56.5 484Z"/><line class="hair" x1="57" y1="466" x2="459" y2="466"/>
+<path class="fan" d="M74 481L83 477M74 481L83 485"/><circle class="fan-d" cx="73" cy="481" r="2"/><circle class="fan-d" cx="84" cy="477" r="2"/><circle class="fan-d" cx="84" cy="485" r="2"/><text class="foot" x="94" y="485">3 files depend on this</text>
+</g>
+<g class="node card new" data-file="src/render/json.rs"><title>src/render/json.rs</title>
+<rect class="box" x="56" y="510" width="404" height="116" rx="12" filter="url(#rf-sh)"/>
+<rect x="70" y="522" width="28" height="28" rx="7" fill="#b7410e" fill-opacity=".13"/><text class="tile-t" x="84" y="539" text-anchor="middle" fill="#b7410e">RS</text><circle cx="416" cy="535.5" r="3" fill="#22c55e"/><text class="status" x="446" y="539" text-anchor="end">NEW</text>
+<text class="name" x="108" y="535">json.rs</text>
+<text class="path" x="108" y="550">src/render</text>
+<line class="hair" x1="57" y1="562" x2="459" y2="562"/>
+<g class="g-add"><rect class="gbox" x="74" y="572" width="16" height="16" rx="4.5"/><text class="gt" x="82" y="584" text-anchor="middle">+</text></g><text class="sym" x="100" y="584">render</text><text class="what" x="156" y="584">added</text>
+<path class="ft" d="M56.5 596H459.5V614A11.5 11.5 0 0 1 448 625.5H68A11.5 11.5 0 0 1 56.5 614Z"/><line class="hair" x1="57" y1="596" x2="459" y2="596"/>
+<path class="fan" d="M74 611L83 607M74 611L83 615"/><circle class="fan-d" cx="73" cy="611" r="2"/><circle class="fan-d" cx="84" cy="607" r="2"/><circle class="fan-d" cx="84" cy="615" r="2"/><text class="foot" x="94" y="615">3 files depend on this</text>
+</g>
+<g class="node card edited" data-file="src/render/mod.rs"><title>src/render/mod.rs</title>
+<rect class="box" x="56" y="640" width="404" height="176" rx="12" filter="url(#rf-sh)"/>
+<rect x="70" y="652" width="28" height="28" rx="7" fill="#b7410e" fill-opacity=".13"/><text class="tile-t" x="84" y="669" text-anchor="middle" fill="#b7410e">RS</text><circle cx="393" cy="665.5" r="3" fill="#f59e0b"/><text class="status" x="446" y="669" text-anchor="end">EDITED</text>
+<text class="name" x="108" y="665">mod.rs</text>
+<text class="path" x="108" y="680">src/render</text>
+<line class="hair" x1="57" y1="692" x2="459" y2="692"/>
+<g class="g-mod"><rect class="gbox" x="74" y="702" width="16" height="16" rx="4.5"/><text class="gt" x="82" y="714" text-anchor="middle">~</text></g><text class="sym" x="100" y="714">Format</text><text class="what" x="156" y="714">changed</text>
+<g class="g-mod"><rect class="gbox" x="74" y="722" width="16" height="16" rx="4.5"/><text class="gt" x="82" y="734" text-anchor="middle">~</text></g><text class="sym" x="100" y="734">Format::parse</text><text class="what" x="209" y="734">changed</text>
+<g class="g-add"><rect class="gbox" x="74" y="742" width="16" height="16" rx="4.5"/><text class="gt" x="82" y="754" text-anchor="middle">+</text></g><text class="sym" x="100" y="754">HOME</text><text class="what" x="141" y="754">added</text>
+<text class="what" x="100" y="774">+5 symbols more</text>
+<path class="ft" d="M56.5 786H459.5V804A11.5 11.5 0 0 1 448 815.5H68A11.5 11.5 0 0 1 56.5 804Z"/><line class="hair" x1="57" y1="786" x2="459" y2="786"/>
+<path class="fan" d="M74 801L83 797M74 801L83 805"/><circle class="fan-d" cx="73" cy="801" r="2"/><circle class="fan-d" cx="84" cy="797" r="2"/><circle class="fan-d" cx="84" cy="805" r="2"/><text class="foot" x="94" y="805">2 files depend on this</text>
+<circle class="port" cx="460" cy="666" r="4"/>
+</g>
+<g class="node card edited" data-file="src/init.rs"><title>src/init.rs</title>
+<rect class="box" x="56" y="830" width="404" height="116" rx="12" filter="url(#rf-sh)"/>
+<rect x="70" y="842" width="28" height="28" rx="7" fill="#b7410e" fill-opacity=".13"/><text class="tile-t" x="84" y="859" text-anchor="middle" fill="#b7410e">RS</text><circle cx="393" cy="855.5" r="3" fill="#f59e0b"/><text class="status" x="446" y="859" text-anchor="end">EDITED</text>
+<text class="name" x="108" y="855">init.rs</text>
+<text class="path" x="108" y="870">src</text>
+<line class="hair" x1="57" y1="882" x2="459" y2="882"/>
+<text class="what" x="74" y="904">+115 −13 lines, no exported symbol changed</text>
+<path class="ft" d="M56.5 916H459.5V934A11.5 11.5 0 0 1 448 945.5H68A11.5 11.5 0 0 1 56.5 934Z"/><line class="hair" x1="57" y1="916" x2="459" y2="916"/>
+<path class="fan" d="M74 931L83 927M74 931L83 935"/><circle class="fan-d" cx="73" cy="931" r="2"/><circle class="fan-d" cx="84" cy="927" r="2"/><circle class="fan-d" cx="84" cy="935" r="2"/><text class="foot" x="94" y="935">1 file depends on this</text>
+</g>
+<g class="node card edited" data-file="src/main.rs"><title>src/main.rs</title>
+<rect class="box" x="56" y="960" width="404" height="86" rx="12" filter="url(#rf-sh)"/>
+<rect x="70" y="972" width="28" height="28" rx="7" fill="#b7410e" fill-opacity=".13"/><text class="tile-t" x="84" y="989" text-anchor="middle" fill="#b7410e">RS</text><circle cx="393" cy="985.5" r="3" fill="#f59e0b"/><text class="status" x="446" y="989" text-anchor="end">EDITED</text>
+<text class="name" x="108" y="985">main.rs</text>
+<text class="path" x="108" y="1000">src</text>
+<line class="hair" x1="57" y1="1012" x2="459" y2="1012"/>
+<text class="what" x="74" y="1034">+1 −1 lines, no exported symbol changed</text>
+</g>
+<text class="foot" x="56" y="1072">+20 more changed files</text>
+<g class="node dep" data-file="src/backtest.rs"><title>src/backtest.rs</title>
+<rect class="box" x="604" y="250" width="348" height="58" rx="12" filter="url(#rf-sh)"/>
+<circle class="port" cx="604" cy="279" r="4"/>
+<rect x="618" y="266" width="26" height="26" rx="7" fill="#b7410e" fill-opacity=".13"/><text class="tile-t" x="631" y="282" text-anchor="middle" fill="#b7410e">RS</text><text class="dname" x="654" y="276">backtest.rs</text>
+<text class="path" x="749" y="276">src</text>
+<text class="uses" x="654" y="294">uses <tspan class="usym">Row, agent, plain, render, rows</tspan></text>
+</g>
+<text class="col" x="28" y="1116">ISSUES</text>
+<rect class="table" x="28" y="1132" width="924" height="58" rx="10"/>
+<path class="th" d="M36 1133H944V1160H36Z"/>
+<line class="hair" x1="29" y1="1160" x2="951" y2="1160"/>
+<text class="msg" x="46" y="1180">No issues found by refract's checks.</text>
+<rect x="28" y="1207" width="14" height="14" rx="4" fill="url(#rf-spec)"/><path d="M32.5 1217.5V1213.5L35.5 1210.5H38.5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><text class="fine-b" x="48" y="1218">refract</text><text class="fine" x="952" y="1218" text-anchor="end">deterministic analysis of the diff · no AI · arrows run from a changed file to the files that import it</text>
+</svg>
