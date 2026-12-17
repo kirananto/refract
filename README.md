@@ -162,6 +162,8 @@ workflow with `permissions: security-events: write`:
 
 **Regression**
 - Removed or signature-changed exported symbols that still have callers, with the exact call sites
+  (a symbol moved to another changed file is reported as a move, with the callers still importing
+  the old path; one the old file re-exports is not breaking)
 - `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN`, and `NOT NULL` without `DEFAULT`
 - Changes reaching ≥ 5 downstream files in a PR with no test changes
 - Newly introduced circular imports

@@ -762,6 +762,35 @@ fn budget_shrinks_the_brief_and_says_what_was_cut() {
 }
 
 #[test]
+fn moved_symbols_are_moves_and_reexports_keep_them_importable() {
+    let r = Repo::new("moves");
+    r.write("src/lib/format.ts", "export function formatPrice(cents: number): string {\n  return `$${cents / 100}`;\n}\n\nexport function slug(s: string): string {\n  return s.toLowerCase();\n}\n");
+    r.write("src/cart.ts", "import { formatPrice } from './lib/format';\n\nexport const label = formatPrice(500);\n");
+    r.write("src/invoice.ts", "import { formatPrice } from './lib/format';\n\nexport const line = formatPrice(100);\n");
+    r.write("app/utils.py", "def format_name(first, last):\n    return f\"{first} {last}\"\n");
+    r.write("app/views.py", "from app.utils import format_name\n\n\ndef show(u):\n    return format_name(u.first, u.last)\n");
+    r.commit("base");
+    r.write("src/lib/format.ts", "export function slug(s: string): string {\n  return s.toLowerCase();\n}\n");
+    r.write("src/lib/money.ts", "export function formatPrice(cents: number, currency: string): string {\n  return `${currency}${cents / 100}`;\n}\n");
+    r.write("src/cart.ts", "import { formatPrice } from './lib/money';\n\nexport const label = formatPrice(500, '$');\n");
+    r.write("app/utils.py", "from app.names import format_name\n");
+    r.write("app/names.py", "def format_name(first, last):\n    return f\"{first} {last}\"\n");
+    r.commit("move");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(
+        issue(&b, "breaking-change", "src/lib/format.ts:1 formatPrice moved to src/lib/money.ts but 1 caller not updated: src/invoice.ts:3"),
+        "the stale importer is the breakage: {b}"
+    );
+    assert!(b.contains("M src/lib/format.ts [core] -formatPrice(moved to src/lib/money.ts)"), "{b}");
+    assert!(b.contains("A src/lib/money.ts [core] !formatPrice(cents)->(cents, currency)(moved from src/lib/format.ts)"), "{b}");
+    assert!(issue(&b, "breaking-change", "src/lib/money.ts:1 formatPrice signature changed (cents) → (cents, currency); all 1 caller changed"), "{b}");
+    assert!(!b.contains("format_name removed") && !b.contains("format_name moved"), "re-exported from app/utils.py: {b}");
+    assert!(b.contains("-format_name(moved to app/names.py)"), "{b}");
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.contains("`formatPrice` moved to src/lib/money.ts") && md.contains("`formatPrice` now (cents, currency), moved from src/lib/format.ts"), "{md}");
+}
+
+#[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");
     let md = r.ok(&[]);

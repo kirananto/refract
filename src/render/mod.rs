@@ -197,11 +197,17 @@ pub fn headline(r: &Report) -> String {
 
 /// What happened to a symbol, in words.
 pub fn change_words(d: &SymbolDelta) -> String {
-    match d.change {
-        Change::Added => "added".into(),
-        Change::Modified => "changed".into(),
-        Change::SignatureChanged => format!("now {}", short_params(&d.new_sig)),
-        Change::Deleted => "removed".into(),
+    let words = match (d.change, &d.moved) {
+        (Change::Deleted, Some(to)) => return format!("moved to {to}"),
+        (Change::Added, Some(from)) => return format!("moved from {from}"),
+        (Change::Added, None) => "added".to_string(),
+        (Change::Modified, _) => "changed".into(),
+        (Change::SignatureChanged, _) => format!("now {}", short_params(&d.new_sig)),
+        (Change::Deleted, None) => "removed".into(),
+    };
+    match &d.moved {
+        Some(from) => format!("{words}, moved from {from}"),
+        None => words,
     }
 }
 

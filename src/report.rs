@@ -135,6 +135,7 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         });
     }
 
+    mark_moves(&mut files);
     let graph = Graph::build(root, source, paths, &overrides);
     // "Untested" only says something where the codebase does test: in a repo with almost
     // no tests it would be on every line.
@@ -232,4 +233,40 @@ fn test_hints(f: &FileChange, graph: &Graph) -> (Vec<String>, Vec<String>) {
         used.extend(users.into_iter().map(String::from));
     }
     (used.into_iter().collect(), untested)
+}
+
+/// A symbol deleted from one changed file and added, with the same name and kind, to exactly
+/// one other is a move: both deltas point at the other file. A function whose signature also
+/// changed on the way becomes a signature change at its new home.
+fn mark_moves(files: &mut [FileChange]) {
+    let find = |files: &[FileChange], change: Change| -> Vec<(usize, usize)> {
+        files
+            .iter()
+            .enumerate()
+            .flat_map(|(fi, f)| f.deltas.iter().enumerate().filter(|(_, d)| d.change == change).map(move |(di, _)| (fi, di)))
+            .collect()
+    };
+    let (deleted, added) = (find(files, Change::Deleted), find(files, Change::Added));
+    let same = |files: &[FileChange], a: (usize, usize), b: (usize, usize)| {
+        let (x, y) = (&files[a.0].deltas[a.1], &files[b.0].deltas[b.1]);
+        a.0 != b.0 && x.name == y.name && x.kind == y.kind
+    };
+    for &d in &deleted {
+        let to: Vec<(usize, usize)> = added.iter().copied().filter(|&a| same(files, d, a)).collect();
+        let [a] = to[..] else { continue };
+        // Unique both ways: no other file lost a symbol of that name.
+        if deleted.iter().filter(|&&o| same(files, o, a)).count() != 1 {
+            continue;
+        }
+        let (from_path, to_path) = (files[d.0].path.clone(), files[a.0].path.clone());
+        let old_sig = files[d.0].deltas[d.1].old_sig.clone();
+        files[d.0].deltas[d.1].moved = Some(to_path);
+        let moved = &mut files[a.0].deltas[a.1];
+        moved.moved = Some(from_path);
+        let compact = |s: &str| s.split_whitespace().collect::<String>();
+        if matches!(moved.kind, "fn" | "method") && compact(&old_sig) != compact(&moved.new_sig) {
+            moved.change = Change::SignatureChanged;
+            moved.old_sig = old_sig;
+        }
+    }
 }

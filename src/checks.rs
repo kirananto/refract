@@ -741,13 +741,19 @@ fn breaking_changes(f: &FileChange, graph: &Graph, changed: &BTreeSet<&str>, add
         if !matches!(d.change, Change::Deleted | Change::SignatureChanged) {
             continue;
         }
+        let deleted = d.change == Change::Deleted;
+        // Still importable from here: nothing breaks.
+        if deleted && reexported(f, &d.name) {
+            continue;
+        }
         let callers = graph.callers(&f.path, &d.name);
         if callers.is_empty() {
             continue;
         }
         let stale: Vec<&String> = callers.iter().filter(|c| !changed.contains(c.as_str())).collect();
-        let deleted = d.change == Change::Deleted;
-        let what = if deleted {
+        let what = if let (true, Some(to)) = (deleted, &d.moved) {
+            format!("moved to `{to}`")
+        } else if deleted {
             "removed".to_string()
         } else {
             format!("signature changed {} → {}", short_params(&d.old_sig), short_params(&d.new_sig))
@@ -774,6 +780,22 @@ fn breaking_changes(f: &FileChange, graph: &Graph, changed: &BTreeSet<&str>, add
         let severity = if deleted { Severity::Critical } else { Severity::High };
         add(severity, "breaking-change", d.line, msg, clip(&sites[0].1));
     }
+}
+
+/// Whether the file's head version re-exports `name` from elsewhere: TS `export { x } from`,
+/// Python `from .b import x` (module attributes stay importable), Rust `pub use b::x`.
+fn reexported(f: &FileChange, name: &str) -> bool {
+    let Some(head) = &f.head else { return false };
+    let lang = Lang::of(&f.path);
+    head.lines().map(str::trim_start).any(|l| {
+        let shaped = match lang {
+            Some(Lang::Ts) => l.starts_with("export ") && l.contains(" from "),
+            Some(Lang::Py) => l.starts_with("from ") || l.starts_with("import "),
+            Some(Lang::Rs) => l.starts_with("pub use ") || l.starts_with("pub(crate) use "),
+            _ => false,
+        };
+        shaped && crate::graph::mentions(l, name)
+    })
 }
 
 fn destructive_sql(f: &FileChange, add: &mut Add) {

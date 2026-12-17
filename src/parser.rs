@@ -77,6 +77,8 @@ pub struct SymbolDelta {
     pub line: usize,
     pub old_sig: String,
     pub new_sig: String,
+    /// For a symbol deleted here and added in another changed file (or the reverse): that file.
+    pub moved: Option<String>,
 }
 
 impl SymbolDelta {
@@ -206,7 +208,7 @@ pub fn diff_symbols(base: &Parsed, head: &Parsed) -> Vec<SymbolDelta> {
             Some(_) => continue,
         };
         let old_sig = b.get(name).map(|s| s.sig.clone()).unwrap_or_default();
-        out.push(SymbolDelta { name: name.to_string(), kind: hs.kind, change, line: hs.line, old_sig, new_sig: hs.sig.clone() });
+        out.push(SymbolDelta { name: name.to_string(), kind: hs.kind, change, line: hs.line, old_sig, new_sig: hs.sig.clone(), moved: None });
     }
     for (name, bs) in &b {
         if !h.contains_key(name) {
@@ -217,6 +219,7 @@ pub fn diff_symbols(base: &Parsed, head: &Parsed) -> Vec<SymbolDelta> {
                 line: bs.line,
                 old_sig: bs.sig.clone(),
                 new_sig: String::new(),
+                moved: None,
             });
         }
     }

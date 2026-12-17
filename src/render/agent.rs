@@ -259,9 +259,14 @@ fn whitespace_only(chunk: &[String]) -> bool {
 }
 
 fn delta(d: &crate::parser::SymbolDelta) -> String {
-    match d.change {
+    let base = match d.change {
         Change::SignatureChanged => format!("!{}{}->{}", d.name, short_params(&d.old_sig), short_params(&d.new_sig)),
         _ => d.label(),
+    };
+    match (&d.moved, d.change) {
+        (Some(to), Change::Deleted) => format!("{base}(moved to {to})"),
+        (Some(from), _) => format!("{base}(moved from {from})"),
+        _ => base,
     }
 }
 
