@@ -90,19 +90,39 @@ p{margin:0}
 section{padding:112px 0 0}
 .head{display:flex;flex-direction:column;gap:14px;margin-bottom:44px;max-width:720px}
 
-/* findings */
-.issues{width:100%;border-collapse:collapse;font-size:15px;margin-bottom:64px}
-.issues td{padding:13px 14px 13px 0;border-top:1px solid var(--line);vertical-align:baseline}
-.issues tr:last-child td{border-bottom:1px solid var(--line)}
-.issues .sev{white-space:nowrap;width:104px}
-.issues .sev span{display:inline-block;font-weight:600;font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding:4px 8px;border-radius:5px}
-.sev.crit span{color:var(--crit);background:#FBE4E7}.sev.high span{color:var(--high);background:#FBE9DC}.sev.med span{color:var(--med);background:#F6EDD2}
-.issues .msg{color:var(--ink)}
-.issues .loc{font:400 13.5px var(--mono);color:var(--muted);text-align:right;white-space:nowrap;padding-right:0}
-.features{display:grid;grid-template-columns:repeat(3,1fr);gap:44px 48px}
-.features div{display:flex;flex-direction:column;gap:8px}
-.features p{font-size:15.5px}
-.features pre{margin:8px 0 0;padding:12px 14px;border-radius:6px;background:var(--code);color:#D8D9DE;font-size:13px;line-height:1.6}
+/* findings bento */
+.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
+.tile{position:relative;background:var(--white);border-radius:14px;padding:28px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.tile p{font-size:15.5px}
+.tile .viz{margin-top:auto;padding-top:22px}
+.w2{grid-column:span 2}.w3{grid-column:span 3}.w4{grid-column:span 4}
+.tile.dark{background:var(--code);color:#B9BBC4}
+.tile.dark h3{color:#fff}
+.tile.dark::before{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;opacity:.08;pointer-events:none}
+.tile.dark::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,#6D5BFF,#EE4C9A 55%,#FF8A3D)}
+.tile.warm{background:#EDEAE1}
+.rows{display:flex;flex-direction:column}
+.rows div{display:grid;grid-template-columns:96px 1fr auto;gap:14px;align-items:baseline;padding:15px 0;border-top:1px solid var(--line-2);font-size:15px;color:var(--ink)}
+.rows div:first-child{border-top:0;padding-top:0}
+.rows em{font:400 13px var(--mono);font-style:normal;color:var(--muted);white-space:nowrap}
+.sev{display:inline-block;justify-self:start;font-weight:600;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;padding:3px 7px;border-radius:5px}
+.sev.crit{color:var(--crit);background:#FBE4E7}.sev.high{color:var(--high);background:#FBE9DC}.sev.med{color:var(--med);background:#F6EDD2}
+.graph{width:100%;height:auto}
+.graph .ln{stroke:#3A3C46;stroke-width:1.5;fill:none}
+.graph .bad{stroke:#FF6B7F;stroke-width:1.5;stroke-dasharray:4 4;fill:none}
+.graph rect{fill:#1C1D24;stroke:#34363F}
+.graph rect.hot{stroke:#FF6B7F}
+.graph rect.src{fill:#fff;stroke:#fff}
+.graph text{font:500 12px var(--mono);fill:#D8D9DE}
+.graph text.src{fill:var(--ink);font-weight:600}
+.graph text.x{fill:#FF6B7F}
+.graph-cap{font-size:13.5px;color:#8B8E99}
+.quote{margin:0;border-radius:8px;background:#F3F2EE;padding:14px 16px;font:400 13px/1.65 var(--mono);color:var(--body);white-space:pre-wrap;word-break:break-word}
+.quote b{color:var(--high);font-weight:600}
+.quote i{font-style:normal;color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tags span{font:400 13px/1 var(--mono);padding:7px 9px;border-radius:6px;background:#F3F2EE;color:var(--ink)}
+.tile.warm pre{margin:0;padding:14px 16px;border-radius:8px;background:var(--code);color:#D8D9DE;font-size:13px;line-height:1.65}
 
 /* tokens */
 .band{margin-top:112px;padding:96px 0;background:var(--code);color:#B9BBC4;position:relative;overflow:hidden}
@@ -122,12 +142,17 @@ section{padding:112px 0 0}
 .facts div{font-size:14.5px;color:#9A9CA6}
 .facts b{display:block;font-size:30px;font-weight:600;color:#fff;letter-spacing:-.02em;line-height:1.2}
 .band + section{padding-top:112px}
+section.white{margin-top:112px;padding:96px 0;background:var(--white)}
+section.white .panel{border-color:var(--line)}
+section.white + section{padding-top:96px}
 
 /* how */
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:48px;counter-reset:s;margin:0;padding:0;list-style:none}
 .steps li{display:flex;flex-direction:column;gap:8px;counter-increment:s}
 .steps li::before{content:counter(s);font-size:15px;font-weight:600;color:var(--ink);width:30px;height:30px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1.5px var(--ink);margin-bottom:6px}
 .steps p{font-size:15.5px}
+.steps code.cmd{display:block;margin-top:10px;padding:10px 12px;border-radius:6px;background:var(--code);color:#D8D9DE;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.steps code.cmd i{font-style:normal;color:#80838F}
 
 /* outputs */
 .tabs{display:flex;gap:28px;border-bottom:1px solid var(--line);margin-bottom:24px;overflow-x:auto}
@@ -216,8 +241,10 @@ footer{padding:112px 0 0}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media (max-width:900px){
   .nav-links{display:none}
-  .features{grid-template-columns:1fr 1fr}
   .tokens,.split{grid-template-columns:1fr;gap:40px}
+  .bento{grid-template-columns:1fr 1fr}
+  .w2,.w3,.w4{grid-column:span 1}
+  .bento .w4,.bento .dark{grid-column:span 2}
   .stage{height:auto}
   .window{position:relative;width:100%;height:440px}
   .term{position:relative;width:auto;margin:-120px 18px 0}
@@ -237,17 +264,20 @@ footer{padding:112px 0 0}
   .lead{font-size:16.5px}
   .agent-bar>span{display:none}
   .agent pre{font-size:12.5px;padding:14px}
-  .features{grid-template-columns:1fr;gap:32px}
   .langs{grid-template-columns:1fr}
-  .issues .loc{display:none}
   .bar-row{grid-template-columns:92px 1fr 60px}
   .window{height:300px}
   .term{margin:-80px 0 0}
   .term pre{font-size:11.5px}
   .band{padding:72px 0;margin-top:88px}
-  .issues .sev{width:88px}
   .facts{gap:24px}
   section{padding-top:88px}
+  .bento{grid-template-columns:1fr}
+  .bento .w2,.bento .w3,.bento .w4,.bento .dark{grid-column:span 1}
+  .tile{padding:22px}
+  .rows div{grid-template-columns:86px 1fr}
+  .rows em{display:none}
+  section.white{padding:72px 0;margin-top:88px}
   .land-top{padding:48px 0 0}
   .land-bottom{margin:36px 0 0}
   .land{min-height:980px}
@@ -309,25 +339,65 @@ footer{padding:112px 0 0}
   <div class="wrap">
     <div class="head">
       <h2>Get a verdict before the first comment.</h2>
-      <p class="lead">1 risk level for the whole PR, then numbered issues from most to least severe, each with the file, the line and the evidence.</p>
+      <p class="lead">Breaking changes, leaked secrets, open routes, risky packages and untested reach, found before anyone reads a line of the diff.</p>
     </div>
-    <table class="issues">
-      <tr><td class="sev crit"><span>Critical</span></td><td class="msg"><code>format_name</code> removed, but 1 caller was not updated</td><td class="loc">app/utils.py:1</td></tr>
-      <tr><td class="sev crit"><span>Critical</span></td><td class="msg">AWS access key ID committed</td><td class="loc">src/config.ts:1</td></tr>
-      <tr><td class="sev high"><span>High</span></td><td class="msg"><code>calculatePrice</code> signature changed, 5 callers not updated</td><td class="loc">src/lib/pricing.ts:1</td></tr>
-      <tr><td class="sev high"><span>High</span></td><td class="msg">New route <code>DELETE /admin/users/:id</code> has no auth nearby</td><td class="loc">src/routes/admin.ts:6</td></tr>
-      <tr><td class="sev med"><span>Medium</span></td><td class="msg">New npm package <code>left-padx</code>: confirm it exists and is the one you meant</td><td class="loc">package.json:6</td></tr>
-    </table>
-    <div class="features">
-      <div><h3>Find every file the change reaches</h3><p>A repo-wide import graph lists the files that depend on what changed, and flags a wide reach with no test changes.</p></div>
-      <div><h3>Name the callers left behind</h3><p>Removed or re-signed exports list each caller that was not updated and quote the line. Moves and re-exports are understood, not flagged.</p></div>
-      <div><h3>Stop leaked secrets and open routes</h3><p>Secrets in 17 provider formats plus JWTs, database URLs and key files. Unguarded routes in 20 frameworks. <code>eval</code>, shell calls and SQL built from strings.</p></div>
-      <div><h3>Know which tests to run</h3><p>For each changed function: the tests that use it, whether this PR updated them, and the functions no test touches.</p></div>
-      <div><h3>Catch new dependencies and cycles</h3><p>New packages are flagged so you confirm they exist and are the ones you meant. New circular imports and destructive migrations name the files involved.</p></div>
-      <div><h3>Accept findings with a policy the PR can't edit</h3><p>Allow a finding inline or in <code>.refract</code>, which is always read from the base branch.</p>
-<pre><span class="y-c"># .refract</span>
+    <div class="bento">
+      <article class="tile w4">
+        <h3>1 verdict, then every issue in order</h3>
+        <p>A risk level for the whole PR, then numbered issues from most to least severe, each with the file, the line and the evidence.</p>
+        <div class="viz rows">
+          <div><span class="sev crit">Critical</span><span><code>format_name</code> removed, 1 caller not updated</span><em>app/utils.py:1</em></div>
+          <div><span class="sev crit">Critical</span><span>AWS access key ID committed</span><em>src/config.ts:1</em></div>
+          <div><span class="sev high">High</span><span>New route <code>DELETE /admin/users/:id</code> has no auth</span><em>src/routes/admin.ts:6</em></div>
+          <div><span class="sev med">Medium</span><span>New npm package <code>left-padx</code>: confirm it exists</span><em>package.json:6</em></div>
+        </div>
+      </article>
+      <article class="tile w2 dark">
+        <h3>See the blast radius</h3>
+        <p>An import graph across the repo finds every file that depends on the change.</p>
+        <div class="viz">
+          <svg class="graph" viewBox="0 0 300 196" role="img" aria-label="pricing.ts and 4 of the files that call calculatePrice without being updated">
+            <path class="bad" d="M96 98 C130 98 140 24 176 24"/><path class="bad" d="M96 98 C130 98 140 72 176 72"/><path class="bad" d="M96 98 C130 98 140 120 176 120"/><path class="bad" d="M96 98 C130 98 140 168 176 168"/>
+            <rect class="src" x="4" y="82" width="92" height="32" rx="8"/><text class="src" x="17" y="102">pricing.ts</text>
+            <rect class="hot" x="176" y="8" width="120" height="32" rx="8"/><text x="190" y="28">report.ts</text><text class="x" x="278" y="28">✕</text>
+            <rect class="hot" x="176" y="56" width="120" height="32" rx="8"/><text x="190" y="76">orders.ts</text><text class="x" x="278" y="76">✕</text>
+            <rect class="hot" x="176" y="104" width="120" height="32" rx="8"/><text x="190" y="124">checkout.ts</text><text class="x" x="278" y="124">✕</text>
+            <rect class="hot" x="176" y="152" width="120" height="32" rx="8"/><text x="190" y="172">invoice.ts</text><text class="x" x="278" y="172">✕</text>
+          </svg>
+          <p class="graph-cap" style="margin-top:12px">From the test fixture: 8 files depend on <code style="color:#fff;background:rgba(255,255,255,.1)">pricing.ts</code>, and 5 still call the old signature.</p>
+        </div>
+      </article>
+      <article class="tile w3">
+        <h3>Name the callers left behind</h3>
+        <p>When an export is removed or re-signed, refract lists each caller that was not updated and quotes the line. Moves and re-exports are understood, not flagged.</p>
+<pre class="viz quote"><b>#5 HIGH</b> calculatePrice signature changed
+   (base) → (base, currency)
+   but 5 callers not updated: src/jobs/report.ts:4, …
+<i>  > return values.map(calculatePrice);</i></pre>
+      </article>
+      <article class="tile w3">
+        <h3>Catch secrets and open routes</h3>
+        <p>Secrets in 17 provider formats plus JWTs, database URLs and key files. Unguarded routes in 20 frameworks. <code>eval</code>, shell calls and SQL built from strings.</p>
+        <div class="viz tags"><span>unauth-route</span><span>secret</span><span>dangerous-sink</span><span>new-dependency</span><span>breaking-change</span><span>destructive-migration</span><span>circular-import</span><span>untested-blast-radius</span></div>
+      </article>
+      <article class="tile w2">
+        <h3>Know which tests to run</h3>
+        <p>For each changed function: the tests that use it, whether this PR updated them, and the functions no test touches.</p>
+<pre class="viz quote">src/lib/pricing.ts
+<i>  tests: pricing.test.ts (not updated)</i></pre>
+      </article>
+      <article class="tile w2">
+        <h3>Spot new packages and cycles</h3>
+        <p>New packages are flagged so you confirm they exist and are the ones you meant. New circular imports name every file in the loop.</p>
+<pre class="viz quote">cart.ts → discount.ts → cart.ts</pre>
+      </article>
+      <article class="tile w2 warm">
+        <h3>Keep a policy the PR can't edit</h3>
+        <p>Accept findings inline or in <code>.refract</code>, which is always read from the base branch.</p>
+<pre class="viz"><span class="y-c"># .refract</span>
 ignore generated/**
-allow secret docs/examples/**</pre></div>
+allow secret docs/examples/**</pre>
+      </article>
     </div>
   </div>
 </section>
@@ -358,14 +428,14 @@ allow secret docs/examples/**</pre></div>
       <p class="lead">No servers, no models, no API keys. The same refs always give byte-identical output.</p>
     </div>
     <ol class="steps">
-      <li><h3>Read the diff from git</h3><p>The merge base, renames and hunks come straight from the <code>git</code> CLI, so it works on any host and in any CI.</p></li>
-      <li><h3>Follow only the imports that matter</h3><p><code>git grep</code> finds files that could import a changed module, and only those are parsed, until no new importer joins.</p></li>
-      <li><h3>Write it for whoever reads</h3><p>The findings and the graph become a brief, a PR comment, an SVG map, an HTML report or SARIF.</p></li>
+      <li><h3>Read the diff from git</h3><p>The merge base, renames and hunks come straight from the <code>git</code> CLI, so it works on any host and in any CI.</p><code class="cmd"><i>$</i> refract --base main</code></li>
+      <li><h3>Follow only the imports that matter</h3><p><code>git grep</code> finds files that could import a changed module, and only those are parsed, until no new importer joins.</p><code class="cmd"><i>$</i> git grep -l -F pricing</code></li>
+      <li><h3>Write it for whoever reads</h3><p>The findings and the graph become a brief, a PR comment, an SVG map, an HTML report or SARIF.</p><code class="cmd"><i>$</i> refract --format agent</code></li>
     </ol>
   </div>
 </section>
 
-<section id="outputs">
+<section id="outputs" class="white">
   <div class="wrap">
     <div class="head">
       <h2>Pick the format your reviewer reads.</h2>
