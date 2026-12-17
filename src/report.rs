@@ -172,7 +172,7 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
     let blast: BTreeSet<String> =
         files.iter().flat_map(|f| &f.impacted).filter(|p| !changed_paths.contains(p.as_str())).cloned().collect();
     let tests_touched = files.iter().any(|f| f.layer == Layer::Tests);
-    let base_deps: Vec<_> = files.iter().map(|f| (f.path.clone(), graph.resolve_all(&f.path, &f.base_parsed))).collect();
+    let base_deps: Vec<_> = files.iter().map(|f| (f.path.clone(), graph.resolve_at_load(&f.path, &f.base_parsed))).collect();
     let cycles = graph.new_cycles(&base_deps);
 
     // Rails routes are guarded in their controllers: read the ones new routes name.

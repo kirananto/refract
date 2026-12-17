@@ -171,7 +171,7 @@ Windows (PowerShell; installs to `%LOCALAPPDATA%\refract\bin`):
 irm https://raw.githubusercontent.com/kirananto/refract/main/install.ps1 | iex
 ```
 
-Set `REFRACT_VERSION` (for example `v0.1.0`) to pin a release, and `REFRACT_INSTALL_DIR` to choose
+Set `REFRACT_VERSION` (for example `v0.2.0`) to pin a release, and `REFRACT_INSTALL_DIR` to choose
 where the binary goes.
 
 With a Rust toolchain you can build it instead:
@@ -233,7 +233,7 @@ For the test fixture (shortened where marked):
 
 ```jsonc
 {
-  "refract": "0.1.0",
+  "refract": "0.2.0",
   "base": "main",
   "head": "feature",
   "level": "critical",
@@ -390,7 +390,8 @@ The [website](https://kirananto.github.io/refract/#languages) walks through one 
   name is reported as a rename; a destructured parameter names the properties it gained or lost)
 - `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN`, and `NOT NULL` without `DEFAULT`
 - Changes reaching ≥ 5 downstream files in a PR with no test changes
-- Newly introduced circular imports
+- Newly introduced circular imports. In Python an import inside a function or under
+  `if TYPE_CHECKING:` does not run when the module loads, so it closes no cycle
 
 **Test hints** (not issues): for each changed function, the test files that use it (`tests:`, marked
 `(updated)` when this PR changed them; Go same-package tests, Java `src/test` and Rust `#[cfg(test)]`
@@ -532,7 +533,8 @@ against). The extension is tested against a stand-in for the VS Code API
   counts brackets. A "caller" is a file that imports the changed module and names the symbol.
   A module whose name is only digits (`0.js`) is not searched for.
 - Cycle detection covers TypeScript/JavaScript, Python and Go. In the other languages modules and
-  classes may reference each other.
+  classes may reference each other. In TypeScript, `import type` and `import()` still count as
+  imports that run.
 - C# namespaces are not paths: a `using` links to the files declaring that namespace whose types the
   importer names, among the files refract reached from the change.
 - PHP classes resolve through composer.json PSR-4 roots, or else by matching the namespace's

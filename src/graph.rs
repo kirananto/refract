@@ -73,6 +73,9 @@ pub struct Graph {
     pub deps: BTreeMap<String, BTreeSet<String>>,
     /// file → files that import it
     pub rdeps: BTreeMap<String, BTreeSet<String>>,
+    /// file → the files it imports only where the import does not run when the module loads.
+    /// These are in `deps` too; they are left out when looking for import cycles.
+    lazy: BTreeMap<String, BTreeSet<String>>,
     go_module: Option<String>,
     /// Java/Kotlin files by file stem and by directory name, for package lookups.
     jvm_by_stem: BTreeMap<String, Vec<String>>,
@@ -304,9 +307,25 @@ impl Graph {
             for t in &tos {
                 g.rdeps.entry(t.clone()).or_default().insert(from.clone());
             }
+            let parsed = &g.nodes[&from].parsed;
+            if !parsed.deferred.is_empty() {
+                let at_load = g.resolve_at_load(&from, parsed);
+                g.lazy.insert(from.clone(), tos.difference(&at_load).cloned().collect());
+            }
             g.deps.insert(from, tos);
         }
         g
+    }
+
+    /// As `resolve_all`, without the imports that do not run when the module loads.
+    pub fn resolve_at_load(&self, from: &str, parsed: &Parsed) -> BTreeSet<String> {
+        let Some(lang) = Lang::of(from) else { return BTreeSet::new() };
+        let runs = |s: &&String| !parsed.deferred.contains(s);
+        parsed.imports.iter().filter(runs).flat_map(|s| self.resolve(from, lang, s)).filter(|t| t != from).collect()
+    }
+
+    fn is_lazy(&self, from: &str, to: &str) -> bool {
+        self.lazy.get(from).is_some_and(|tos| tos.contains(to))
     }
 
     /// The repo files `parsed.imports` (as written in `from`) point at.
@@ -641,6 +660,7 @@ impl Graph {
     /// Cycles closed by an import edge that `changed` files did not have at the base
     /// (`changed` pairs each file with its base-version dependencies). Only TypeScript/JavaScript,
     /// Python and Go are checked: elsewhere modules and classes may reference each other freely.
+    /// Only imports that run when the module loads count, in `changed` and along the cycle.
     pub fn new_cycles(&self, changed: &[(String, BTreeSet<String>)]) -> Vec<Vec<String>> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
@@ -650,7 +670,8 @@ impl Graph {
             }
             // Files of one Go package may use each other in both directions.
             let same_package = |t: &str| f.ends_with(".go") && parent(t) == parent(f);
-            for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t) && !same_package(t)) {
+            let new = |t: &&String| !base_deps.contains(*t) && !same_package(t) && !self.is_lazy(f, t);
+            for t in self.deps.get(f).into_iter().flatten().filter(new) {
                 if let Some(mut path) = self.path(t, f) {
                     path.insert(0, f.clone());
                     if seen.insert(path.iter().cloned().collect::<BTreeSet<_>>()) {
@@ -677,7 +698,7 @@ impl Graph {
                 p.reverse();
                 return Some(p);
             }
-            for d in self.deps.get(&n).into_iter().flatten() {
+            for d in self.deps.get(&n).into_iter().flatten().filter(|d| !self.is_lazy(&n, d)) {
                 if seen.insert(d.clone()) {
                     prev.insert(d.clone(), n.clone());
                     q.push_back(d.clone());

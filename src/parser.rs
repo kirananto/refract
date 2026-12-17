@@ -72,6 +72,9 @@ pub struct Route {
 #[derive(Clone, Debug, Default)]
 pub struct Parsed {
     pub imports: Vec<String>,
+    /// The imports that do not run when the module loads (Python: inside a function, or under
+    /// `if TYPE_CHECKING:`). They are edges like any other, but they cannot close an import cycle.
+    pub deferred: Vec<String>,
     pub symbols: Vec<Symbol>,
     pub routes: Vec<Route>,
 }
@@ -114,9 +117,10 @@ impl SymbolDelta {
 
 pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
     let lines: Vec<&str> = src.lines().collect();
+    let mut deferred = Vec::new();
     let mut imports = match lang {
         Lang::Ts => ts_imports(src),
-        Lang::Py => py_imports(&lines),
+        Lang::Py => py_imports(&lines, &mut deferred),
         Lang::Rs => rs_imports(&lines),
         Lang::Go => go_imports(&lines),
         Lang::Java | Lang::Kt | Lang::Scala => jvm_imports(&lines),
@@ -249,7 +253,7 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
             }
         }
     }
-    Parsed { imports, symbols, routes }
+    Parsed { imports, deferred, symbols, routes }
 }
 
 /// Symbol-level changes between two versions of a file.
@@ -1418,10 +1422,13 @@ fn ts_imports(src: &str) -> Vec<String> {
     out
 }
 
-/// `from a.b import c` yields `a.b` and `a.b.c` (c may be a submodule).
-fn py_imports(lines: &[&str]) -> Vec<String> {
+/// `from a.b import c` yields `a.b` and `a.b.c` (c may be a submodule). `deferred` gets the ones
+/// that no line imports when the module loads.
+fn py_imports(lines: &[&str], deferred: &mut Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
-    for l in lines {
+    let mut at_load = BTreeSet::new();
+    for (i, l) in lines.iter().enumerate() {
+        let before = out.len();
         let t = l.trim();
         if let Some(r) = t.strip_prefix("import ") {
             out.extend(r.split(',').filter_map(|p| p.split_whitespace().next()).map(String::from));
@@ -1436,10 +1443,36 @@ fn py_imports(lines: &[&str]) -> Vec<String> {
                 }
             }
         }
+        if out.len() > before && !py_deferred(lines, i) {
+            at_load.extend(out[before..].iter().cloned());
+        }
     }
     out.sort();
     out.dedup();
+    *deferred = out.iter().filter(|s| !at_load.contains(*s)).cloned().collect();
     out
+}
+
+/// Whether line `i` is in a function body or under `if TYPE_CHECKING:`, where an import does not
+/// run when the module loads. It climbs the less-indented lines above, so a signature that ends
+/// on a line of its own (`):`) hides its `def` and the import counts as running: the safe side.
+fn py_deferred(lines: &[&str], i: usize) -> bool {
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut level = indent(lines[i]);
+    for l in lines[..i].iter().rev() {
+        if level == 0 {
+            break;
+        }
+        let t = l.trim_start();
+        if t.is_empty() || t.starts_with('#') || indent(l) >= level {
+            continue;
+        }
+        level = indent(l);
+        if ["def ", "async def ", "if TYPE_CHECKING", "if typing.TYPE_CHECKING"].iter().any(|p| t.starts_with(p)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// `use` paths, brace groups expanded; `mod x;` becomes `mod::x`.
@@ -2168,6 +2201,19 @@ mod tests {
         assert_eq!(p.symbols[0].sig, "export async function load(id: string, opts: Opts): Promise<X>");
         assert_eq!(p.symbols[1].kind, "fn");
         assert_eq!(p.routes, vec![Route { method: "POST".into(), path: "/users/:id".into(), line: 11, handler: String::new() }]);
+    }
+
+    #[test]
+    fn python_imports_that_do_not_run_at_load_are_deferred() {
+        let src = "import os\nfrom typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from app.types import Row\nelse:\n    from app.compat import Row\n\ntry:\n    import fast\nexcept ImportError:\n    fast = None\n\n\nclass Store:\n    import app.registry\n\n    def model(self):\n        # Avoids a cycle.\n        try:\n            from app.models import Session\n        except ImportError:\n            raise\n        import os\n\n        return Session\n\n\nasync def load(\n    key,\n):\n    from app.late import late\n";
+        let p = parse(Lang::Py, "app/store.py", src);
+        // In a function or for the type checker only. `os` is also imported at module level,
+        // a class body and `try:` run at load, and a signature closed on its own line hides
+        // its `def`, so `app.late` stays on the safe side.
+        assert_eq!(p.deferred, vec!["app.models", "app.models.Session", "app.types", "app.types.Row"]);
+        for runs in ["os", "fast", "app.registry", "app.compat", "app.late"] {
+            assert!(p.imports.iter().any(|i| i == runs) && !p.deferred.iter().any(|i| i == runs), "{runs}");
+        }
     }
 
     #[test]

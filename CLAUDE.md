@@ -199,6 +199,8 @@ Rules:
 - "Callers" means files that import the changed module and mention the symbol
   by name.
 - Cycle detection covers TS/JS, Python and Go only (module/class cycles are legal elsewhere).
+  A Python import inside a function or under `if TYPE_CHECKING:` (`Parsed::deferred`) is an
+  edge for the blast radius but never part of a cycle: it does not run when the module loads.
 - Go files of one package (a directory) need no import: a `pkg::` edge goes to each sibling
   file whose exported declarations the file names. Those edges never count as cycles.
 - Java/Kotlin packages map to directories; same-package classes need no import,

@@ -1926,3 +1926,43 @@ fn the_map_leaves_out_files_nothing_links_to() {
     // One arrow into `b.ts`, which already says what it uses: the arrow carries no label.
     assert!(md.contains(" -.-> d0\n") && !md.contains("-.->|"), "{md}");
 }
+
+#[test]
+fn imports_that_do_not_run_at_load_close_no_cycle() {
+    let r = Repo::new("py-deferred");
+    r.write("app/__init__.py", "");
+    r.write("app/store.py", "class Store:\n    pass\n");
+    r.write("app/models.py", "class Session:\n    @classmethod\n    def store(cls):\n        from app.store import Store\n\n        return Store\n");
+    r.commit("base");
+
+    // Both directions inside a function: Python runs neither when the modules load.
+    r.write(
+        "app/hashed.py",
+        "from app.store import Store\n\n\nclass Hashed(Store):\n    def model(self):\n        try:\n            from app.models import Session\n        except ImportError:\n            raise\n        return Session\n",
+    );
+    r.write(
+        "app/models.py",
+        "class Session:\n    @classmethod\n    def store(cls):\n        from app.store import Store\n\n        return Store\n\n    @classmethod\n    def hashed(cls):\n        from app.hashed import Hashed\n\n        return Hashed\n",
+    );
+    r.commit("deferred both ways");
+    let b = last_commit_brief(&r);
+    assert!(!b.contains("circular-import"), "{b}");
+    // The edges are still there for the blast radius.
+    assert!(b.contains("app/hashed.py") && b.contains("dependent"), "{b}");
+
+    // One direction at module level, the other only for the type checker: still no cycle.
+    r.write(
+        "app/models.py",
+        "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from app.hashed import Hashed\n\n\nclass Session:\n    def hashed(self) -> \"Hashed\":\n        raise NotImplementedError\n",
+    );
+    r.write("app/hashed.py", "from app.models import Session\nfrom app.store import Store\n\n\nclass Hashed(Store):\n    model = Session\n");
+    r.commit("type-only one way");
+    let b = last_commit_brief(&r);
+    assert!(!b.contains("circular-import"), "{b}");
+
+    // Moved to module level, the same import closes a real cycle, though the edge is not new.
+    r.write("app/models.py", "from app.hashed import Hashed\n\n\nclass Session:\n    def hashed(self) -> Hashed:\n        raise NotImplementedError\n");
+    r.commit("module level both ways");
+    let b = last_commit_brief(&r);
+    assert!(issue(&b, "circular-import", "app/models.py → app/hashed.py → app/models.py"), "{b}");
+}

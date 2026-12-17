@@ -67,7 +67,9 @@ asset="refract-$target.tar.gz"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-fetch "$base/$asset" "$work/$asset" || fail "could not download $base/$asset"
+fetch "$base/$asset" "$work/$asset" || fail "could not download $base/$asset
+  The release may not have a build for $target: see https://github.com/$repo/releases
+  To build it instead: cargo install --locked --git https://github.com/$repo"
 fetch "$base/SHA256SUMS" "$work/SHA256SUMS" || fail "could not download $base/SHA256SUMS"
 
 want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 }' "$work/SHA256SUMS")

@@ -2,8 +2,13 @@
 
 What changed in each release of refract. Newest first.
 
-## Unreleased
+## 0.2.0 (2026-12-17)
 
+- `install.sh` and `install.ps1` say what to do when a release has no file for the platform:
+  where the releases are, and the `cargo install` command that builds it instead.
+- `circular-import` no longer counts a Python import that does not run when the module loads:
+  one inside a function, or under `if TYPE_CHECKING:`. That is how Python code avoids a cycle,
+  and the check reported it as one. Moving such an import to module level is still reported.
 - `--format json`: the files, symbols, dependents and findings in a documented shape, for
   workflows and tools to read.
 - `--format github-md` opens with refract's mark and the two refs, shows the level as a tag
