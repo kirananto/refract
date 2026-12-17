@@ -29,6 +29,27 @@ The report, the map and the agent brief stay, as ways to read the same facts.
 This is a bet, and the first item under "Now" after the release is the test of it. If the risk
 levels do not predict which changes go wrong, the rest of this page is to be rewritten, not built.
 
+### What the test said
+
+It ran in December 2026 on every change that landed in eight public repositories since September
+2025 (68,756 changes, 411 of them later reverted; [`bench/results/SUMMARY.md`](bench/results/SUMMARY.md)).
+**The bet did not hold.** Critical and High changes were reverted 1.6 times as often as Low ones,
+short of the two times this page asked for, and ranking by lines changed alone did as well or
+better (2.1 times, almost all of it from one repository).
+
+The fix this page prescribed was tried too. One false positive that the run exposed was removed
+(a translation key that names a password, on some 470 Home Assistant changes). Then a level built
+from size, the number of files touched, the files reached and the layer was designed on four of
+the repositories and checked on the other four: there it separated 1.7 times, and the number of
+files reached alone 1.8 times, where the current level manages 1.6. Reach is the best single fact
+refract has, and it is not enough. Nothing refract measures predicts a revert well enough to route
+review by it.
+
+So "Next" below is **on hold**, and this page is due the rewrite it promised. What the same run
+did support: the brief is 89% smaller than the diff across 6,828 changes, changes to documents
+alone are rarely reverted, and one run takes about a second. A revert is a narrow measure of a change going wrong, which
+is a limit of the test, not a reason to build on the level anyway.
+
 ## Ground rules
 
 Every item has to fit these. They are why refract is fast, safe to run in CI and easy to trust.
@@ -49,53 +70,12 @@ download a file that is not there. Pushing the tag builds and publishes the bina
 
 *Done when:* the install command on the website works on a clean Linux, macOS and Windows machine.
 
-### Backtest the risk levels
-
-The test of the direction. Take a fixed list of well-known public repositories at pinned commits,
-score every merged pull request in a window of their history, and record which ones were later
-reverted (a commit that says `This reverts commit <sha>`). Then compare:
-
-- how often each risk level was reverted, with the counts behind each rate;
-- the same comparison when pull requests are ranked by lines changed alone. Large changes are
-  reverted more often whatever they contain, so a risk level that does no better than size adds
-  nothing;
-- which findings and facts were present on the reverted changes, and which never were.
-
-The same run gives the brief's size against the diff and the time per pull request, which replace
-the README's figures from private repositories. The script and its output live in the repository,
-so anyone can rerun it.
-
-*Done when:* the numbers are published in the README, whatever they say.
-
-*Then:* if High and Critical changes are reverted at least twice as often as Low ones, and the
-levels beat ranking by size, build "Next". If not, fix the score first: drop the facts that never
-appear on reverted changes, add the ones that do, and run it again.
-
-### A check that cannot pass without looking
-
-A required check that passes silently is worse than none. Two cases do that today:
-
-- In a shallow clone the base cannot be found and the report says "No changes" with a Low risk, so
-  a CI job cloned with the default depth passes every pull request. Report an error that names the
-  missing ref and the `git fetch` that brings it.
-- On a branch with several commits and no `origin` remote, the base falls back to `HEAD~1` and the
-  report covers only the last commit. Use `origin/HEAD`, then the branch's upstream, then a local
-  `main` or `master`, and compare against the merge base.
-
-Say which base was chosen whenever it was not given.
-
-*Done when:* each case has a test, and no run prints an empty report because the base was missing.
-
-### Know a document from code
-
-Licences, fonts, logos and Markdown are labelled "Core Logic" today. A pull request that only
-changes documentation has to be recognizable as one before anything can route it. Give documents
-and assets their own layer, fold a directory of assets into one line, and show binary files as
-binary, not `+0/-0`.
-
 ## Next
 
-The routing check. Built only if the backtest supports it, and in this order.
+**On hold.** The routing check was to be built only if the backtest supported it, and it did not
+(see "What the test said"). The items stay listed until the page is rewritten. Three of them do
+not rest on the level and may move up on their own: the `json` format, the owners of the files a
+change reaches, and counting callers where they call.
 
 ### The level, with its reasons, for a machine to read
 
@@ -124,13 +104,6 @@ level, request review from the owners reached, keep one comment with the reasons
 status the team can make required. The workflow does this with the host's own CLI; the binary
 still makes no network call. What a level means (one reviewer, two, a named team) is the team's
 branch rules to decide.
-
-### Try it on your own history
-
-A command that scores a repository's last few hundred merged pull requests and prints the share at
-each level and which were reverted: the backtest, run locally in a minute. A team sees what the
-check would have said about changes they remember before they turn it on, and tunes the policy
-against that.
 
 ### One policy for many repositories
 
@@ -250,6 +223,8 @@ These would break a ground rule, or put refract where it should not be.
 
 **Outputs**
 
+- Documents and assets as their own layer: a directory of them folds into one line, and binary
+  files are shown as binary.
 - Agent brief, with `--budget` to fit a token limit (with a 10% margin, since the size is an
   estimate) and a note of what was cut. Each file line carries its size; files without hunks are
   counted, not listed twice.
@@ -274,6 +249,7 @@ These would break a ground rule, or put refract where it should not be.
   and renames are understood; a changed member marks the member, not its class; a destructured
   parameter names the properties that changed.
 - Secrets: 17 provider token formats, JWTs, database URLs with passwords, and secret files by name.
+  A key that points at a secret (`[%key:common::data::password%]`) is not one.
 - Unprotected routes, judged by each route's own registration, class or router group.
 - Dangerous calls in every supported language's own idiom, destructive migrations, new packages,
   new import cycles, untested reach.
@@ -281,7 +257,16 @@ These would break a ground rule, or put refract where it should not be.
 
 **Workflow**
 
+- `refract backtest`: scores the changes that already landed on a branch and compares each risk
+  level, and size alone, with what was later reverted. `--sample` keeps every revert of a long
+  history for a tenth of the scoring. `bench/` runs it on eight public repositories at pinned
+  commits and keeps the results.
 - `--fail-on` gate with distinct exit codes.
+- A base that is found or reported, never guessed silently: the remote's default branch, then a
+  local `main` or `master`, then the previous commit, with a note on stderr for each fallback. A
+  shallow clone that does not hold the base is an error naming the `git fetch` that brings it,
+  not an empty Low-risk report. (The branch's upstream is not consulted: it is usually the
+  branch's own remote copy, which would hide the commits already pushed.)
 - `refract-ignore` comments and a `.refract` policy read from the base branch: allow rules, extra
   guard words (`auth`), globally guarded paths (`assume-auth`) and per-category `severity`.
 - `refract init`: an Agent Skill that asks for the brief with a budget; `--ci` for GitHub (with
@@ -302,6 +287,10 @@ These would break a ground rule, or put refract where it should not be.
 - Vendored and generated files are counted, never read: a synthetic commit that vendors 60,000
   files went from 218 s to 11 s. Each round of graph expansion greps every language family at
   once and never repeats a token.
+- A change that reaches most of a large repository is scored in seconds, where it took up to a
+  minute: a file's identifiers are read once, Go packages are looked up by directory, and a
+  language family is read whole when searching it again would cost more. One Rails change went
+  from 78.6 s to 2.5 s with the same output.
 - A byte-based lexer.
 - The release profile stays at `opt-level = 3`: `s` is 13% smaller and 17% slower, `z` 28% smaller
   and 20% slower.

@@ -111,9 +111,11 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | `src/json.rs` | Minimal JSONC reader for config files |
 | `src/suppress.rs` | `refract-ignore` comments and the base branch's `.refract` policy |
 | `src/render/` | `github_md`, `svg`, `agent`, `html`, `sarif` renderers |
+| `src/backtest.rs` | `refract backtest`: scores the changes already landed on a branch and compares each risk level with later reverts |
 | `src/init.rs` | `refract init [--ci[=github\|gitlab\|bitbucket] [--sarif]] [--hook]` scaffolding: skill, CI configuration, pre-push hook |
 | `tests/integration.rs` | End-to-end tests against a temp git repo |
 | `editors/vscode/` | VS Code extension showing the impact map (plain JS, no dependencies, no build); `test.js` runs it against a stand-in for the editor API |
+| `bench/` | `backtest.sh` reruns the published backtest on pinned public repositories, `timing.sh` times single runs on them, `summary.py` pools both into `results/SUMMARY.md` |
 | `site/` | The website's template and build script; see "Website" below |
 | `docs/` | The built GitHub Pages site and brand kit |
 | `CHANGELOG.md` | What changed in each release; add to the top entry with every user-visible change |
@@ -129,8 +131,10 @@ A change is not done until the places that describe it agree:
 - **New language, framework, check or flag:** update the README tables and
   lists, the `HELP` text in `src/main.rs`, the site's languages section and
   any count the site states (13 languages, 25 frameworks, 17 secret formats).
-- **New measurement:** the token and timing numbers in the README and on the
-  site must be the same and must come from a real run. Never estimate them.
+- **New measurement:** the token, timing and backtest numbers in the README and on the
+  site must be the same and must come from a real run. Never estimate them. They are the ones in
+  `bench/results/SUMMARY.md`; after a change to a check or to the score, rerun `bench/` and
+  update all three places, whatever the numbers say.
 - **Roadmap item shipped:** move it to "Shipped" in `ROADMAP.md`.
 - **User-visible change:** add it to the top entry of `CHANGELOG.md`.
 
@@ -212,6 +216,14 @@ Rules:
   that mention a changed module's name, and only those are parsed, expanding until no new importer
   joins. With `--head` it reads the commit's tree; otherwise the working tree
   (honoring .gitignore). Keep `deps`/`rdeps` limited to that reached subgraph.
+  Each search reads every file of the family, so when one search finds a tenth of the family
+  (`WHOLE_SHARE`), or a round has 32 or more names to search for (`MANY_NAMES`), the rest of
+  the family is read and parsed once.
+  The reached set is the same. C#, Swift and Elixir are only ever searched: their resolution
+  looks through every parsed file.
+- A file's identifiers are read once (`Words` in `src/graph.rs`) wherever a resolver asks it for
+  many names. Do not scan a file's text once per name, or every parsed file once per file: both
+  were measured at a minute per change on Rails and Grafana.
 
 ### Local toolchain note
 

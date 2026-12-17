@@ -133,12 +133,13 @@ section{padding:112px 0 0}
 .band :not(pre)>code{color:#fff;background:rgba(255,255,255,.1)}
 .tokens{position:relative;display:grid;grid-template-columns:1fr 1.25fr;gap:72px;align-items:end}
 .bars{display:flex;flex-direction:column;gap:22px}
-.bar-row{display:grid;grid-template-columns:110px 1fr 70px;gap:16px;align-items:center;font-size:15px;color:#D8D9DE}
+.bar-row{display:grid;grid-template-columns:110px 1fr 104px;gap:16px;align-items:center;font-size:15px;color:#D8D9DE}
 .bar{height:34px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden}
 .bar i{display:block;height:100%;background:#4A4C57}
 .bar.brief i{background:#fff}
 .bar-row b{font:500 15px var(--mono);color:#fff;text-align:right}
 .bars small{font-size:14px;color:#8B8E99}
+.bars small a{color:#D8D9DE}
 .facts{display:flex;gap:48px;margin-top:36px;flex-wrap:wrap}
 .facts div{font-size:14.5px;color:#9A9CA6}
 .facts b{display:block;font-size:30px;font-weight:600;color:#fff;letter-spacing:-.02em;line-height:1.2}
@@ -313,7 +314,7 @@ footer{padding:112px 0 0}
   .agent pre{font-size:12.5px;padding:14px}
   .final .tile{padding:32px 24px}
   .steps li{padding:22px}
-  .bar-row{grid-template-columns:92px 1fr 60px}
+  .bar-row{grid-template-columns:92px 1fr 96px}
   .window{height:300px}
   .term{margin:-80px 0 0}
   .term pre{font-size:11.5px}
@@ -450,18 +451,18 @@ allow secret docs/examples/**</pre>
 <section id="tokens" class="band">
   <div class="wrap tokens">
     <div class="head" style="margin-bottom:0">
-      <h2>Give AI reviewers 83% fewer tokens to read.</h2>
+      <h2>Give AI reviewers 89% fewer tokens to read.</h2>
       <p class="lead" style="margin-top:4px"><code>--format agent</code> replaces the diff with a brief: risky hunks verbatim, the rest in 1 line each, callers already resolved. <code>--budget 1500</code> fits any context window and says what it left out.</p>
       <div class="facts">
-        <div><b>~0.25 s</b>per pull request</div>
+        <div><b>1.1 s</b>median per pull request</div>
         <div><b>0</b>dependencies</div>
         <div><b>0</b>network calls</div>
       </div>
     </div>
     <div class="bars">
-      <div class="bar-row"><span>git diff</span><div class="bar"><i style="width:100%"></i></div><b>57,412</b></div>
-      <div class="bar-row"><span>refract brief</span><div class="bar brief"><i style="width:16.9%"></i></div><b>9,678</b></div>
-      <small>Tokens across 16 merge commits from 2 private production monorepos, counted the same way for both.</small>
+      <div class="bar-row"><span>git diff</span><div class="bar"><i style="width:100%"></i></div><b>43,503,954</b></div>
+      <div class="bar-row"><span>refract brief</span><div class="bar brief"><i style="width:10.6%"></i></div><b>4,624,251</b></div>
+      <small>Tokens across 6,828 changes that landed in 8 public repositories (Django, Rails, Home Assistant, Flutter, Grafana, Next.js, Kubernetes, Kafka), counted the same way for both. The median change goes from 1,277 tokens to 220. <a href="https://github.com/kirananto/refract/blob/main/bench/results/SUMMARY.md">Every table</a>.</small>
     </div>
   </div>
 </section>
@@ -646,7 +647,8 @@ allow secret docs/examples/**</pre>
       <details><summary>Is this an AI code reviewer?</summary><p>No. It produces the same facts every time: what changed, what depends on it, what broke. People read the map; AI reviewers read the brief instead of the full diff and spend their tokens on judgment.</p></details>
       <details><summary>How accurate is the import graph?</summary><p>The parser reads declarations and imports line by line; it is not a compiler. A "caller" is a file that imports the changed module and names the symbol. It follows tsconfig aliases, workspace packages, Go modules, Java packages, PSR-4 and Zeitwerk, and the README lists its limits.</p></details>
       <details><summary>What if a finding is intentional?</summary><p>Add <code>// refract-ignore: secret -- reason</code> on the line, or an <code>allow</code> rule in <code>.refract</code>. Policy is read from the base branch, so a PR cannot silence itself, and accepted findings stay listed under "accepted".</p></details>
-      <details><summary>How fast is it on a big monorepo?</summary><p>About 0.25 s per pull request on 2 production monorepos with thousands of files. It never builds the full graph: it greps for files that could import what changed and parses only those.</p></details>
+      <details><summary>Does the risk level predict which changes go wrong?</summary><p>Not well enough to rely on. Across 68,756 changes in 8 public repositories, 411 were later reverted: 1.13% of Critical changes, 0.82% of High, 0.87% of Medium and 0.52% of Low. Critical and High together were reverted 1.6 times as often as Low, and ranking the same changes by lines changed alone separates them 2.1 times. Read a finding as something specific to look at, not as a forecast. <a href="https://github.com/kirananto/refract/blob/main/bench/results/SUMMARY.md">The tables</a>, and <code>refract backtest</code> runs it on your own history.</p></details>
+      <details><summary>How fast is it on a big monorepo?</summary><p>1.1 s at the median over 770 changes in 8 large public repositories, 9 in 10 under 3.0 s, the slowest 5.2 s. Kubernetes is the slowest of them at a median of 2.8 s. It never builds the full graph unless the change reaches most of it: it greps for files that could import what changed and parses only those.</p></details>
     </div>
   </div>
 </section>

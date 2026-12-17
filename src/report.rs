@@ -37,6 +37,14 @@ pub struct FileChange {
     pub untested: Vec<String>,
 }
 
+impl FileChange {
+    /// No text on the side that exists: a binary (or oversized) file, which has no lines to count.
+    pub fn binary(&self) -> bool {
+        let side = if self.status == Status::Deleted { &self.base } else { &self.head };
+        side.is_none() && self.added.is_empty() && self.removed == 0
+    }
+}
+
 pub struct Report {
     pub base: String,
     pub head: String,
@@ -64,7 +72,7 @@ impl Report {
 }
 
 pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Report, String> {
-    let fork = git::merge_base(root, base_ref, head_ref.unwrap_or("HEAD"));
+    let fork = git::merge_base(root, base_ref, head_ref.unwrap_or("HEAD"))?;
     let source = git::Source::for_head(root, head_ref);
     // Independent git calls run side by side; the file list and diff size are only needed later.
     let (changed, hunks, paths, diff_bytes) = std::thread::scope(|s| {

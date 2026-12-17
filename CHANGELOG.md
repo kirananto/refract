@@ -13,6 +13,8 @@ The first release.
   call site. `--budget <tokens>` fits it to a limit, keeps a 10% margin and says what it cut.
   Each file line carries its size, so the files without hunks are counted and not named a second
   time, and a file whose hunks are cut at its line cap leaves no empty hunk headers.
+  Documents and assets are a layer of their own: four or more in one directory fold into one
+  line, and a binary file says `binary`.
 - `--format github-md`: a verdict, a numbered issue table, a Mermaid impact map and a file list,
   kept under GitHub's comment size limit.
 - `--format svg`: an animated impact map with no scripts, so GitHub renders it inline.
@@ -33,7 +35,8 @@ The first release.
 - Breaking changes: removed or re-signed exported symbols that still have callers. Moves,
   re-exports and renames are recognised; a changed class member marks the member, not the class.
 - Secrets: 17 provider token formats, JWTs, database URLs with passwords, secret files by name.
-  Every output masks them.
+  Every output masks them. A translation reference or dotted message key that names a password
+  is not reported.
 - New routes with no authentication on the route, its class or its router group.
 - Dangerous calls: `eval`, raw HTML, SQL built by interpolation, shell commands built from input,
   in each language's own idiom.
@@ -43,13 +46,29 @@ The first release.
 
 ### Workflow
 
+- `--base` defaults to the remote's default branch, then a local `main` or `master`, then the
+  previous commit, and refract says on stderr when it fell back. A shallow clone that does not
+  hold the base is an error with the fetch command to run, not an empty report.
 - `--fail-on <severity>` gates CI: exit 0 clean, 1 gated, 2 refract failed.
 - `// refract-ignore: <category> -- reason` accepts one finding. `.refract`, read from the base
   branch, holds the team's policy: `allow`, `auth`, `assume-auth` and `severity` rules.
 - `refract init` writes an Agent Skill for coding agents. `--ci` adds the pull request check for
   GitHub (`--sarif` uploads to code scanning), `--ci=gitlab` for GitLab, `--ci=bitbucket` for
   Bitbucket. `--hook` adds a `pre-push` gate.
+- `refract backtest` scores the changes that already landed on a branch and shows how often each
+  risk level was later reverted, against ranking the same changes by size alone. `--sample <n>`
+  scores every reverted change and one in n of the others; `--out` writes one line per change.
+  `bench/` runs it on eight public repositories, and the result is in the README: the level does
+  not predict reverts (1.6 times as many among Critical and High changes as among Low ones,
+  against 2.1 times for size alone), and the brief is 89% smaller than the diff.
 - `editors/vscode`: a VS Code extension that shows the impact map beside the editor.
+
+### Speed
+
+- With `--head`, a change that reaches most of a large repository is scored in seconds where it
+  took up to a minute (one Rails change: 78.6 s to 2.5 s, same output).
+- Importers that reach a package's own module without naming it (`from . import x`,
+  `from '..'`) are found.
 
 ### Install
 

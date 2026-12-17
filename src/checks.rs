@@ -600,6 +600,7 @@ fn secret_assignment(line: &str) -> Option<&str> {
         && !is_uuid(lit)
         && !is_sha(lit)
         && !is_placeholder(lit)
+        && !is_reference(lit)
         && entropy(lit) >= 3.5;
     plausible.then_some(lit)
 }
@@ -611,6 +612,15 @@ fn is_uuid(s: &str) -> bool {
 
 fn is_sha(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// A key that points at a value kept elsewhere, not a value: a translation reference
+/// (`[%key:common::config_flow::data::password%]`) or a dotted message key
+/// (`auth.form.password_hint`). Three or more lowercase words joined by `.` or `:`.
+fn is_reference(s: &str) -> bool {
+    let inner = s.trim_start_matches("[%").trim_end_matches("%]");
+    let parts: Vec<&str> = inner.split([':', '.']).filter(|p| !p.is_empty()).collect();
+    parts.len() >= 3 && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
 }
 
 fn is_placeholder(s: &str) -> bool {
@@ -1009,6 +1019,9 @@ mod tests {
         assert!(secret_assignment("REQUEST_TOKEN = '550e8400-e29b-41d4-a716-446655440000'").is_none());
         assert!(secret_assignment("deploy_token = 'e83c5163316f89bfbde7d9ab23ca2e25604af290'").is_none());
         assert!(secret_assignment("password = 'your-password-here'").is_none());
+        assert!(secret_assignment("\"password\": \"[%key:common::config_flow::data::password%]\",").is_none());
+        assert!(secret_assignment("password_hint: 'auth.form.password_hint'").is_none());
+        assert!(secret_assignment("api_key = 'kqzmxw.plvbnrtyqhsdw'").is_some(), "two parts are not a key path");
         assert!(secret_assignment("if (token === 'Zx8Qp2Lm9Rt3Vw7Kc4Nb')").is_none());
     }
 

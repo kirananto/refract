@@ -7,7 +7,7 @@ use crate::checks::{Risk, Severity};
 use crate::git::Status;
 use crate::graph::Layer;
 use crate::parser::{short_params, Change};
-use crate::report::Report;
+use crate::report::{FileChange, Report};
 
 const MAX_CARDS: usize = 12;
 const MAX_DEPS: usize = 10;
@@ -80,13 +80,26 @@ pub fn render(r: &Report) -> String {
             break;
         }
         let _ = writeln!(o, "#### {}\n", layer.name());
-        for f in r.files.iter().filter(|f| f.layer == layer) {
+        let in_layer: Vec<&FileChange> = r.files.iter().filter(|f| f.layer == layer).collect();
+        for row in super::rows(r, &in_layer) {
             if o.len() > MAX_BYTES {
                 break;
             }
+            let f = match row {
+                super::Row::File(f) => f,
+                super::Row::Folded { dir, status, files, added, removed } => {
+                    listed += files;
+                    let _ = writeln!(o, "- `{dir}` · {files} files · {} · +{added} −{removed} lines", status_word(status).to_lowercase());
+                    continue;
+                }
+            };
             listed += 1;
             let symbols: Vec<String> = f.deltas.iter().take(8).map(|d| format!("`{}` {}", d.name, change_words(d))).collect();
-            let what = if symbols.is_empty() { format!("+{} −{} lines", f.added.len(), f.removed) } else { symbols.join(", ") };
+            let what = match symbols.is_empty() {
+                true if f.binary() => "binary".to_string(),
+                true => format!("+{} −{} lines", f.added.len(), f.removed),
+                false => symbols.join(", "),
+            };
             let deps = if f.impacted.is_empty() { String::new() } else { format!(" · {}", depend(f.impacted.len(), "file", "it")) };
             let tests = super::agent::test_hint(r, f).replace(" | tests: ", " · tested by ").replace(" | untested: ", " · no test uses ");
             let _ = writeln!(o, "- `{}` · {} · {what}{deps}{tests}", f.path, status_word(f.status).to_lowercase());

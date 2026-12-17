@@ -45,6 +45,19 @@ pub fn read_text(path: &Path) -> Option<String> {
     (!bytes.contains(&0)).then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// A search that finds at least a tenth of a language family's files is the last one: the rest
+/// of the family is read in one pass.
+const WHOLE_SHARE: usize = 10;
+/// A search for this many names at once is not run either: `git grep` tries every name on
+/// every line, so its cost grows with the names while reading the family costs the same.
+const MANY_NAMES: usize = 32;
+
+/// C#, Swift and Elixir resolve a file by looking for its names in every parsed file, which
+/// costs the square of the files parsed: their families are only ever searched.
+fn reads_whole(specs: &[&str]) -> bool {
+    !matches!(specs.first(), Some(&"*.cs" | &"*.swift" | &"*.ex"))
+}
+
 pub struct Node {
     pub parsed: Parsed,
     pub content: String,
@@ -67,6 +80,8 @@ pub struct Graph {
     /// PHP files by file stem (class name), and composer.json PSR-4 roots (namespace prefix
     /// with its trailing `\`, directory).
     php_by_stem: BTreeMap<String, Vec<String>>,
+    /// Ruby files by the constant Zeitwerk expects them to define.
+    rb_by_constant: BTreeMap<String, Vec<String>>,
     php_psr4: Vec<(String, String)>,
     /// Dart packages: the `name` of each pubspec.yaml and its directory.
     dart_packages: Vec<(String, String)>,
@@ -138,6 +153,9 @@ impl Graph {
                 let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
                 g.php_by_stem.entry(stem.to_string()).or_default().push(p.clone());
             }
+            if let Some(constant) = rb_constant(p) {
+                g.rb_by_constant.entry(constant).or_default().push(p.clone());
+            }
             if matches!(Lang::of(p), Some(Lang::Java | Lang::Kt | Lang::Scala)) {
                 let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
                 g.jvm_by_stem.entry(stem.to_string()).or_default().push(p.clone());
@@ -161,6 +179,11 @@ impl Graph {
         let mut pending: BTreeSet<String> = BTreeSet::new();
         // Names already searched for: every file mentioning one is parsed or was ruled out.
         let mut searched: BTreeSet<(&[&str], String)> = BTreeSet::new();
+        // Language families whose files are all parsed: there is nothing left to search for.
+        let mut loaded: BTreeSet<&[&str]> = BTreeSet::new();
+        // What each waiting file imports, kept while no new file is parsed: what a file's names
+        // resolve to can depend on which files are parsed.
+        let mut imports: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         while !frontier.is_empty() {
             // One search per language family, so a TS module name does not pull in Kotlin files.
             let mut by_specs: BTreeMap<&[&str], BTreeSet<String>> = BTreeMap::new();
@@ -182,6 +205,9 @@ impl Graph {
                 // module: search for it once.
                 by_specs.entry(specs).or_default().extend(tokens.into_iter().filter(|t| searched.insert((specs, t.clone()))));
             }
+            by_specs.retain(|specs, _| !loaded.contains(specs));
+            let whole: Vec<&[&str]> = by_specs.iter().filter(|(specs, tokens)| reads_whole(specs) && tokens.len() >= MANY_NAMES).map(|(specs, _)| *specs).collect();
+            by_specs.retain(|specs, _| !whole.contains(specs));
             let needles: Vec<&str> = by_specs.values().flatten().map(String::as_str).collect();
             // Go files of the same package need no import (and no search): every file in the
             // directory of a reached Go file is a candidate.
@@ -190,21 +216,46 @@ impl Graph {
                 let prefix = if d.is_empty() { String::new() } else { format!("{d}/") };
                 g.paths.range(prefix.clone()..).take_while(move |p| p.starts_with(&prefix)).filter(|p| p.ends_with(".go") && parent(p) == *d).cloned()
             });
+            // A directory's own module (`__init__.py`, `index.ts`, `mod.rs`) is imported from inside
+            // the directory without naming it (`from . import x`, `from '..'`, `super::x`), so no
+            // search finds those importers: the files up to two levels below it are candidates.
+            let mut inside: BTreeSet<String> = BTreeSet::new();
+            for p in frontier.iter().filter(|p| is_dir_module(p)) {
+                let Some(specs) = Lang::of(p).map(importer_specs) else { continue };
+                let prefix = match parent(p) {
+                    "" => String::new(),
+                    d => format!("{d}/"),
+                };
+                let below = g.paths.range(prefix.clone()..).take_while(|q| q.starts_with(&prefix));
+                inside.extend(below.filter(|q| q[prefix.len()..].matches('/').count() <= 1 && Lang::of(q).map(importer_specs) == Some(specs)).cloned());
+            }
             // The families are searched side by side: a round costs one search, not one each.
-            let found: Vec<String> = std::thread::scope(|s| {
+            let found: Vec<(&[&str], Vec<String>)> = std::thread::scope(|s| {
                 let searches: Vec<_> = by_specs
                     .iter()
-                    .map(|(specs, tokens)| s.spawn(move || git::grep_files(root, source, &tokens.iter().map(String::as_str).collect::<Vec<_>>(), specs)))
+                    .map(|(specs, tokens)| (*specs, s.spawn(move || git::grep_files(root, source, &tokens.iter().map(String::as_str).collect::<Vec<_>>(), specs))))
                     .collect();
-                searches.into_iter().flat_map(|h| h.join().expect("git thread")).collect()
+                searches.into_iter().map(|(specs, h)| (specs, h.join().expect("git thread"))).collect()
             });
-            let hits: Vec<String> = found
-                .into_iter()
-                .chain(siblings)
-                .filter(|p| g.paths.contains(p) && !g.nodes.contains_key(p))
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect();
+            // Each search reads every file of a family. When one finds a large share of the
+            // family (a module everything imports), the next rounds would find most of the rest:
+            // reading the rest once is cheaper than searching again. The reached set is the same,
+            // since a file still joins only when one of its imports resolves into it.
+            let family = |p: &str, specs: &[&str]| Lang::of(p).is_some_and(|l| importer_specs(l) == specs);
+            let mut hits: BTreeSet<String> = siblings.chain(inside.iter().cloned()).collect();
+            let mut whole = whole;
+            for (specs, files) in found {
+                if reads_whole(specs) && files.len() * WHOLE_SHARE >= g.paths.iter().filter(|p| family(p, specs)).count() {
+                    whole.push(specs);
+                } else {
+                    hits.extend(files);
+                }
+            }
+            for specs in whole {
+                loaded.insert(specs);
+                hits.extend(g.paths.iter().filter(|p| family(p, specs)).cloned());
+            }
+            let hits: Vec<String> = hits.into_iter().filter(|p| g.paths.contains(p) && !g.nodes.contains_key(p)).collect();
             let texts = read_many(root, source, &hits);
             let candidates: Vec<(String, Lang, String)> = hits
                 .into_iter()
@@ -212,27 +263,32 @@ impl Graph {
                 .filter_map(|(p, text)| {
                     let (lang, text) = (Lang::of(&p)?, text?);
                     let sibling = lang == Lang::Go && go_dirs.contains(parent(&p));
-                    (sibling || may_import(lang, &text, &needles)).then_some((p, lang, text))
+                    (sibling || inside.contains(&p) || loaded.contains(importer_specs(lang)) || may_import(lang, &text, &needles)).then_some((p, lang, text))
                 })
                 .collect();
+            if !candidates.is_empty() {
+                imports.clear();
+            }
             for (p, parsed, content) in parse_all(candidates) {
                 pending.insert(p.clone());
                 g.nodes.insert(p, Node { parsed, content });
+            }
+            for p in &pending {
+                if !imports.contains_key(p) {
+                    imports.insert(p.clone(), g.resolve_all(p, &g.nodes[p].parsed));
+                }
             }
             // A parsed file joins once one of its imports lands in the reached set; repeat,
             // since a file may import something that only joined this round.
             let mut next = Vec::new();
             loop {
-                let joined: Vec<String> = pending
-                    .iter()
-                    .filter(|p| g.resolve_all(p, &g.nodes[*p].parsed).iter().any(|d| reached.contains(d)))
-                    .cloned()
-                    .collect();
+                let joined: Vec<String> = pending.iter().filter(|p| imports[*p].iter().any(|d| reached.contains(d))).cloned().collect();
                 if joined.is_empty() {
                     break;
                 }
                 for p in joined {
                     pending.remove(&p);
+                    imports.remove(&p);
                     reached.insert(p.clone());
                     next.push(p);
                 }
@@ -266,7 +322,7 @@ impl Graph {
         };
         match lang {
             Lang::Ts => {
-                let bases = if spec.starts_with("./") || spec.starts_with("../") {
+                let bases = if matches!(spec, "." | "..") || spec.starts_with("./") || spec.starts_with("../") {
                     vec![join(dir, spec)]
                 } else {
                     let ws = self.ws.resolve(from, spec);
@@ -339,10 +395,10 @@ impl Graph {
             Lang::Java | Lang::Kt | Lang::Scala => self.resolve_jvm(from, spec),
             // The other files of the language whose declarations this one names.
             Lang::Swift | Lang::Ex => {
-                let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+                let Some(content) = self.nodes.get(from).map(|n| Words::of(&n.content)) else { return vec![] };
                 self.nodes
                     .iter()
-                    .filter(|(p, n)| p.as_str() != from && Lang::of(p) == Some(lang) && declared_names(lang, &n.parsed).any(|name| mentions(content, name)))
+                    .filter(|(p, n)| p.as_str() != from && Lang::of(p) == Some(lang) && declared_names(lang, &n.parsed).any(|name| content.has(name)))
                     .map(|(p, _)| p.clone())
                     .collect()
             }
@@ -359,14 +415,16 @@ impl Graph {
             Lang::Rb => self.resolve_rb(from, spec),
             Lang::Go if spec == "pkg::" => {
                 // The package's other files whose declarations this one names.
-                let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+                let Some(content) = self.nodes.get(from).map(|n| Words::of(&n.content)) else { return vec![] };
+                let prefix = dir_prefix(dir);
                 self.nodes
-                    .iter()
+                    .range(prefix.clone()..)
+                    .take_while(|(p, _)| p.starts_with(&prefix))
                     .filter(|(p, n)| {
                         parent(p) == dir
                             && !p.ends_with("_test.go")
                             && p.ends_with(".go")
-                            && n.parsed.symbols.iter().any(|s| mentions(content, s.name.rsplit('.').next().unwrap_or(&s.name)))
+                            && n.parsed.symbols.iter().any(|s| content.has(s.name.rsplit('.').next().unwrap_or(&s.name)))
                     })
                     .map(|(p, _)| p.clone())
                     .collect()
@@ -377,8 +435,10 @@ impl Graph {
                     return vec![];
                 }
                 let rel = rel.trim_start_matches('/');
+                let prefix = dir_prefix(rel);
                 self.paths
-                    .iter()
+                    .range(prefix.clone()..)
+                    .take_while(|p| p.starts_with(&prefix))
                     .filter(|p| parent(p) == rel && p.ends_with(".go") && !p.ends_with("_test.go"))
                     .cloned()
                     .collect()
@@ -407,7 +467,7 @@ impl Graph {
         let declares = |p: &String, name: &str| self.nodes.get(p).is_some_and(|n| n.parsed.symbols.iter().any(|s| s.name == name));
 
         if let Some(pkg) = spec.strip_prefix("pkg::") {
-            let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+            let Some(content) = self.nodes.get(from).map(|n| Words::of(&n.content)) else { return vec![] };
             // Tests under src/test/... share the package of src/main/...
             let norm = |d: &str| d.replacen("src/test/", "src/main/", 1);
             let dir = norm(parent(from));
@@ -420,8 +480,7 @@ impl Graph {
                 .into_iter()
                 .filter(|p| {
                     let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
-                    mentions(content, stem)
-                        || self.nodes.get(p).is_some_and(|n| n.parsed.symbols.iter().any(|s| !s.name.contains('.') && mentions(content, &s.name)))
+                    content.has(stem) || self.nodes.get(p).is_some_and(|n| n.parsed.symbols.iter().any(|s| !s.name.contains('.') && content.has(&s.name)))
                 })
                 .collect();
         }
@@ -446,7 +505,7 @@ impl Graph {
     /// namespace `A.B` whose types `from` names; `using static A.B.C` reaches type `C` of
     /// `A.B`. Namespaces are not paths, so only parsed files (changed or reached) can match.
     fn resolve_cs(&self, from: &str, spec: &str) -> Vec<String> {
-        let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+        let Some(content) = self.nodes.get(from).map(|n| Words::of(&n.content)) else { return vec![] };
         let ns = spec.strip_prefix("ns::").unwrap_or(spec);
         let ns_of = |n: &Node| n.parsed.imports.iter().find_map(|i| i.strip_prefix("ns::").map(String::from)).unwrap_or_default();
         let types = |n: &Node| {
@@ -459,7 +518,7 @@ impl Graph {
         };
         let cs_nodes = || self.nodes.iter().filter(|(p, _)| p.as_str() != from && p.ends_with(".cs"));
         let hits: Vec<String> = cs_nodes()
-            .filter(|(_, n)| ns_of(n) == ns && types(n).iter().any(|t| mentions(content, t)))
+            .filter(|(_, n)| ns_of(n) == ns && types(n).iter().any(|t| content.has(t)))
             .map(|(p, _)| p.clone())
             .collect();
         if !hits.is_empty() || spec.starts_with("ns::") {
@@ -475,12 +534,12 @@ impl Graph {
     /// directory), which need no `use`: those it names.
     fn resolve_php(&self, from: &str, spec: &str) -> Vec<String> {
         if spec.starts_with("ns::") {
-            let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+            let Some(content) = self.nodes.get(from).map(|n| Words::of(&n.content)) else { return vec![] };
             let dir = parent(from);
             return self
                 .php_by_stem
                 .iter()
-                .filter(|(stem, _)| mentions(content, stem))
+                .filter(|(stem, _)| content.has(stem))
                 .flat_map(|(_, ps)| ps.iter().filter(|p| parent(p) == dir && p.as_str() != from).cloned())
                 .collect();
         }
@@ -512,12 +571,13 @@ impl Graph {
     /// `from` names.
     fn resolve_rb(&self, from: &str, spec: &str) -> Vec<String> {
         if spec == "autoload::" {
-            let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
-            return self
-                .nodes
-                .keys()
-                .filter(|p| p.ends_with(".rb") && p.as_str() != from)
-                .filter(|p| rb_constant(p).is_some_and(|c| mentions(content, &c)))
+            let Some(content) = self.nodes.get(from).map(|n| Words::of(&n.content)) else { return vec![] };
+            return content
+                .sorted
+                .iter()
+                .filter_map(|word| self.rb_by_constant.get(*word))
+                .flatten()
+                .filter(|p| p.as_str() != from && self.nodes.contains_key(*p))
                 .cloned()
                 .collect();
         }
@@ -527,7 +587,8 @@ impl Graph {
             return if self.paths.contains(&p) { vec![p] } else { vec![] };
         }
         let want = file(spec.to_string());
-        self.paths.iter().filter(|p| **p == format!("lib/{want}") || p.ends_with(&format!("/lib/{want}"))).take(1).cloned().collect()
+        let (top, nested) = (format!("lib/{want}"), format!("/lib/{want}"));
+        self.paths.iter().filter(|p| **p == top || p.ends_with(&nested)).take(1).cloned().collect()
     }
 
     /// The share of source files that are tests, by path.
@@ -627,9 +688,34 @@ impl Graph {
     }
 }
 
+fn is_id(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$'
+}
+
+/// The identifiers of a text, read once: asking it for thousands of names (every class of a
+/// package, every constant of an application) costs a lookup each instead of a scan each.
+struct Words<'a> {
+    text: &'a str,
+    /// Sorted, each once.
+    sorted: Vec<&'a str>,
+}
+
+impl<'a> Words<'a> {
+    fn of(text: &'a str) -> Words<'a> {
+        let mut sorted: Vec<&str> = text.split(|c| !is_id(c)).filter(|w| !w.is_empty()).collect();
+        sorted.sort_unstable();
+        sorted.dedup();
+        Words { text, sorted }
+    }
+
+    /// The same answer as `mentions(text, word)`.
+    fn has(&self, word: &str) -> bool {
+        if !word.is_empty() && word.chars().all(is_id) { self.sorted.binary_search(&word).is_ok() } else { mentions(self.text, word) }
+    }
+}
+
 /// `word` appears in `text` as a whole identifier.
 pub fn mentions(text: &str, word: &str) -> bool {
-    let is_id = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
     text.match_indices(word).any(|(i, _)| {
         !text[..i].chars().next_back().is_some_and(is_id) && !text[i + word.len()..].chars().next().is_some_and(is_id)
     })
@@ -637,12 +723,18 @@ pub fn mentions(text: &str, word: &str) -> bool {
 
 /// What an importer of `path` must spell out: the module's file stem, or its directory name for
 /// index/`__init__`/`mod`/`lib`/`main` files and for Go (which imports packages by directory).
+/// A file that is its directory's module: importers name the directory, or nothing at all.
+fn is_dir_module(path: &str) -> bool {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    matches!(file.split('.').next().unwrap_or(file), "index" | "__init__" | "mod" | "lib" | "main")
+}
+
 fn module_token(path: &str) -> Option<String> {
     let file = path.rsplit('/').next().unwrap_or(path);
     let stem = file.split('.').next().unwrap_or(file);
     let dir_name = parent(path).rsplit('/').next().filter(|d| !d.is_empty());
     // Kotlin importers name the package (`import a.util.slugify`), not the file.
-    let by_dir = [".go", ".kt", ".scala", ".sc"].iter().any(|e| file.ends_with(e)) || matches!(stem, "index" | "__init__" | "mod" | "lib" | "main");
+    let by_dir = [".go", ".kt", ".scala", ".sc"].iter().any(|e| file.ends_with(e)) || is_dir_module(path);
     let token = match (by_dir, dir_name) {
         (true, Some(d)) => Some(d.to_string()),
         // Root-level Rust crate files are reached through `crate::`.
@@ -728,6 +820,11 @@ fn parent(p: &str) -> &str {
     p.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
+/// What every path below `dir` starts with: a sorted set is searched from there, not from its start.
+fn dir_prefix(dir: &str) -> String {
+    if dir.is_empty() { String::new() } else { format!("{dir}/") }
+}
+
 fn join(dir: &str, rel: &str) -> String {
     let mut parts: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
     for seg in rel.split('/') {
@@ -769,10 +866,12 @@ pub enum Layer {
     Core,
     Infra,
     Tests,
+    /// Prose, images and fonts: nothing that runs.
+    Docs,
 }
 
 impl Layer {
-    pub const ALL: [Layer; 6] = [Layer::Api, Layer::Auth, Layer::Data, Layer::Core, Layer::Infra, Layer::Tests];
+    pub const ALL: [Layer; 7] = [Layer::Api, Layer::Auth, Layer::Data, Layer::Core, Layer::Infra, Layer::Tests, Layer::Docs];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -782,6 +881,7 @@ impl Layer {
             Layer::Core => "Core Logic",
             Layer::Infra => "Infra/Config",
             Layer::Tests => "Tests",
+            Layer::Docs => "Docs and assets",
         }
     }
 }
@@ -808,6 +908,8 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
         || dirs.iter().any(|d| d.ends_with(".tests") || d.ends_with(".test"))
     {
         Layer::Tests
+    } else if is_doc(&low, dirs, file, stem, ext) {
+        Layer::Docs
     } else if low.starts_with(".github/")
         || dir_is(&["infra", "deploy", "deployment", "k8s", "helm", "terraform", ".circleci", "ci", "config", "configs"])
         || [
@@ -841,9 +943,56 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
     }
 }
 
+/// Prose, licences, images, fonts and media. Markdown that instructs an agent or a tool
+/// (`CLAUDE.md`, a skill, a prompt, anything under `.github/`) changes behaviour: it is not a document.
+fn is_doc(low: &str, dirs: &[&str], file: &str, stem: &str, ext: &str) -> bool {
+    const INSTRUCTIONS: [&str; 5] = ["claude.md", "agents.md", "gemini.md", "skill.md", "copilot-instructions.md"];
+    if low.starts_with(".github/")
+        || INSTRUCTIONS.contains(&file)
+        || dirs.iter().any(|d| matches!(*d, ".claude" | ".agents" | ".cursor" | "prompts" | "skills"))
+    {
+        return false;
+    }
+    let prose = matches!(ext, "md" | "mdx" | "markdown" | "rst" | "adoc")
+        || (ext == "txt" && !["requirements", "constraints", "cmakelists"].iter().any(|s| stem.starts_with(s)))
+        || (matches!(ext, "" | "txt")
+            && ["license", "licence", "notice", "authors", "contributors", "copying", "changelog", "readme"].iter().any(|s| stem.starts_with(s)));
+    let asset = matches!(
+        ext,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "ico" | "bmp" | "svg" | "woff" | "woff2" | "ttf" | "otf" | "eot" | "pdf" | "mp3" | "mp4" | "webm" | "mov"
+    );
+    prose || asset
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn documents_and_assets_are_their_own_layer() {
+        let layer = |p: &str| classify(p, &Parsed::default());
+        for doc in ["README.md", "LICENSE", "docs/guide/install.rst", "docs/assets/fonts/plex.woff2", "src/icons/logo.svg", "config/NOTES.md", "CHANGELOG"] {
+            assert_eq!(layer(doc), Layer::Docs, "{doc}");
+        }
+        // Dependencies, build files and tests keep their layers.
+        assert_eq!(layer("requirements.txt"), Layer::Infra);
+        assert_eq!(layer("tests/fixtures/sample.md"), Layer::Tests);
+        assert_eq!(layer("CMakeLists.txt"), Layer::Core);
+        assert_eq!(layer("src/license.ts"), Layer::Core);
+        // Instructions to an agent or a tool are behaviour, not prose.
+        for not in ["CLAUDE.md", "AGENTS.md", ".agents/skills/refract/SKILL.md", "prompts/system.md", ".github/pull_request_template.md"] {
+            assert_ne!(layer(not), Layer::Docs, "{not}");
+        }
+    }
+
+    #[test]
+    fn words_answer_like_mentions() {
+        let text = "class OrderMailer < ApplicationMailer\n  def send_now(order_id, $scope) = Order::Line.find(order_id)\nend\n";
+        let words = Words::of(text);
+        for word in ["OrderMailer", "Order", "Line", "order_id", "order", "Mailer", "$scope", "scope", "Order::Line", "Order::", "find", "fin", ""] {
+            assert_eq!(words.has(word), mentions(text, word), "{word:?}");
+        }
+    }
 
     #[test]
     fn module_tokens() {

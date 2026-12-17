@@ -880,10 +880,10 @@ fn moved_symbols_are_moves_and_reexports_keep_them_importable() {
 }
 
 #[test]
-fn default_base_falls_back_to_previous_commit() {
+fn default_base_without_a_remote_is_the_local_main() {
     let r = feature_repo("default-base");
     let md = r.ok(&[]);
-    assert!(md.contains("`HEAD~1` → `working tree`"), "{md}");
+    assert!(md.contains("`main` → `working tree`"), "{md}");
     assert!(md.contains("```mermaid"));
 }
 
@@ -1638,4 +1638,213 @@ fn pre_push_hook_stops_a_push_with_a_critical_issue() {
     assert!(push(&["origin", "docs"], &[]).status.success());
     assert!(push(&["--no-verify", "origin", "feature"], &[]).status.success());
     let _ = fs::remove_dir_all(&remote);
+}
+
+/// A copy of `of` made with `git clone <args>`, at depth and branches of the caller's choosing.
+fn clone(of: &Repo, name: &str, args: &[&str]) -> Repo {
+    let dir = std::env::temp_dir().join(format!("refract-it-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    // `--depth` only applies to a `file://` URL: a plain path is copied whole.
+    let url = format!("file://{}{}", if cfg!(windows) { "/" } else { "" }, of.dir.display().to_string().replace('\\', "/"));
+    let o = of.cmd("git").args(["clone", "-q"]).args(args).arg(&url).arg(&dir).output().unwrap();
+    assert!(o.status.success(), "git clone {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    Repo { dir }
+}
+
+/// A repository with `main` and a `work` branch two commits ahead of it.
+fn branch_repo(name: &str) -> Repo {
+    let r = Repo::new(name);
+    r.write("src/a.ts", "export function a(x: number) {\n  return x;\n}\n");
+    r.commit("base");
+    r.git(&["checkout", "-q", "-b", "work"]);
+    r.write("src/b.ts", "export const b = 1;\n");
+    r.commit("first");
+    r.write("src/c.ts", "export const c = 2;\n");
+    r.commit("second");
+    r
+}
+
+#[test]
+fn default_base_is_the_branch_point_even_without_a_remote() {
+    let r = branch_repo("base-local");
+    let o = r.refract(&["--format", "agent"]);
+    let (b, note) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    // Both commits of the branch, not only the last one.
+    assert!(b.starts_with("REFRACT BRIEF main..working tree ") && b.contains("A src/b.ts ") && b.contains("A src/c.ts "), "{b}");
+    assert!(note.contains("using the local `main`"), "a fallback is named: {note}");
+
+    // On `main` itself there is no branch point: the previous commit, and the note says so.
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "work"]);
+    let o = r.refract(&["--format", "agent"]);
+    assert!(String::from_utf8_lossy(&o.stdout).starts_with("REFRACT BRIEF HEAD~1..working tree "), "{}", String::from_utf8_lossy(&o.stdout));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("comparing against the previous commit"));
+}
+
+#[test]
+fn default_base_follows_the_remotes_default_branch() {
+    // The remote's default branch is `trunk`, and the remote is not called `origin`.
+    let up = Repo::new("base-upstream");
+    up.git(&["checkout", "-q", "-b", "trunk"]);
+    up.write("src/a.ts", "export const a = 1;\n");
+    up.commit("base");
+    let r = clone(&up, "base-fork", &["--origin", "upstream"]);
+    r.git(&["config", "user.email", "test@example.com"]);
+    r.git(&["config", "user.name", "refract test"]);
+    r.git(&["checkout", "-q", "-b", "work"]);
+    r.write("src/b.ts", "export const b = 1;\n");
+    r.commit("first");
+    r.write("src/c.ts", "export const c = 2;\n");
+    r.commit("second");
+    let o = r.refract(&["--format", "agent"]);
+    let b = String::from_utf8_lossy(&o.stdout);
+    assert!(b.starts_with("REFRACT BRIEF upstream/trunk..working tree ") && b.contains("A src/b.ts ") && b.contains("A src/c.ts "), "{b}");
+    assert!(o.stderr.is_empty(), "the expected base needs no note: {}", String::from_utf8_lossy(&o.stderr));
+}
+
+#[test]
+fn shallow_clone_without_the_base_is_an_error_not_an_empty_report() {
+    let origin = branch_repo("shallow-origin");
+    // What a CI checkout does by default: one commit of one branch.
+    let ci = clone(&origin, "shallow-ci", &["--depth", "1", "--branch", "work"]);
+    let o = ci.refract(&["--format", "agent"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(o.stdout.is_empty() && err.contains("shallow clone without the base branch") && err.contains("fetch-depth: 0"), "{err}");
+
+    let o = ci.refract(&["--base", "origin/main", "--format", "agent"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    let fetch = "git fetch --unshallow origin +refs/heads/main:refs/remotes/origin/main";
+    assert!(err.contains("`origin/main` is not a commit in this shallow clone") && err.contains(fetch), "{err}");
+    // The command it names brings the base, and the report then covers the whole branch.
+    ci.git(&fetch.split(' ').skip(1).collect::<Vec<_>>());
+    let b = ci.ok(&["--base", "origin/main", "--format", "agent"]);
+    assert!(b.contains("A src/b.ts ") && b.contains("A src/c.ts ") && !b.contains(" src/a.ts "), "{b}");
+
+    // Both tips fetched but not the history that joins them: the base's own work would be
+    // reported as the change's.
+    let tips = clone(&origin, "shallow-tips", &["--depth", "1", "--no-single-branch", "--branch", "work"]);
+    let o = tips.refract(&["--base", "origin/main", "--format", "agent"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(o.stdout.is_empty() && err.contains("share no commit in this shallow clone"), "{err}");
+}
+
+/// Prose, images and fonts are documents, not "Core Logic": a directory of them is one line,
+/// and a binary file has no line counts.
+#[test]
+fn documents_and_assets_are_labelled_folded_and_binary() {
+    let r = Repo::new("docs-layer");
+    r.write("src/app.ts", "export const app = 1;\n");
+    r.commit("base");
+    for name in ["go", "rust", "swift", "dart"] {
+        r.write(&format!("site/logos/{name}.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n");
+    }
+    r.write("site/logos/deep/extra.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n");
+    r.write("site/fonts/plex.woff2", "wOF2\u{0}\u{1}\u{0}\u{0}");
+    r.write("LICENSE", "MIT License\n\nCopyright\n");
+    r.write("docs/guide.md", "# Guide\n");
+    r.write("CLAUDE.md", "Rules for the agent.\n");
+    r.commit("docs and assets");
+    let b = last_commit_brief(&r);
+    assert!(b.contains("\nA LICENSE [docs] +3/-0\n") && b.contains("\nA docs/guide.md [docs] +1/-0\n"), "{b}");
+    assert!(b.contains("\nA site/logos/ [docs] 4 files +4/-0\n") && !b.contains("site/logos/go.svg"), "four in one directory fold: {b}");
+    assert!(b.contains("\nA site/logos/deep/extra.svg [docs] +1/-0\n"), "a subdirectory is its own group: {b}");
+    assert!(b.contains("\nA site/fonts/plex.woff2 [docs] binary\n"), "{b}");
+    assert!(b.contains("\nA CLAUDE.md [core] +1/-0\n"), "instructions to an agent are not prose: {b}");
+    assert!(b.starts_with("REFRACT BRIEF HEAD~1..HEAD risk=LOW\n9 files +10/-0 "), "every file is still counted: {b}");
+
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.contains("#### Docs and assets\n") && md.contains("- `site/logos/` · 4 files · new · +4 −0 lines\n"), "{md}");
+    assert!(md.contains("- `site/fonts/plex.woff2` · new · binary\n") && md.contains("All 9 changed files by layer"), "{md}");
+    assert!(md.contains("#### Core Logic\n\n- `CLAUDE.md`"), "{md}");
+}
+
+/// A package's own module is imported from inside the package without naming it: those
+/// importers are found although no search for the package's name can find them.
+#[test]
+fn importers_of_a_directory_module_are_found_from_inside_it() {
+    let r = Repo::new("dir-module");
+    r.write("shop/cases/__init__.py", "class ShopCase:\n    pass\n");
+    r.write("shop/cases/test_orders.py", "from . import ShopCase\n\n\nclass OrderTest(ShopCase):\n    pass\n");
+    r.write("shop/cases/deep/test_refunds.py", "from .. import ShopCase\n\n\nclass RefundTest(ShopCase):\n    pass\n");
+    r.write("web/ui/index.ts", "export function mount(el: string) {\n  return el;\n}\n");
+    r.write("web/ui/button.ts", "import { mount } from '.';\n\nexport const button = mount('b');\n");
+    r.write("web/ui/forms/field.ts", "import { mount } from '..';\n\nexport const field = mount('f');\n");
+    r.commit("base");
+    r.write("shop/cases/__init__.py", "class ShopCase:\n    retries = 2\n");
+    r.write("web/ui/index.ts", "export function mount(el: string, root: string) {\n  return el + root;\n}\n");
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    assert!(b.contains("M shop/cases/__init__.py [core] +1/-1 ~ShopCase | 2 dependents"), "{b}");
+    assert!(issue(&b, "breaking-change", "mount signature changed (el) → (el, root) but 2 callers not updated: web/ui/button.ts:3, web/ui/forms/field.ts:3"), "{b}");
+}
+
+/// `refract backtest` scores what already landed and checks each level against the reverts.
+#[test]
+fn backtest_compares_risk_levels_with_later_reverts() {
+    let r = Repo::new("backtest");
+    r.write("src/app.ts", "export const app = 1;\n");
+    r.commit("base");
+    r.write("src/run.ts", "export function run(code: string) {\n  return eval(code);\n}\n");
+    r.commit("Add a script runner");
+    r.write("docs/guide.md", "# Guide\n");
+    r.commit("Write the guide");
+    r.git(&["revert", "--no-edit", "HEAD~1"]);
+    r.write("src/app.ts", "export const app = 2;\n");
+    r.commit("Bump app");
+
+    let table = r.dir.join("backtest.tsv");
+    let out = r.ok(&["backtest", "--out", table.to_str().unwrap()]);
+    // The first commit has nothing to compare against and the revert is not a change.
+    assert!(out.starts_with("BACKTEST HEAD: 3 changes landed "), "{out}");
+    assert!(out.contains("; 1 were later reverted (33.3%)\nleft out: 2 reverts and first commits, 0 changes that could not be read\n"), "{out}");
+    let row = |name: &str| out.lines().find(|l| l.trim_start().starts_with(name)).map(|l| l.split_whitespace().skip(1).collect::<Vec<_>>().join(" "));
+    assert_eq!(row("HIGH").as_deref(), Some("1 1 100.0%"), "{out}");
+    assert_eq!(row("LOW").as_deref(), Some("2 0 0.0%"), "{out}");
+    assert!(out.contains("CRITICAL and HIGH changes were reverted, LOW ones never"), "{out}");
+    // By size alone the largest change is the same one here.
+    assert!(out.contains("\n  2                1         1  100.0%\n"), "{out}");
+    assert!(out.contains("docs and assets only") && out.contains("finding: dangerous-sink"), "{out}");
+    assert!(out.contains("\nbrief against diff: "), "{out}");
+
+    let rows = fs::read_to_string(&table).unwrap();
+    let lines: Vec<&str> = rows.lines().collect();
+    assert_eq!(lines.len(), 4, "{rows}");
+    assert!(lines[0].starts_with("sha\tdate\tlevel\treverted\tfiles\tlines\t"), "{rows}");
+    assert!(lines[3].contains("\tHIGH\t1\t1\t3\t") && lines[3].contains("\tdangerous-sink:1,no-tests:1\t") && lines[3].split('\t').rev().nth(1).is_some_and(|sha| sha.len() == 40) && lines[3].ends_with("\t1"), "the reverted change: {rows}");
+    assert!(lines[2].contains("\tLOW\t0\t1\t1\t") && lines[2].contains("\t1\t") && lines[2].contains("Docs and assets"), "{rows}");
+    // Same history, same output.
+    assert_eq!(r.ok(&["backtest"]), out);
+    assert_eq!(r.ok(&["backtest", "--last", "2"]).lines().next().map(|l| &l[..25]), Some("BACKTEST HEAD: 1 changes "));
+    assert_eq!(r.ok(&["backtest", "--since", "2000-01-01"]), out);
+    assert_eq!(r.ok(&["backtest", "--since", "2000-01-01", "--last", "2"]), r.ok(&["backtest", "--last", "2"]));
+
+    // Sampling keeps the reverted change and one in two of the others, which then counts twice.
+    let sampled = r.ok(&["backtest", "--sample", "2"]);
+    assert!(sampled.starts_with("BACKTEST HEAD: 3 changes landed "), "{sampled}");
+    assert!(sampled.contains("\nscored: 2 changes, every reverted one and 1 in 2 of the others; each of those counts 2 times below\n"), "{sampled}");
+    let row = |name: &str| sampled.lines().find(|l| l.trim_start().starts_with(name)).map(|l| l.split_whitespace().skip(1).collect::<Vec<_>>().join(" "));
+    assert_eq!((row("HIGH").as_deref(), row("LOW").as_deref()), (Some("1 1 100.0%"), Some("2 0 0.0%")), "{sampled}");
+
+    for bad in [&["backtest", "--last", "0"][..], &["backtest", "--head", "nope"], &["backtest", "--sample"], &["backtest", "--sample", "1"]] {
+        assert_eq!(r.refract(bad).status.code(), Some(2), "{bad:?}");
+    }
+}
+
+/// A translation file points at shared strings by key. A key that names a password is a
+/// reference, not a password: 510 Home Assistant changes were raised to High by these.
+#[test]
+fn translation_key_references_are_not_secrets() {
+    let r = Repo::new("i18n-keys");
+    r.write("app/strings.json", "{}\n");
+    r.commit("base");
+    r.write(
+        "app/strings.json",
+        "{\n  \"config\": {\n    \"data\": {\n      \"password\": \"[%key:common::config_flow::data::password%]\",\n      \"api_key\": \"[%key:component::shop::config::step::user::data_description::api_key%]\"\n    }\n  }\n}\n",
+    );
+    r.commit("strings");
+    let b = last_commit_brief(&r);
+    assert!(!b.contains(" secret "), "{b}");
 }

@@ -1,0 +1,42 @@
+BACKTEST 7a59e1732a803cebe26b04451a6b94b87a85bbec: 6862 changes landed 2025-09-01 to 2026-12-17; 71 were later reverted (1.0%)
+left out: 81 reverts and first commits, 0 changes that could not be read
+scored: 746 changes, every reverted one and 1 in 10 of the others; each of those counts 10 times below
+
+by refract's risk level
+  level      changes  reverted    rate
+  CRITICAL       111         1    0.9%
+  HIGH          1837        27    1.5%
+  MEDIUM         471        11    2.3%
+  LOW           4402        32    0.7%
+  CRITICAL and HIGH changes were reverted 2.0x as often as LOW ones
+
+by lines changed alone (groups of the same sizes, largest changes first)
+  group      changes  reverted    rate
+  1              112         2    1.8%
+  2             1840        30    1.6%
+  3              472         2    0.4%
+  4             4397        37    0.8%
+  the largest changes (groups 1 and 2) were reverted 1.9x as often as the smallest (group 4)
+
+what was on the changes
+  fact                         changes  reverted    rate
+  no test files changed           3721        21    0.6%
+  test files changed              3100        50    1.6%
+  docs and assets only             441         1    0.2%
+  reaches 5+ unchanged files      3521        51    1.4%
+  reaches no unchanged file       2827        17    0.6%
+  touches API/Routes               106         6    5.7%
+  touches Auth/Security             80         0    0.0%
+  touches Data/Schema              365         5    1.4%
+  touches Core Logic              5094        54    1.1%
+  touches Infra/Config            2198        18    0.8%
+  touches Tests                   3100        50    1.6%
+  touches Docs and assets         1099         9    0.8%
+  finding: breaking-change        1325        25    1.9%
+  finding: circular-import         296         6    2.0%
+  finding: dangerous-sink           60         0    0.0%
+  finding: new-dependency          386         6    1.6%
+  finding: no-tests                721         1    0.1%
+  finding: untested-blast-radius    1271        11    0.9%
+
+brief against diff: 92881143 tokens of diff, 8477344 of brief (-91%), at four bytes a token

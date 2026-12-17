@@ -1,5 +1,6 @@
 //! refract: project a git diff into a risk report, blast radius and diagram.
 
+mod backtest;
 mod checks;
 mod git;
 mod graph;
@@ -25,10 +26,11 @@ refract: project a git diff into a risk report, blast radius and diagram
 Usage:
   refract [--base <ref>] [--head <ref>] [--format <fmt>] [--out <path>] [--budget <n>]
   refract init [--ci[=<host>] [--sarif]] [--hook]
+  refract backtest [--last <n>] [--since <date>] [--sample <n>] [--head <ref>] [--out <path>]
 
 Options:
-  --base <ref>     Base to compare against
-                   (default: origin/main, then origin/master, then HEAD~1)
+  --base <ref>     Base to compare against (default: the remote's default
+                   branch, else a local main or master, else HEAD~1)
   --head <ref>     Head commit (default: the working tree, including staged,
                    unstaged and untracked files)
   --format <fmt>   github-md (default) | svg | agent | html | sarif
@@ -56,6 +58,16 @@ Commands:
                    Advanced Security)
                    --hook writes a git pre-push hook that stops a push
                    carrying a Critical issue (REFRACT_FAIL_ON sets the level)
+  backtest [--last <n>] [--since <date>] [--sample <n>] [--head <ref>] [--out <path>]
+                   Score the changes that already landed on a branch (default:
+                   the last 300 on HEAD) and show how often each risk level
+                   was later reverted, against ranking them by size alone.
+                   --since takes what `git log --since` takes; with --last it
+                   is the newest <n> changes since then
+                   --sample <n> scores every reverted change and every n-th
+                   of the others, counting each of those n times: for a long
+                   history, where reverts are rare and scoring is the slow part
+                   --out writes one tab-separated line per change scored
 ";
 
 fn main() -> ExitCode {
@@ -95,6 +107,10 @@ fn run(args: Vec<String>) -> Result<Gate, String> {
         return emit(&init::run(ci, sarif, hook)?).map(|_| Gate::Pass);
     }
 
+    if args.first().map(String::as_str) == Some("backtest") {
+        return backtest(args.into_iter().skip(1)).map(|_| Gate::Pass);
+    }
+
     let (mut base, mut head, mut out, mut fail_on, mut budget) = (None, None, None, None, None);
     let mut format = Format::GithubMd;
     let mut it = args.into_iter();
@@ -126,12 +142,18 @@ fn run(args: Vec<String>) -> Result<Gate, String> {
     let root = git::repo_root(&cwd)?;
     let base = match base {
         Some(b) if git::verify(&root, &b) => b,
-        Some(b) => return Err(format!("`{b}` is not a commit")),
-        None => git::default_base(&root)?,
+        Some(b) => return Err(git::missing_ref(&root, &b)),
+        None => {
+            let (base, note) = git::default_base(&root)?;
+            if let Some(note) = note {
+                eprintln!("refract: {note}");
+            }
+            base
+        }
     };
     if let Some(h) = &head {
         if !git::verify(&root, h) {
-            return Err(format!("`{h}` is not a commit"));
+            return Err(git::missing_ref(&root, h));
         }
     }
 
@@ -155,6 +177,47 @@ fn run(args: Vec<String>) -> Result<Gate, String> {
         report.risk.name()
     );
     Ok(Gate::Fail)
+}
+
+fn backtest(mut it: impl Iterator<Item = String>) -> Result<(), String> {
+    let mut o = backtest::Options { head: "HEAD".to_string(), last: None, since: None, sample: None };
+    let mut out = None;
+    while let Some(arg) = it.next() {
+        let (flag, inline) = match arg.split_once('=') {
+            Some((f, v)) => (f.to_string(), Some(v.to_string())),
+            None => (arg, None),
+        };
+        match flag.as_str() {
+            "--last" => {
+                let v = value(&flag, inline, &mut it)?;
+                o.last = Some(v.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| format!("--last needs a positive number of changes, not `{v}`"))?);
+            }
+            "--since" => o.since = Some(value(&flag, inline, &mut it)?),
+            "--sample" => {
+                let v = value(&flag, inline, &mut it)?;
+                o.sample = Some(v.parse::<usize>().ok().filter(|n| *n > 1).ok_or_else(|| format!("--sample needs a number above 1 (score every n-th change), not `{v}`"))?);
+            }
+            "--head" => o.head = value(&flag, inline, &mut it)?,
+            "--out" => out = Some(value(&flag, inline, &mut it)?),
+            other => return Err(format!("unknown backtest argument `{other}` (see --help)")),
+        }
+    }
+    if o.since.is_none() {
+        o.last = o.last.or(Some(300));
+    }
+    let root = git::repo_root(&env::current_dir().map_err(|e| e.to_string())?)?;
+    if !git::verify(&root, &o.head) {
+        return Err(git::missing_ref(&root, &o.head));
+    }
+    let started = std::time::Instant::now();
+    let (summary, table) = backtest::run(&root, &o)?;
+    let changes = table.lines().count() - 1;
+    let secs = started.elapsed().as_secs_f64();
+    eprintln!("refract: scored {changes} changes in {secs:.1} s ({:.0} ms each)", secs * 1000.0 / changes as f64);
+    if let Some(path) = out {
+        fs::write(&path, table).map_err(|e| format!("cannot write {path}: {e}"))?;
+    }
+    emit(&summary)
 }
 
 fn value(flag: &str, inline: Option<String>, it: &mut impl Iterator<Item = String>) -> Result<String, String> {
