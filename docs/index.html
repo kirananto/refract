@@ -334,6 +334,9 @@ footer{padding:112px 0 0}
   .land{min-height:980px}
 }
 </style>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/animejs@5.1.0/+esm" crossorigin>
+<style>.pre-motion .hero .wrap{opacity:0}</style>
+<script>if(!matchMedia("(prefers-reduced-motion: reduce)").matches){document.documentElement.classList.add("pre-motion");setTimeout(function(){document.documentElement.classList.remove("pre-motion")},2500)}</script>
 </head>
 <body>
 
@@ -838,6 +841,166 @@ lts.forEach((t,i)=>{t.addEventListener('click',()=>pickLang(t));t.addEventListen
 const tabs=[...document.querySelectorAll('.tab')];
 function select(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
 tabs.forEach((t,i)=>{t.addEventListener('click',()=>select(t));t.addEventListener('keydown',e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){const n=tabs[(i+d+tabs.length)%tabs.length];select(n);n.focus()}})});
+</script>
+<script type="module">
+// Motion, with anime.js. Only animates what carries meaning, plays once, and stays out of the way:
+// nothing is hidden until anime.js has loaded, and "reduce motion" turns all of it off.
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!reduce) import('https://cdn.jsdelivr.net/npm/animejs@5.1.0/+esm').then(run).catch(() => {});
+
+function run({ animate, stagger, createTimeline, svg, splitText, utils }) {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const ease = 'outExpo';
+  // Run fn once, when el first scrolls into view.
+  const onView = (el, fn, margin = '0px 0px -15% 0px') => {
+    if (!el) return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); fn(); } }, { rootMargin: margin });
+    io.observe(el);
+  };
+  // Wrap each line of a <pre> so lines can arrive one after another.
+  const lines = pre => {
+    if (!pre.dataset.lines) { pre.innerHTML = pre.innerHTML.split('\n').map(l => `<span class="ln-a">${l}</span>`).join('\n'); pre.dataset.lines = '1'; }
+    return $$('.ln-a', pre);
+  };
+
+  // Hero: the headline word by word, then the prompt, then the map with the brief printing over it.
+  const words = splitText($('.hero h1'), { words: true }).words;
+  const term = lines($('.term pre'));
+  utils.set([...words, '.hero .lead', '.agent', '.manual', '.window', '.term', '.caption'], { opacity: 0 });
+  utils.set(term, { opacity: 0 });
+  document.documentElement.classList.remove('pre-motion');
+  createTimeline({ defaults: { ease } })
+    .add(words, { opacity: [0, 1], y: ['.45em', 0], duration: 800, delay: stagger(45) })
+    .add('.hero .lead', { opacity: [0, 1], y: [14, 0], duration: 700 }, '-=600')
+    .add('.agent', { opacity: [0, 1], y: [22, 0], duration: 800 }, '-=520')
+    .add('.manual', { opacity: [0, 1], duration: 500 }, '-=500')
+    .add('.window', { opacity: [0, 1], y: [48, 0], scale: [.985, 1], duration: 1000 }, '-=420')
+    .add('.term', { opacity: [0, 1], x: [-36, 0], y: [24, 0], duration: 900 }, '-=760')
+    .add(term, { opacity: [0, 1], duration: 260, delay: stagger(55) }, '-=520')
+    .add('.caption', { opacity: [0, 1], duration: 500 }, '-=300');
+
+  // Section headings rise word by word as they arrive.
+  $$('section .head h2, .final h2').forEach(h => {
+    const w = splitText(h, { words: true }).words;
+    utils.set(w, { opacity: 0 });
+    onView(h, () => animate(w, { opacity: [0, 1], y: ['.4em', 0], duration: 700, delay: stagger(35), ease }));
+  });
+
+  // What it finds: tiles settle in; the verdict lists its issues in order.
+  const tiles = $$('.bento .tile');
+  utils.set(tiles, { opacity: 0 });
+  onView($('.bento'), () => {
+    animate(tiles, { opacity: [0, 1], y: [28, 0], scale: [.98, 1], duration: 800, delay: stagger(70), ease });
+    animate('.rows > div', { opacity: [0, 1], x: [-10, 0], duration: 500, delay: stagger(90, { start: 250 }), ease });
+    animate('.rows .sev', { scale: [.6, 1], duration: 600, delay: stagger(90, { start: 300 }), ease: 'outBack(2)' });
+  });
+
+  // Blast radius: links reach out from pricing.ts, then break and mark each caller left behind.
+  const g = $('.graph');
+  if (g) {
+    const links = $$('.bad', g), src = $$('rect.src, text.src', g), hits = $$('rect.hot', g);
+    const names = $$('text:not(.src):not(.x)', g), xs = $$('text.x', g);
+    utils.set([...src, ...hits, ...names, ...xs], { opacity: 0 });
+    utils.set(xs, { transformBox: 'fill-box', transformOrigin: '50% 50%' });
+    const drawn = links.map(l => svg.createDrawable(l)[0]);
+    utils.set(drawn, { draw: '0 0' });
+    onView(g, () => createTimeline({ defaults: { ease } })
+      .add(src, { opacity: [0, 1], translateX: [-12, 0], duration: 500 }, 400)
+      .add(drawn, { draw: ['0 0', '0 1'], duration: 700, delay: stagger(110), ease: 'inOutQuad' })
+      .add([...hits, ...names], { opacity: [0, 1], translateX: [-8, 0], duration: 500, delay: stagger(60) }, '-=600')
+      .add(xs, { opacity: [0, 1], scale: [0, 1], duration: 600, delay: stagger(90), ease: 'outBack(3)' }, '-=300')
+      .call(() => links.forEach(l => { // the solid line becomes the dashed "not updated" link
+        ['stroke-dasharray', 'stroke-dashoffset', 'pathLength'].forEach(a => l.removeAttribute(a));
+        l.style.strokeDasharray = ''; l.style.strokeDashoffset = '';
+      })));
+  }
+
+  // Token band: the bars measure out and the counts run up to the real totals.
+  const bars = $$('.bar i'), nums = $$('.bar-row b'), facts = $$('.facts div');
+  const widths = bars.map(b => b.style.width);
+  const totals = nums.map(n => +n.textContent.replace(/,/g, ''));
+  utils.set(bars, { width: '0%' });
+  nums.forEach(n => { n.textContent = '0'; });
+  utils.set(facts, { opacity: 0 });
+  onView($('#tokens'), () => {
+    bars.forEach((b, i) => animate(b, { width: ['0%', widths[i]], duration: 1600, delay: 200 + i * 180, ease: 'outQuart' }));
+    nums.forEach((n, i) => {
+      const o = { v: 0 };
+      animate(o, { v: totals[i], duration: 1600, delay: 200 + i * 180, ease: 'outQuart', modifier: utils.round(0), onUpdate: () => { n.textContent = o.v.toLocaleString('en-US'); } });
+    });
+    animate(facts, { opacity: [0, 1], y: [14, 0], duration: 700, delay: stagger(120, { start: 500 }), ease });
+  });
+
+  // How it works: the steps arrive in order and each command types itself out.
+  const steps = $$('.steps li');
+  utils.set(steps, { opacity: 0 });
+  const cmds = $$('.steps code.cmd').map(c => { const t = c.lastChild, full = t.textContent; t.textContent = ''; return { t, full }; });
+  onView($('.steps'), () => {
+    animate(steps, { opacity: [0, 1], y: [24, 0], duration: 800, delay: stagger(120), ease });
+    cmds.forEach(({ t, full }, i) => {
+      const o = { n: 0 };
+      animate(o, { n: full.length, duration: full.length * 32, delay: 650 + i * 260, ease: 'linear', modifier: utils.round(0), onUpdate: () => { t.textContent = full.slice(0, o.n); } });
+    });
+  });
+
+  // Outputs: the chosen format slides in.
+  $$('.tab').forEach(t => ['click', 'keyup'].forEach(ev => t.addEventListener(ev, () => {
+    const p = $('.panel:not([hidden])');
+    if (p) animate(p, { opacity: [0, 1], y: [10, 0], duration: 450, ease });
+  })));
+
+  // Languages: replay the resolution, top to bottom, for the chosen language.
+  const resolve = panel => {
+    if (!panel) return;
+    const st = $$('.step', panel), dots = $$('.dot', panel), hit = $('.step.hit .dot', panel);
+    const pill = $('.pill', panel), m = $('.m', panel), rt = $('.routes', panel), tags = $$('.fwt > span', panel);
+    utils.set(st, { opacity: 0 });
+    utils.set([rt, ...tags], { opacity: 0 });
+    const tl = createTimeline({ defaults: { ease } })
+      .add(st, { opacity: [0, 1], x: [-14, 0], duration: 520, delay: stagger(260) })
+      .add(dots, { scale: [0, 1], duration: 500, delay: stagger(260), ease: 'outBack(2.5)' }, 0);
+    if (m) tl.add(m, { backgroundColor: ['rgba(255,138,61,0)', 'rgba(255,138,61,.45)', 'rgba(255,138,61,.18)'], duration: 900 }, 180);
+    tl.add(hit, { scale: [1, 1.7, 1], duration: 700, ease: 'inOutQuad' }, 640);
+    if (pill) tl.add(pill, { opacity: [0, 1], scale: [.7, 1], duration: 500, ease: 'outBack(2)' }, 760);
+    tl.add(rt, { opacity: [0, 1], y: [12, 0], duration: 600 }, 860)
+      .add(tags, { opacity: [0, 1], y: [8, 0], duration: 450, delay: stagger(60) }, 980);
+  };
+  const ltabs = $$('.lt');
+  utils.set(ltabs, { opacity: 0 });
+  onView($('.ldemo'), () => {
+    animate(ltabs, { opacity: [0, 1], x: [-12, 0], duration: 500, delay: stagger(40), ease });
+    resolve($('.lp:not([hidden])'));
+  });
+  ltabs.forEach(t => ['click', 'keyup'].forEach(ev => t.addEventListener(ev, e => {
+    if (ev === 'keyup' && !e.key.startsWith('Arrow')) return;
+    resolve($('.lp:not([hidden])'));
+  })));
+
+  // CI: the workflow prints line by line; the checklist ticks off in order.
+  const wf = lines($('#wf-short')), checks = $$('.checks li');
+  utils.set(wf, { opacity: 0 });
+  utils.set(checks, { opacity: 0 });
+  onView($('#ci'), () => {
+    animate(wf, { opacity: [0, 1], duration: 300, delay: stagger(35), ease });
+    animate(checks, { opacity: [0, 1], x: [12, 0], duration: 600, delay: stagger(140, { start: 300 }), ease });
+  });
+  $('.wf-toggle')?.addEventListener('click', () => {
+    const p = $('#wf-full:not([hidden])') || $('#wf-short');
+    animate(lines(p), { opacity: [0, 1], duration: 240, delay: stagger(12), ease });
+  });
+
+  // Closing card: lifts in; its buttons follow.
+  const fin = $('.final .tile');
+  utils.set(fin, { opacity: 0 });
+  onView(fin, () => {
+    animate(fin, { opacity: [0, 1], y: [40, 0], scale: [.98, 1], duration: 900, ease });
+    animate('.final .cta > *', { opacity: [0, 1], y: [10, 0], duration: 600, delay: stagger(100, { start: 450 }), ease });
+  });
+
+  // Copy buttons: a small confirmation pop.
+  $$('.copy-btn').forEach(b => b.addEventListener('click', () => animate(b, { scale: [1, .94, 1.04, 1], duration: 500, ease: 'outQuad' })));
+}
 </script>
 </body>
 </html>
