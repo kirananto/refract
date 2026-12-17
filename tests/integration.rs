@@ -1760,3 +1760,23 @@ fn documents_and_assets_are_labelled_folded_and_binary() {
     assert!(md.contains("- `site/fonts/plex.woff2` · new · binary\n") && md.contains("All 9 changed files by layer"), "{md}");
     assert!(md.contains("#### Core Logic\n\n- `CLAUDE.md`"), "{md}");
 }
+
+/// A package's own module is imported from inside the package without naming it: those
+/// importers are found although no search for the package's name can find them.
+#[test]
+fn importers_of_a_directory_module_are_found_from_inside_it() {
+    let r = Repo::new("dir-module");
+    r.write("shop/cases/__init__.py", "class ShopCase:\n    pass\n");
+    r.write("shop/cases/test_orders.py", "from . import ShopCase\n\n\nclass OrderTest(ShopCase):\n    pass\n");
+    r.write("shop/cases/deep/test_refunds.py", "from .. import ShopCase\n\n\nclass RefundTest(ShopCase):\n    pass\n");
+    r.write("web/ui/index.ts", "export function mount(el: string) {\n  return el;\n}\n");
+    r.write("web/ui/button.ts", "import { mount } from '.';\n\nexport const button = mount('b');\n");
+    r.write("web/ui/forms/field.ts", "import { mount } from '..';\n\nexport const field = mount('f');\n");
+    r.commit("base");
+    r.write("shop/cases/__init__.py", "class ShopCase:\n    retries = 2\n");
+    r.write("web/ui/index.ts", "export function mount(el: string, root: string) {\n  return el + root;\n}\n");
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    assert!(b.contains("M shop/cases/__init__.py [core] +1/-1 ~ShopCase | 2 dependents"), "{b}");
+    assert!(issue(&b, "breaking-change", "mount signature changed (el) → (el, root) but 2 callers not updated: web/ui/button.ts:3, web/ui/forms/field.ts:3"), "{b}");
+}
