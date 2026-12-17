@@ -867,7 +867,8 @@ fn init_scaffolds_skill_symlink_and_workflow() {
     assert!(log.contains("wrote  .agents/skills/refract/SKILL.md"), "{log}");
     let skill = fs::read_to_string(r.dir.join(".agents/skills/refract/SKILL.md")).unwrap();
     assert!(skill.starts_with("---\nname: refract\ndescription: "));
-    assert!(skill.contains("refract --format agent") && skill.contains("gh pr comment"));
+    assert!(skill.contains("refract --format agent --budget 3000") && skill.contains("gh pr comment"));
+    assert!(!skill.lines().any(|l| l.contains("--format agent") && l.starts_with("refract ") && !l.contains("--budget")), "every brief command has a ceiling: {skill}");
     let link = r.dir.join(".claude/skills/refract");
     #[cfg(unix)]
     assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
@@ -881,9 +882,51 @@ fn init_scaffolds_skill_symlink_and_workflow() {
     let pinned = format!("REFRACT_VERSION: v{}", env!("CARGO_PKG_VERSION"));
     assert!(wf.contains(&pinned) && wf.contains("raw.githubusercontent.com/kirananto/refract/$REFRACT_VERSION/install.sh"), "{wf}");
     assert!(!wf.contains("cargo install") && !wf.contains("REFRACT_GIT_URL") && !wf.contains("{VERSION}") && !wf.contains("{REPO}"), "{wf}");
+    // Code scanning is opt-in.
+    assert!(!wf.contains("sarif") && !wf.contains("security-events") && !wf.contains("{SARIF"), "{wf}");
 
     let again = r.ok(&["init"]);
     assert!(again.contains("kept   .agents/skills/refract/SKILL.md"), "{again}");
+}
+
+#[test]
+fn init_sarif_adds_the_code_scanning_upload() {
+    let r = Repo::new("init-sarif");
+    let o = r.refract(&["init", "--sarif"]);
+    assert_eq!(o.status.code(), Some(2), "--sarif changes the workflow, so it needs --ci");
+    assert!(!r.dir.join(".agents").exists(), "a usage error writes nothing");
+
+    r.ok(&["init", "--ci", "--sarif"]);
+    let wf = fs::read_to_string(r.dir.join(".github/workflows/refract.yml")).unwrap();
+    assert!(wf.contains("permissions:\n  contents: read\n  pull-requests: write\n  security-events: write\n\njobs:"), "{wf}");
+    assert!(wf.contains("--format sarif --out refract.sarif") && wf.contains("uses: github/codeql-action/upload-sarif@v4\n        with:\n          sarif_file: refract.sarif\n          category: refract\n"), "{wf}");
+    // The upload runs before the gate, so a failing pull request still gets its annotations.
+    assert!(wf.find("upload-sarif").unwrap() < wf.find("--fail-on").unwrap() && !wf.contains("{SARIF"), "{wf}");
+    // Without the flag the two workflows differ only by those lines.
+    let plain = Repo::new("init-plain");
+    plain.ok(&["init", "--ci"]);
+    let base = fs::read_to_string(plain.dir.join(".github/workflows/refract.yml")).unwrap();
+    let extra: Vec<&str> = wf.lines().filter(|l| !base.lines().any(|b| b == *l)).collect();
+    assert_eq!(extra.len(), 8, "{extra:?}");
+}
+
+/// GitHub rejects comments over 65,536 characters: a huge change still produces one that fits,
+/// and it says how many files it left out.
+#[test]
+fn the_pr_comment_stays_within_githubs_size_limit() {
+    let r = Repo::new("huge");
+    r.write("README.md", "# huge\n");
+    r.commit("base");
+    for i in 0..1500 {
+        r.write(&format!("src/generated_module_with_a_long_name_{i:04}.ts"), &format!("export function handlerNumber{i}(input: string): string {{\n  return input;\n}}\n"));
+    }
+    r.commit("many files");
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.chars().count() < 65_536, "{} characters", md.chars().count());
+    let listed = md.lines().filter(|l| l.starts_with("- `src/generated_module")).count();
+    assert!(listed > 100 && listed < 1500, "{listed}");
+    assert!(md.contains(&format!("_…and {} more files not listed, to keep this comment within GitHub's size limit._", 1500 - listed)), "{}", &md[md.len() - 400..]);
+    assert!(md.contains("<summary><b>All 1500 changed files by layer</b></summary>") && md.trim_end().ends_with("</sub>"));
 }
 
 #[test]

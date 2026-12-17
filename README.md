@@ -132,20 +132,39 @@ underneath. `--format html` adds pan, zoom and clickable issues: see the
 
 ## Install
 
-refract needs `git` and, for now, a Rust toolchain to build it (there are no prebuilt binaries yet;
-see the [roadmap](ROADMAP.md)).
+refract needs `git` and nothing else. Each [release](https://github.com/kirananto/refract/releases)
+has a prebuilt binary for Linux (x86_64 and arm64, static), macOS (Intel and Apple silicon) and
+Windows (x86_64). The install script downloads the one for your machine and checks its SHA-256
+before installing anything.
+
+Linux and macOS (installs to `~/.local/bin`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kirananto/refract/main/install.sh | sh
+```
+
+Windows (PowerShell; installs to `%LOCALAPPDATA%\refract\bin`):
+
+```powershell
+irm https://raw.githubusercontent.com/kirananto/refract/main/install.ps1 | iex
+```
+
+Set `REFRACT_VERSION` (for example `v0.1.0`) to pin a release, and `REFRACT_INSTALL_DIR` to choose
+where the binary goes.
+
+With a Rust toolchain you can build it instead:
 
 ```bash
 cargo install --locked --git https://github.com/kirananto/refract
 ```
 
-From a checkout, use `cargo install --path .` instead.
+From a checkout, use `cargo install --path .`.
 
 ## Usage
 
 ```
 refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html|sarif] [--out <path>] [--fail-on <severity>] [--budget <tokens>]
-refract init [--ci]
+refract init [--ci [--sarif]]
 refract --version | --help
 ```
 
@@ -166,16 +185,20 @@ refract --base origin/main --head HEAD --out /dev/null --fail-on high   # CI gat
 ```
 
 `--format sarif` writes SARIF 2.1.0 for GitHub code scanning (or any SARIF dashboard). Findings
-become annotations on the changed lines; accepted findings are uploaded as suppressed. In a
-workflow with `permissions: security-events: write`:
+become annotations on the changed lines; accepted findings are uploaded as suppressed.
+`refract init --ci --sarif` writes these steps into the workflow for you. By hand, in a workflow
+with `permissions: security-events: write`:
 
 ```yaml
 - run: refract --base "origin/${{ github.base_ref }}" --head HEAD --format sarif --out refract.sarif
-- uses: github/codeql-action/upload-sarif@v3
+- uses: github/codeql-action/upload-sarif@v4
   with:
     sarif_file: refract.sarif
     category: refract
 ```
+
+Code scanning needs a public repository or GitHub Advanced Security, which is why the upload is
+opt-in.
 
 ## Languages and frameworks
 
@@ -261,20 +284,23 @@ in the repository you want reviewed. It installs refract if needed and sets up t
 
 ```text
 Set up refract (https://github.com/kirananto/refract) for pull request reviews in this repo.
-1. If refract --version fails, install it: cargo install --locked --git https://github.com/kirananto/refract
+1. If refract --version fails, install it: curl -fsSL https://raw.githubusercontent.com/kirananto/refract/main/install.sh | sh
 2. Run refract init in the repo root.
-3. For every PR you review or open, run refract --format agent and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
+3. For every PR you review or open, run refract --format agent --budget 3000 and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
 4. Lead your review with its Critical and High issues, and check each one in the code.
 5. When you create or edit a PR, put the output of refract --format github-md in the description.
 ```
 
 Or do it yourself: run `refract init` (add `--ci` for the GitHub Action). It writes the Agent Skill to
-`.agents/skills/refract/SKILL.md` and links it to `.claude/skills/refract`.
+`.agents/skills/refract/SKILL.md` and links it to `.claude/skills/refract`. The skill asks for the
+brief with `--budget 3000`: a ceiling that leaves ordinary briefs untouched and keeps a very large
+pull request from producing a very large brief.
 
 With `--ci`, `.github/workflows/refract.yml` comments the projection on every PR, then fails the
 check when an issue is Critical (set the `REFRACT_FAIL_ON` repository variable to `high` or `medium`
-to be stricter). Set the `REFRACT_GIT_URL` repository variable to the git URL the workflow should
-install refract from.
+to be stricter). The workflow downloads the prebuilt binary of the refract version that wrote it and
+checks its SHA-256, so it needs no toolchain and no configuration. The comment stops listing files
+before it reaches GitHub's size limit. Add `--sarif` to also upload the findings to code scanning.
 
 ## Limits
 

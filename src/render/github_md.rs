@@ -11,6 +11,8 @@ use crate::report::Report;
 
 const MAX_CARDS: usize = 12;
 const MAX_DEPS: usize = 10;
+/// GitHub rejects comments over 65,536 characters; the file list stops short of that.
+const MAX_BYTES: usize = 58_000;
 
 pub fn render(r: &Report) -> String {
     let mut o = String::new();
@@ -69,9 +71,17 @@ pub fn render(r: &Report) -> String {
 
     let layers: Vec<Layer> = Layer::ALL.into_iter().filter(|l| r.files.iter().any(|f| f.layer == *l)).collect();
     let _ = writeln!(o, "<details>\n<summary><b>All {} changed files by layer</b></summary>\n", r.files.len());
+    let mut listed = 0;
     for layer in layers {
+        if o.len() > MAX_BYTES {
+            break;
+        }
         let _ = writeln!(o, "#### {}\n", layer.name());
         for f in r.files.iter().filter(|f| f.layer == layer) {
+            if o.len() > MAX_BYTES {
+                break;
+            }
+            listed += 1;
             let symbols: Vec<String> = f.deltas.iter().take(8).map(|d| format!("`{}` {}", d.name, change_words(d))).collect();
             let what = if symbols.is_empty() { format!("+{} −{} lines", f.added.len(), f.removed) } else { symbols.join(", ") };
             let deps = if f.impacted.is_empty() { String::new() } else { format!(" · {}", depend(f.impacted.len(), "file", "it")) };
@@ -79,6 +89,9 @@ pub fn render(r: &Report) -> String {
             let _ = writeln!(o, "- `{}` · {} · {what}{deps}{tests}", f.path, status_word(f.status).to_lowercase());
         }
         o.push('\n');
+    }
+    if listed < r.files.len() {
+        let _ = writeln!(o, "_…and {} not listed, to keep this comment within GitHub's size limit._\n", plural(r.files.len() - listed, "more file", "more files"));
     }
     o.push_str("</details>\n\n");
     let _ = writeln!(o, "<sub>refract v{} · deterministic static analysis of the diff</sub>", env!("CARGO_PKG_VERSION"));

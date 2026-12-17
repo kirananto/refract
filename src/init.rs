@@ -1,4 +1,4 @@
-//! `refract init [--ci]`: scaffolds the Agent Skill and, optionally, a GitHub Action.
+//! `refract init [--ci [--sarif]]`: scaffolds the Agent Skill and, optionally, a GitHub Action.
 
 use std::env;
 use std::fs;
@@ -26,12 +26,15 @@ substitute your own analysis for its output.
 ## 1. Read the brief instead of the full diff
 
 ```bash
-refract --format agent                  # current branch + working tree vs origin/main
-refract --base <ref> --format agent     # explicit base
-refract --base <ref> --head <ref> --format agent   # two commits, ignoring the working tree
+refract --format agent --budget 3000                  # current branch + working tree vs origin/main
+refract --base <ref> --format agent --budget 3000     # explicit base
+refract --base <ref> --head <ref> --format agent --budget 3000   # two commits, ignoring the working tree
 ```
 
-The brief is plain text, usually a fraction of the diff's tokens:
+The brief is plain text, usually a fraction of the diff's tokens. `--budget`
+is a ceiling for very large changes: most briefs are far smaller and are not
+cut. When one is, a `budget:` line says what was left out; read those parts
+with the `git diff` command the brief prints.
 
 - `ISSUES`: numbered findings, most severe first, each with `file:line`. For a
   breaking change it names the callers that were not updated and quotes the
@@ -86,7 +89,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
-
+{SARIF_PERMISSION}
 jobs:
   projection:
     runs-on: ubuntu-latest
@@ -116,7 +119,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: gh pr comment "$PR" --body-file refract.md --edit-last || gh pr comment "$PR" --body-file refract.md
 
-      # Fails the check when an issue reaches the threshold. Set the REFRACT_FAIL_ON
+{SARIF_STEPS}      # Fails the check when an issue reaches the threshold. Set the REFRACT_FAIL_ON
       # repository variable to high or medium to be stricter, or delete this step.
       - name: Gate on severity
         env:
@@ -125,13 +128,32 @@ jobs:
         run: refract --base "origin/$BASE_REF" --head HEAD --format agent --out /dev/null --fail-on "$FAIL_ON"
 "#;
 
+/// Code scanning needs a public repository or GitHub Advanced Security, so these are opt-in.
+const SARIF_STEPS: &str = r#"      # Findings appear as annotations on the changed lines and under Security > Code scanning.
+      - name: Write SARIF
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: refract --base "origin/$BASE_REF" --head HEAD --format sarif --out refract.sarif
+
+      - name: Upload to code scanning
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: refract.sarif
+          category: refract
+
+"#;
+
 /// The workflow installs the same refract version that wrote it, from this crate's repository.
-fn workflow() -> String {
+fn workflow(sarif: bool) -> String {
     let repo = env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://github.com/");
-    WORKFLOW.replace("{VERSION}", env!("CARGO_PKG_VERSION")).replace("{REPO}", repo)
+    WORKFLOW
+        .replace("{VERSION}", env!("CARGO_PKG_VERSION"))
+        .replace("{REPO}", repo)
+        .replace("{SARIF_PERMISSION}", if sarif { "  security-events: write\n" } else { "" })
+        .replace("{SARIF_STEPS}", if sarif { SARIF_STEPS } else { "" })
 }
 
-pub fn run(ci: bool) -> Result<String, String> {
+pub fn run(ci: bool, sarif: bool) -> Result<String, String> {
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let root = git::repo_root(&cwd).unwrap_or(cwd);
     let mut log = String::new();
@@ -150,7 +172,7 @@ pub fn run(ci: bool) -> Result<String, String> {
     }
 
     if ci {
-        write_new(&root, ".github/workflows/refract.yml", &workflow(), &mut log)?;
+        write_new(&root, ".github/workflows/refract.yml", &workflow(sarif), &mut log)?;
     }
     Ok(log)
 }
