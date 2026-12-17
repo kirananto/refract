@@ -1832,3 +1832,19 @@ fn backtest_compares_risk_levels_with_later_reverts() {
         assert_eq!(r.refract(bad).status.code(), Some(2), "{bad:?}");
     }
 }
+
+/// A translation file points at shared strings by key. A key that names a password is a
+/// reference, not a password: 510 Home Assistant changes were raised to High by these.
+#[test]
+fn translation_key_references_are_not_secrets() {
+    let r = Repo::new("i18n-keys");
+    r.write("app/strings.json", "{}\n");
+    r.commit("base");
+    r.write(
+        "app/strings.json",
+        "{\n  \"config\": {\n    \"data\": {\n      \"password\": \"[%key:common::config_flow::data::password%]\",\n      \"api_key\": \"[%key:component::shop::config::step::user::data_description::api_key%]\"\n    }\n  }\n}\n",
+    );
+    r.commit("strings");
+    let b = last_commit_brief(&r);
+    assert!(!b.contains(" secret "), "{b}");
+}
