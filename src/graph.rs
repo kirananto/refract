@@ -769,10 +769,12 @@ pub enum Layer {
     Core,
     Infra,
     Tests,
+    /// Prose, images and fonts: nothing that runs.
+    Docs,
 }
 
 impl Layer {
-    pub const ALL: [Layer; 6] = [Layer::Api, Layer::Auth, Layer::Data, Layer::Core, Layer::Infra, Layer::Tests];
+    pub const ALL: [Layer; 7] = [Layer::Api, Layer::Auth, Layer::Data, Layer::Core, Layer::Infra, Layer::Tests, Layer::Docs];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -782,6 +784,7 @@ impl Layer {
             Layer::Core => "Core Logic",
             Layer::Infra => "Infra/Config",
             Layer::Tests => "Tests",
+            Layer::Docs => "Docs and assets",
         }
     }
 }
@@ -808,6 +811,8 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
         || dirs.iter().any(|d| d.ends_with(".tests") || d.ends_with(".test"))
     {
         Layer::Tests
+    } else if is_doc(&low, dirs, file, stem, ext) {
+        Layer::Docs
     } else if low.starts_with(".github/")
         || dir_is(&["infra", "deploy", "deployment", "k8s", "helm", "terraform", ".circleci", "ci", "config", "configs"])
         || [
@@ -841,9 +846,47 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
     }
 }
 
+/// Prose, licences, images, fonts and media. Markdown that instructs an agent or a tool
+/// (`CLAUDE.md`, a skill, a prompt, anything under `.github/`) changes behaviour: it is not a document.
+fn is_doc(low: &str, dirs: &[&str], file: &str, stem: &str, ext: &str) -> bool {
+    const INSTRUCTIONS: [&str; 5] = ["claude.md", "agents.md", "gemini.md", "skill.md", "copilot-instructions.md"];
+    if low.starts_with(".github/")
+        || INSTRUCTIONS.contains(&file)
+        || dirs.iter().any(|d| matches!(*d, ".claude" | ".agents" | ".cursor" | "prompts" | "skills"))
+    {
+        return false;
+    }
+    let prose = matches!(ext, "md" | "mdx" | "markdown" | "rst" | "adoc")
+        || (ext == "txt" && !["requirements", "constraints", "cmakelists"].iter().any(|s| stem.starts_with(s)))
+        || (matches!(ext, "" | "txt")
+            && ["license", "licence", "notice", "authors", "contributors", "copying", "changelog", "readme"].iter().any(|s| stem.starts_with(s)));
+    let asset = matches!(
+        ext,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "ico" | "bmp" | "svg" | "woff" | "woff2" | "ttf" | "otf" | "eot" | "pdf" | "mp3" | "mp4" | "webm" | "mov"
+    );
+    prose || asset
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn documents_and_assets_are_their_own_layer() {
+        let layer = |p: &str| classify(p, &Parsed::default());
+        for doc in ["README.md", "LICENSE", "docs/guide/install.rst", "docs/assets/fonts/plex.woff2", "src/icons/logo.svg", "config/NOTES.md", "CHANGELOG"] {
+            assert_eq!(layer(doc), Layer::Docs, "{doc}");
+        }
+        // Dependencies, build files and tests keep their layers.
+        assert_eq!(layer("requirements.txt"), Layer::Infra);
+        assert_eq!(layer("tests/fixtures/sample.md"), Layer::Tests);
+        assert_eq!(layer("CMakeLists.txt"), Layer::Core);
+        assert_eq!(layer("src/license.ts"), Layer::Core);
+        // Instructions to an agent or a tool are behaviour, not prose.
+        for not in ["CLAUDE.md", "AGENTS.md", ".agents/skills/refract/SKILL.md", "prompts/system.md", ".github/pull_request_template.md"] {
+            assert_ne!(layer(not), Layer::Docs, "{not}");
+        }
+    }
 
     #[test]
     fn module_tokens() {

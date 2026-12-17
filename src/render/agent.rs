@@ -132,7 +132,15 @@ fn render_with(r: &Report, limits: Limits, note: &str) -> String {
             || f.deltas.iter().any(|d| matches!(d.change, Change::Deleted | Change::SignatureChanged))
     };
     let unlisted = r.files.iter().filter(|f| !listed(f)).count();
-    for f in r.files.iter().filter(listed) {
+    let shown: Vec<&FileChange> = r.files.iter().filter(listed).collect();
+    for row in super::rows(r, &shown) {
+        let f = match row {
+            super::Row::File(f) => f,
+            super::Row::Folded { dir, status, files, added, removed } => {
+                let _ = writeln!(body, "{} {dir} {} {files} files +{added}/-{removed}", status.letter(), layer(Layer::Docs));
+                continue;
+            }
+        };
         let symbols: String = f.deltas.iter().take(10).map(|d| format!(" {}", delta(d))).collect();
         let more = if f.deltas.len() > 10 { format!(" +{} more", f.deltas.len() - 10) } else { String::new() };
         let deps = if f.impacted.is_empty() { String::new() } else { format!(" | {}", super::plural(f.impacted.len(), "dependent", "dependents")) };
@@ -140,7 +148,7 @@ fn render_with(r: &Report, limits: Limits, note: &str) -> String {
             r.findings.iter().enumerate().filter(|(_, x)| x.file == f.path).map(|(i, _)| format!("#{}", i + 1)).collect();
         let issues = if nums.is_empty() { String::new() } else { format!(" | {}", nums.join(" ")) };
         let tests = test_hint(r, f);
-        let size = format!("+{}/-{}", f.added.len(), f.removed);
+        let size = if f.binary() { "binary".to_string() } else { format!("+{}/-{}", f.added.len(), f.removed) };
         let _ = writeln!(body, "{} {} {} {size}{symbols}{more}{deps}{tests}{issues}", f.status.letter(), f.path, layer(f.layer));
     }
     if unlisted > 0 {
@@ -288,6 +296,7 @@ fn layer(l: Layer) -> &'static str {
         Layer::Core => "[core]",
         Layer::Infra => "[config]",
         Layer::Tests => "[test]",
+        Layer::Docs => "[docs]",
     }
 }
 

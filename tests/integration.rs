@@ -1730,3 +1730,33 @@ fn shallow_clone_without_the_base_is_an_error_not_an_empty_report() {
     assert_eq!(o.status.code(), Some(2), "{err}");
     assert!(o.stdout.is_empty() && err.contains("share no commit in this shallow clone"), "{err}");
 }
+
+/// Prose, images and fonts are documents, not "Core Logic": a directory of them is one line,
+/// and a binary file has no line counts.
+#[test]
+fn documents_and_assets_are_labelled_folded_and_binary() {
+    let r = Repo::new("docs-layer");
+    r.write("src/app.ts", "export const app = 1;\n");
+    r.commit("base");
+    for name in ["go", "rust", "swift", "dart"] {
+        r.write(&format!("site/logos/{name}.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n");
+    }
+    r.write("site/logos/deep/extra.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n");
+    r.write("site/fonts/plex.woff2", "wOF2\u{0}\u{1}\u{0}\u{0}");
+    r.write("LICENSE", "MIT License\n\nCopyright\n");
+    r.write("docs/guide.md", "# Guide\n");
+    r.write("CLAUDE.md", "Rules for the agent.\n");
+    r.commit("docs and assets");
+    let b = last_commit_brief(&r);
+    assert!(b.contains("\nA LICENSE [docs] +3/-0\n") && b.contains("\nA docs/guide.md [docs] +1/-0\n"), "{b}");
+    assert!(b.contains("\nA site/logos/ [docs] 4 files +4/-0\n") && !b.contains("site/logos/go.svg"), "four in one directory fold: {b}");
+    assert!(b.contains("\nA site/logos/deep/extra.svg [docs] +1/-0\n"), "a subdirectory is its own group: {b}");
+    assert!(b.contains("\nA site/fonts/plex.woff2 [docs] binary\n"), "{b}");
+    assert!(b.contains("\nA CLAUDE.md [core] +1/-0\n"), "instructions to an agent are not prose: {b}");
+    assert!(b.starts_with("REFRACT BRIEF HEAD~1..HEAD risk=LOW\n9 files +10/-0 "), "every file is still counted: {b}");
+
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.contains("#### Docs and assets\n") && md.contains("- `site/logos/` · 4 files · new · +4 −0 lines\n"), "{md}");
+    assert!(md.contains("- `site/fonts/plex.woff2` · new · binary\n") && md.contains("All 9 changed files by layer"), "{md}");
+    assert!(md.contains("#### Core Logic\n\n- `CLAUDE.md`"), "{md}");
+}

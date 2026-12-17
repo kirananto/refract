@@ -37,6 +37,14 @@ pub struct FileChange {
     pub untested: Vec<String>,
 }
 
+impl FileChange {
+    /// No text on the side that exists: a binary (or oversized) file, which has no lines to count.
+    pub fn binary(&self) -> bool {
+        let side = if self.status == Status::Deleted { &self.base } else { &self.head };
+        side.is_none() && self.added.is_empty() && self.removed == 0
+    }
+}
+
 pub struct Report {
     pub base: String,
     pub head: String,

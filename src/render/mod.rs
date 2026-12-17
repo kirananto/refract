@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::checks::Severity;
 use crate::git::Status;
-use crate::graph;
+use crate::graph::{self, Layer};
 use crate::parser::{short_params, Change, SymbolDelta};
 use crate::report::{FileChange, Report};
 
@@ -230,6 +230,42 @@ pub fn vendored_note(r: &Report) -> Option<String> {
         dirs.push(format!("+{}", plural(r.vendored.len() - 3, "more directory", "more directories")));
     }
     Some(format!("{} not read ({})", plural(total, "vendored or generated file", "vendored or generated files"), dirs.join(", ")))
+}
+
+/// Documents and assets of one directory are one line of a file list once there are this many.
+const FOLD: usize = 4;
+
+/// A line of a file list.
+pub enum Row<'a> {
+    File(&'a FileChange),
+    /// The documents and assets with one status in one directory, none of them with an issue.
+    Folded { dir: String, status: Status, files: usize, added: usize, removed: usize },
+}
+
+/// `files` as list rows, in order, with each directory's documents and assets folded into the
+/// row of the first one. A vendored logo set is one line, not thirty.
+pub fn rows<'a>(r: &Report, files: &[&'a FileChange]) -> Vec<Row<'a>> {
+    let dir = |f: &FileChange| f.path.rsplit_once('/').map_or(String::new(), |(d, _)| format!("{d}/"));
+    let foldable = |f: &FileChange| f.layer == Layer::Docs && !r.findings.iter().any(|x| x.file == f.path);
+    let mut groups: BTreeMap<(String, &str), Vec<&FileChange>> = BTreeMap::new();
+    for f in files.iter().filter(|f| foldable(f)) {
+        groups.entry((dir(f), f.status.letter())).or_default().push(f);
+    }
+    let mut out = Vec::new();
+    for f in files {
+        match groups.get(&(dir(f), f.status.letter())).filter(|g| foldable(f) && g.len() >= FOLD) {
+            Some(g) if g[0].path == f.path => out.push(Row::Folded {
+                dir: dir(f),
+                status: f.status,
+                files: g.len(),
+                added: g.iter().map(|f| f.added.len()).sum(),
+                removed: g.iter().map(|f| f.removed).sum(),
+            }),
+            Some(_) => {}
+            None => out.push(Row::File(f)),
+        }
+    }
+    out
 }
 
 pub fn status_word(s: Status) -> &'static str {
