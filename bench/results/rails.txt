@@ -1,0 +1,40 @@
+BACKTEST 0ec629afdf2051c26f43f427e226fb03f2fcc7f1: 3150 changes landed 2025-09-04 to 2026-12-17; 12 were later reverted (0.4%)
+left out: 18 reverts and first commits, 0 changes that could not be read
+scored: 323 changes, every reverted one and 1 in 10 of the others; each of those counts 10 times below
+
+by refract's risk level
+  level      changes  reverted    rate
+  CRITICAL        60         0    0.0%
+  HIGH           714         4    0.6%
+  MEDIUM          11         1    9.1%
+  LOW           2337         7    0.3%
+  CRITICAL and HIGH changes were reverted 1.7x as often as LOW ones
+
+by lines changed alone (groups of the same sizes, largest changes first)
+  group      changes  reverted    rate
+  1               60         0    0.0%
+  2              722         2    0.3%
+  3               20         0    0.0%
+  4             2320        10    0.4%
+  the largest changes (groups 1 and 2) were reverted 0.6x as often as the smallest (group 4)
+
+what was on the changes
+  fact                         changes  reverted    rate
+  no test files changed           1035         5    0.5%
+  test files changed              2087         7    0.3%
+  docs and assets only             270         0    0.0%
+  reaches 5+ unchanged files      2411        11    0.5%
+  reaches no unchanged file        571         1    0.2%
+  touches API/Routes               142         2    1.4%
+  touches Auth/Security             90         0    0.0%
+  touches Data/Schema              351         1    0.3%
+  touches Core Logic              2318         8    0.3%
+  touches Infra/Config             131         1    0.8%
+  touches Tests                   2087         7    0.3%
+  touches Docs and assets         1093         3    0.3%
+  finding: breaking-change         181         1    0.6%
+  finding: dangerous-sink           10         0    0.0%
+  finding: no-tests                 10         0    0.0%
+  finding: untested-blast-radius     614         4    0.7%
+
+brief against diff: 5614882 tokens of diff, 1355851 of brief (-76%), at four bytes a token

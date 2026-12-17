@@ -46,16 +46,24 @@ calls what changed. The brief does both jobs up front:
 - **Callers resolved.** A breaking change names the callers that were not updated and quotes the call
   site, so the agent does not have to open them.
 
-Measured on 16 real merge commits from two private repositories (3 to 25 files each):
+Measured on 6,828 changes that landed in eight public repositories (Django, Rails, Home Assistant,
+Flutter, Grafana, Next.js, Kubernetes and Kafka) between September 2025 and December 2026:
 
-| | Tokens (≈ bytes / 4) |
-| --- | --: |
-| Full `git diff` | 57,412 |
-| refract brief | 9,678 (**−83%**) |
+| | Tokens (≈ bytes / 4) | Median change |
+| --- | --: | --: |
+| Full `git diff` | 43,503,954 | 1,277 |
+| refract brief | 4,624,251 (**−89%**) | 220 |
 
-That excludes the caller lookups the brief also saves. On a tiny PR the brief can be *larger* than the
-diff (the test fixture's is ~866 vs ~640 tokens), because it adds the caller and issue facts. The same
-16 runs take about 4 seconds in total, roughly a quarter of a second per pull request.
+That excludes the caller lookups the brief also saves. Per repository the saving runs from 76%
+(Rails) to 92% (Kubernetes). On a small change the brief can be *larger* than the diff, because it
+adds the caller and issue facts: that happened on 492 of the 6,828 (7%), and the test fixture's is
+~866 vs ~640 tokens. [`bench/results/SUMMARY.md`](bench/results/SUMMARY.md) has every table, and
+`bench/backtest.sh` reruns it.
+
+One run takes about a second: 1.1 s at the median over 770 of those changes, run one at a time on
+an 8-core laptop, with nine in ten under 3.0 s and the slowest at 5.2 s. The median per repository
+runs from 0.17 s (Django, Flutter) to 2.8 s (Kubernetes, 32,000 files). A change to a file that
+most of a large repository imports is the slow case.
 
 ```
 REFRACT BRIEF main..feature risk=CRITICAL
@@ -169,11 +177,16 @@ From a checkout, use `cargo install --path .`.
 ```
 refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html|sarif] [--out <path>] [--fail-on <severity>] [--budget <tokens>]
 refract init [--ci[=github|gitlab|bitbucket] [--sarif]] [--hook]
+refract backtest [--last <n>] [--since <date>] [--sample <n>] [--head <ref>] [--out <path>]
 refract --version | --help
 ```
 
 - `--format` defaults to `github-md`.
-- `--base` defaults to `origin/main`, then `origin/master`, then `HEAD~1`. The diff starts at the merge base.
+- `--base` defaults to the remote's default branch (`origin` first: its `HEAD`, then `main`, then
+  `master`), then a local `main` or `master` you are not on, then `HEAD~1`. The diff starts at the
+  merge base. When refract falls back to anything but a remote branch it says so on stderr.
+- In a shallow clone that does not hold the base (the default for `actions/checkout`), refract
+  stops with exit status 2 and the fetch command to run. It never reports on an empty comparison.
 - Without `--head`, refract compares against the working tree: staged, unstaged and untracked files.
 - `--budget <tokens>` (agent brief only) fits the brief in about that many tokens, keeping a 10%
   margin because the size is an estimate (4 characters per token). It cuts diff lines
@@ -204,6 +217,70 @@ with `permissions: security-events: write`:
 
 Code scanning needs a public repository or GitHub Advanced Security, which is why the upload is
 opt-in.
+
+## Try it on your own history
+
+Before you make a check required, see what it would have said about changes your team remembers:
+
+```bash
+refract backtest --last 300
+```
+
+It scores the last 300 changes that landed on the current branch (a merged pull request, a squashed
+commit or a direct push), each against its parent, and marks the ones a later commit reverted. A
+revert is recognised by `This reverts commit <sha>` or by a subject that quotes the original
+(`Revert "..."`); a reverted commit inside a merged branch counts against the merge. It prints:
+
+- how often each risk level was reverted, with the counts behind each rate;
+- the same group sizes filled with the largest changes first. Large changes are reverted more
+  often whatever they contain, so this is the line a risk level has to beat;
+- the rate for each layer and each kind of finding;
+- the brief's size against the diff.
+
+`--since <date>` takes a window instead of a count (both together: the newest `<n>` since then),
+`--head <ref>` scores another branch, and `--out changes.tsv` writes one line per change for a
+spreadsheet. A revert is the only failure git records, so a change that was fixed forward counts
+as fine, and a few hundred changes hold only a handful of reverts: read the counts, not only the
+rates. For a year of history, `--sample 10` scores every reverted change and one in ten of the
+others (each of which then counts ten times), which keeps every revert for a tenth of the time.
+
+### What it said about eight public repositories
+
+`bench/backtest.sh` ran this on every change that landed in Django, Rails, Home Assistant, Flutter,
+Grafana, Next.js, Kubernetes and Kafka between September 2025 and December 2026: 68,756 changes,
+of which 411 (0.60%) were later reverted. Every reverted change was scored and one in ten of the
+others, so the reverted counts below are exact and the change counts are estimates from that
+sample. The list of repositories was fixed before any result was seen.
+
+| | Changes | Reverted | Rate |
+| --- | --: | --: | --: |
+| Critical | 971 | 11 | 1.13% |
+| High | 12,210 | 100 | 0.82% |
+| Medium | 2,986 | 26 | 0.87% |
+| Low | 52,524 | 274 | 0.52% |
+
+**The risk level does not tell you which changes will be reverted.** Critical and High changes
+were reverted 1.6 times as often as Low ones. Ranking the same changes by lines changed alone, in
+groups of the same sizes, separates them 2.1 times, and nearly all of that is one repository:
+Flutter, where a bot reverts whatever breaks the build and large changes break it most (7.0 times;
+between 0 and 1.9 in the other seven). Without Flutter the level does better than size, 1.9 times
+against 1.6, and still falls short of two. The fact that comes closest is how many unchanged files
+a change reaches: ranked by that alone, the same groups separate 2.4 times without Flutter.
+
+What the tables do show:
+
+- A change to documents and assets only was reverted a third as often as the rest (4 of 2,474).
+- A change that reaches five or more unchanged files was reverted twice as often as one that
+  reaches fewer; one with no test file changed, about half as often as one with tests.
+- `secret` findings were on about 130 changes and none was reverted. The first run had them on
+  about 600: some 470 were one false positive, a translation key that names a password, which is
+  fixed and not in these tables.
+- Findings such as `untested-blast-radius` and `breaking-change` were no more common on reverted
+  changes than size alone explains.
+
+So read a finding as something specific to look at, not as a forecast, and do not use the level to
+decide how much review a change gets. A revert is also a narrow measure: a change that was fixed
+forward, or a secret that leaked, never shows up as one.
 
 ## Languages and frameworks
 
@@ -346,6 +423,13 @@ against). The extension is tested against a stand-in for the VS Code API
 
 ## Limits
 
+- Documents and assets (Markdown, text, images, fonts, PDFs) are their own layer. Four or more of
+  them added, changed or deleted in one directory are one line with a count; binary files say
+  `binary`, not `+0/-0`. Agent instruction files (`CLAUDE.md`, `AGENTS.md`, skills, prompts) and
+  everything under `.github/` are still read as configuration.
+- A package's own module (`__init__.py`, `index.ts`, `mod.rs`) is imported from inside the package
+  without naming it (`from . import x`, `from '..'`): files up to two directories below it are
+  checked for such imports.
 - The brief summarizes low-risk files instead of showing them. It cannot judge logic: an agent that
   needs to review a summarized file's behavior must read that file's hunks.
 - Changed files inside `node_modules`, `vendor`, `dist`, `build`, `target`, `.next` or

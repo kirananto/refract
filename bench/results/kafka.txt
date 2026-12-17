@@ -1,0 +1,39 @@
+BACKTEST d30acd140881fa35d836ebca07097a63149b0bf4: 2724 changes landed 2025-09-03 to 2026-12-17; 6 were later reverted (0.2%)
+left out: 7 reverts and first commits, 0 changes that could not be read
+scored: 277 changes, every reverted one and 1 in 10 of the others; each of those counts 10 times below
+
+by refract's risk level
+  level      changes  reverted    rate
+  CRITICAL       170         0    0.0%
+  HIGH           580         0    0.0%
+  MEDIUM         180         0    0.0%
+  LOW           1786         6    0.3%
+  CRITICAL and HIGH changes were reverted 0.0x as often as LOW ones
+
+by lines changed alone (groups of the same sizes, largest changes first)
+  group      changes  reverted    rate
+  1              170         0    0.0%
+  2              580         0    0.0%
+  3              181         1    0.6%
+  4             1785         5    0.3%
+  the largest changes (groups 1 and 2) were reverted 0.0x as often as the smallest (group 4)
+
+what was on the changes
+  fact                         changes  reverted    rate
+  no test files changed            832         2    0.2%
+  test files changed              1884         4    0.2%
+  docs and assets only             170         0    0.0%
+  reaches 5+ unchanged files      1794         4    0.2%
+  reaches no unchanged file        772         2    0.3%
+  touches API/Routes                92         2    2.2%
+  touches Auth/Security            191         1    0.5%
+  touches Data/Schema               61         1    1.6%
+  touches Core Logic              1935         5    0.3%
+  touches Infra/Config              91         1    1.1%
+  touches Tests                   1884         4    0.2%
+  touches Docs and assets          320         0    0.0%
+  finding: breaking-change         550         0    0.0%
+  finding: no-tests                 60         0    0.0%
+  finding: untested-blast-radius     410         0    0.0%
+
+brief against diff: 16454342 tokens of diff, 2295420 of brief (-86%), at four bytes a token

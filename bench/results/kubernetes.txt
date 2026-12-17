@@ -1,0 +1,41 @@
+BACKTEST 8cd3ebf09a7fbdaa72abe0d8c60f16dc01ebd6c0: 4561 changes landed 2025-08-31 to 2026-12-17; 29 were later reverted (0.6%)
+left out: 27 reverts and first commits, 0 changes that could not be read
+scored: 483 changes, every reverted one and 1 in 10 of the others; each of those counts 10 times below
+
+by refract's risk level
+  level      changes  reverted    rate
+  CRITICAL        80         0    0.0%
+  HIGH           700        10    1.4%
+  MEDIUM         312         2    0.6%
+  LOW           3477        17    0.5%
+  CRITICAL and HIGH changes were reverted 2.6x as often as LOW ones
+
+by lines changed alone (groups of the same sizes, largest changes first)
+  group      changes  reverted    rate
+  1               80         0    0.0%
+  2              706         6    0.8%
+  3              314         4    1.3%
+  4             3469        19    0.5%
+  the largest changes (groups 1 and 2) were reverted 1.4x as often as the smallest (group 4)
+
+what was on the changes
+  fact                         changes  reverted    rate
+  no test files changed           1067         7    0.7%
+  test files changed              3502        22    0.6%
+  docs and assets only             100         0    0.0%
+  reaches 5+ unchanged files      3035        25    0.8%
+  reaches no unchanged file       1184         4    0.3%
+  touches API/Routes               933         3    0.3%
+  touches Auth/Security            201         1    0.5%
+  touches Data/Schema              130         0    0.0%
+  touches Core Logic              2993        23    0.8%
+  touches Infra/Config             556         6    1.1%
+  touches Tests                   3502        22    0.6%
+  touches Docs and assets          131         1    0.8%
+  finding: breaking-change         494         4    0.8%
+  finding: new-dependency           31         1    3.2%
+  finding: no-tests                110         0    0.0%
+  finding: secret                   10         0    0.0%
+  finding: untested-blast-radius     577         7    1.2%
+
+brief against diff: 39972419 tokens of diff, 3190364 of brief (-92%), at four bytes a token

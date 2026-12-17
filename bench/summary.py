@@ -59,6 +59,8 @@ def add(a, b):
 def main():
     repos = {}
     for path in sorted(RESULTS.glob("*.tsv")):
+        if path.name == "timing.tsv":
+            continue
         with path.open(newline="") as f:
             rows = list(csv.DictReader(f, delimiter="\t"))
         for r in rows:
@@ -141,7 +143,7 @@ def main():
     if timing.exists():
         with timing.open(newline="") as f:
             runs = list(csv.DictReader(f, delimiter="\t"))
-        out += ["", "## Time for one run", "", "`refract --base <sha>^ --head <sha> --format agent`, one at a time on an idle machine, for every", "20th change (`bench/timing.sh`). Seconds.", "", "| Repository | Runs | Median | Mean | 9 in 10 under | Slowest |", "| --- | --: | --: | --: | --: | --: |"]
+        out += ["", "## Time for one run", "", "`refract --base <sha>^ --head <sha> --format agent`, one at a time on an idle machine, for every", "20th of the newest 2,000 changes (`bench/timing.sh`). Seconds.", "", "| Repository | Runs | Median | Mean | 9 in 10 under | Slowest |", "| --- | --: | --: | --: | --: | --: |"]
 
         def line(name, seconds):
             seconds = sorted(seconds)
