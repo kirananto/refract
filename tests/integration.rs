@@ -4,6 +4,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+/// A path that discards what is written to it.
+const NULL: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 struct Repo {
     dir: PathBuf,
 }
@@ -352,7 +355,7 @@ fn fail_on_passes_below_the_threshold() {
     r.write("package.json", "{\n  \"dependencies\": {\n    \"express\": \"^4\",\n    \"left-padx\": \"1.0.0\"\n  }\n}\n");
     r.commit("add a package");
     // Only a Medium finding (new dependency).
-    let code = |sev: &str| r.refract(&["--base", "HEAD~1", "--head", "HEAD", "--out", "/dev/null", "--fail-on", sev]).status.code();
+    let code = |sev: &str| r.refract(&["--base", "HEAD~1", "--head", "HEAD", "--out", NULL, "--fail-on", sev]).status.code();
     assert_eq!(code("critical"), Some(0));
     assert_eq!(code("HIGH"), Some(0));
     assert_eq!(code("medium"), Some(1));
@@ -374,7 +377,7 @@ fn inline_comments_accept_the_named_findings() {
     assert!(issue(&b, "secret", "src/keys.ts:3"), "a comment naming another category must not accept it: {b}");
     assert!(b.contains("\nACCEPTED ") && b.contains("- CRITICAL secret src/keys.ts:2 (refract-ignore comment)"), "{b}");
     assert!(b.starts_with("REFRACT BRIEF HEAD~1..HEAD risk=HIGH"), "accepted findings do not count: {b}");
-    let gate = r.refract(&[&args[..], &["--out", "/dev/null", "--fail-on", "critical"]].concat());
+    let gate = r.refract(&[&args[..], &["--out", NULL, "--fail-on", "critical"]].concat());
     assert_eq!(gate.status.code(), Some(0));
     let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
     assert!(md.contains("1 accepted issue (not counted in the risk)") && md.contains("| refract-ignore comment |"), "{md}");
