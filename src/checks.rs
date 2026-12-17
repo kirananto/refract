@@ -193,7 +193,10 @@ fn unauth_routes(f: &FileChange, add: &mut Add) {
         let depth = |l: &str| l.len() - l.trim_start().len();
         let router_guard = lines[..i].iter().any(|l| {
             let (t, low) = (l.trim_start(), l.to_ascii_lowercase());
-            (low.contains(".use(") || low.contains(".group(") || ((t.starts_with('@') || t.starts_with('[')) && depth(l) < depth(lines[i])))
+            // Laravel `Route::middleware('auth')->group(function () {`: routes inside are indented.
+            let enclosing = depth(l) < depth(lines[i]);
+            let laravel_group = (low.contains("->group(") || low.contains("::group(")) && enclosing;
+            (low.contains(".use(") || low.contains(".group(") || laravel_group || ((t.starts_with('@') || t.starts_with('[')) && enclosing))
                 && has_auth(&low)
         });
         // An explicit opt-out (`[AllowAnonymous]`, `@PermitAll`) overrides class-level guards.
@@ -212,7 +215,7 @@ fn unauth_routes(f: &FileChange, add: &mut Add) {
 
 /// The route registration call on line `i` when it passes more arguments after the path
 /// (middleware, handler): from the line start to the call's closing parenthesis, plus any
-/// chained calls (`.RequireAuthorization()`) on that line and on `.`-continuation lines.
+/// chained calls (`.RequireAuthorization()`, `->middleware()`) on that line and on continuation lines.
 fn route_call(lines: &[&str], i: usize, path: &str) -> Option<String> {
     let l = lines[i];
     let t = l.trim_start();
@@ -247,7 +250,8 @@ fn route_call(lines: &[&str], i: usize, path: &str) -> Option<String> {
                     if depth == 0 {
                         // The whole line: chained calls after the parenthesis count too.
                         text.push_str(line);
-                        let chained = lines[j + 1..].iter().take_while(|n| n.trim_start().starts_with('.'));
+                        // `.RequireAuthorization()`, PHP `->middleware('auth')`.
+                        let chained = lines[j + 1..].iter().take_while(|n| n.trim_start().starts_with(['.', '-']));
                         for n in chained {
                             text.push('\n');
                             text.push_str(n);

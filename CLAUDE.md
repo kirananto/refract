@@ -99,7 +99,7 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | --- | --- |
 | `src/main.rs` | Arg parsing, orchestration |
 | `src/git.rs` | `git` invocations: base detection, diff, file contents |
-| `src/parser.rs` | Line-based lexical parser for TS/JS, Python, Rust, Go, Java, Kotlin, C#: imports + exported symbols |
+| `src/parser.rs` | Line-based lexical parser for TS/JS, Python, Rust, Go, Java, Kotlin, C#, PHP: imports + exported symbols |
 | `src/graph.rs` | Repo walk, reverse-import map, blast radius, cycles, layer classification |
 | `src/report.rs` | Orchestration: diff → file changes → graph → findings → `Report` |
 | `src/checks.rs` | Security / regression findings and the overall risk score |
@@ -116,7 +116,7 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
   by line. Keep it that way unless a test shows a real miss.
 - "Callers" means files that import the changed module and mention the symbol
   by name.
-- Cycle detection skips Rust, Java, Kotlin and C# (module/class cycles are legal).
+- Cycle detection skips Rust, Java, Kotlin, C# and PHP (module/class cycles are legal).
 - Java/Kotlin packages map to directories; same-package classes need no import,
   so `pkg::` edges come from the file naming a sibling class or declaration.
 - C# `using`/`ns::` edges go to parsed files declaring that namespace whose

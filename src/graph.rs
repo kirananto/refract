@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::git;
+use crate::json::{self, Json};
 use crate::parser::{self, Lang, Parsed};
 use crate::workspace::Workspace;
 
@@ -43,6 +44,10 @@ pub struct Graph {
     /// Java/Kotlin files by file stem and by directory name, for package lookups.
     jvm_by_stem: BTreeMap<String, Vec<String>>,
     jvm_by_dir: BTreeMap<String, Vec<String>>,
+    /// PHP files by file stem (class name), and composer.json PSR-4 roots (namespace prefix
+    /// with its trailing `\`, directory).
+    php_by_stem: BTreeMap<String, Vec<String>>,
+    php_psr4: Vec<(String, String)>,
     /// tsconfig `paths` aliases and monorepo package names.
     ws: Workspace,
 }
@@ -56,6 +61,7 @@ fn importer_specs(lang: Lang) -> &'static [&'static str] {
         Lang::Go => &["*.go"],
         Lang::Java | Lang::Kt => &["*.java", "*.kt"],
         Lang::Cs => &["*.cs"],
+        Lang::Php => &["*.php"],
     }
 }
 
@@ -73,9 +79,30 @@ impl Graph {
         let ws_files: Vec<String> = Workspace::files(&paths).into_iter().filter(|p| !skipped(p)).collect();
         let ws_texts = read_many(root, source, &ws_files);
         g.ws = Workspace::load(ws_files.into_iter().zip(ws_texts).filter_map(|(p, t)| Some((p, t?))).collect());
+        let composer: Vec<String> = paths.iter().filter(|p| (*p == "composer.json" || p.ends_with("/composer.json")) && !skipped(p)).cloned().collect();
+        for (p, text) in composer.iter().zip(read_many(root, source, &composer)) {
+            let Some(v) = text.as_deref().and_then(json::parse) else { continue };
+            for section in ["autoload", "autoload-dev"] {
+                let Some(Json::Obj(map)) = v.get(section).and_then(|a| a.get("psr-4")) else { continue };
+                for (prefix, dirs) in map {
+                    let dirs: Vec<&str> = match dirs {
+                        Json::Str(d) => vec![d.as_str()],
+                        Json::Arr(a) => a.iter().filter_map(Json::as_str).collect(),
+                        _ => Vec::new(),
+                    };
+                    for d in dirs {
+                        g.php_psr4.push((prefix.clone(), join(parent(p), d)));
+                    }
+                }
+            }
+        }
         g.paths = paths.into_iter().filter(|p| Lang::of(p).is_some() && !skipped(p)).collect();
         g.paths.extend(changed.keys().filter(|p| Lang::of(p).is_some()).cloned());
         for p in &g.paths {
+            if Lang::of(p) == Some(Lang::Php) {
+                let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
+                g.php_by_stem.entry(stem.to_string()).or_default().push(p.clone());
+            }
             if matches!(Lang::of(p), Some(Lang::Java | Lang::Kt)) {
                 let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
                 g.jvm_by_stem.entry(stem.to_string()).or_default().push(p.clone());
@@ -250,6 +277,7 @@ impl Graph {
             }
             Lang::Java | Lang::Kt => self.resolve_jvm(from, spec),
             Lang::Cs => self.resolve_cs(from, spec),
+            Lang::Php => self.resolve_php(from, spec),
             Lang::Go if spec == "pkg::" => {
                 // A same-package test: the package's files whose declarations it names.
                 let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
@@ -362,6 +390,43 @@ impl Graph {
         cs_nodes().filter(|(_, n)| ns_of(n) == outer && types(n).iter().any(|t| t == ty)).map(|(p, _)| p.clone()).collect()
     }
 
+    /// PHP: `use A\B\C` is the class file composer's PSR-4 map gives, or else a file `C.php`
+    /// whose directories end with the namespace's trailing segments (`App\Models\User` →
+    /// `app/Models/User.php`). `ns::` stands for classes of the file's own namespace (its
+    /// directory), which need no `use`: those it names.
+    fn resolve_php(&self, from: &str, spec: &str) -> Vec<String> {
+        if spec.starts_with("ns::") {
+            let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+            let dir = parent(from);
+            return self
+                .php_by_stem
+                .iter()
+                .filter(|(stem, _)| mentions(content, stem))
+                .flat_map(|(_, ps)| ps.iter().filter(|p| parent(p) == dir && p.as_str() != from).cloned())
+                .collect();
+        }
+        for (prefix, dir) in &self.php_psr4 {
+            if let Some(rest) = spec.strip_prefix(prefix.as_str()) {
+                let p = join(dir, &format!("{}.php", rest.replace('\\', "/")));
+                if self.paths.contains(&p) {
+                    return vec![p];
+                }
+            }
+        }
+        let segs: Vec<&str> = spec.split('\\').filter(|s| !s.is_empty()).collect();
+        let Some((class, ns)) = segs.split_last() else { return vec![] };
+        let files = self.php_by_stem.get(*class).into_iter().flatten();
+        // Longest namespace tail first; at least the innermost namespace must match a directory.
+        for k in 0..ns.len() {
+            let tail = format!("{}/{class}.php", ns[k..].join("/"));
+            let hits: Vec<String> = files.clone().filter(|p| *p == &tail || p.ends_with(&format!("/{tail}"))).cloned().collect();
+            if !hits.is_empty() {
+                return hits;
+            }
+        }
+        vec![]
+    }
+
     /// The share of source files that are tests, by path.
     pub fn test_share(&self) -> f64 {
         let tests = self.paths.iter().filter(|p| classify(p, &Parsed::default()) == Layer::Tests).count();
@@ -410,13 +475,13 @@ impl Graph {
     }
 
     /// Cycles closed by an import edge that `changed` files did not have at the base
-    /// (`changed` pairs each file with its base-version dependencies). Rust, Java, Kotlin and C#
-    /// are skipped: modules and classes may reference each other freely.
+    /// (`changed` pairs each file with its base-version dependencies). Rust, Java, Kotlin, C# and
+    /// PHP are skipped: modules and classes may reference each other freely.
     pub fn new_cycles(&self, changed: &[(String, BTreeSet<String>)]) -> Vec<Vec<String>> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
         for (f, base_deps) in changed {
-            if matches!(Lang::of(f), None | Some(Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs)) {
+            if matches!(Lang::of(f), None | Some(Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs | Lang::Php)) {
                 continue;
             }
             for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t)) {
@@ -490,11 +555,11 @@ fn read_many(root: &Path, source: git::Source, paths: &[String]) -> Vec<Option<S
 }
 
 /// Whether a module name appears where the parser looks for imports: a quoted specifier
-/// (TS/JS, Go), or an `import`/`from` statement (Python); Rust, Java, Kotlin and C# files always
+/// (TS/JS, Go), or an `import`/`from` statement (Python); Rust, Java, Kotlin, C# and PHP files always
 /// pass. A cheap test that skips parsing most `git grep` hits.
 fn may_import(lang: Lang, text: &str, names: &[&str]) -> bool {
     // Rust `use` lists span lines; Java/Kotlin/C# use same-package classes without importing them.
-    if matches!(lang, Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs) {
+    if matches!(lang, Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs | Lang::Php) {
         return true;
     }
     text.lines().any(|l| {
@@ -607,7 +672,7 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
         || file.contains(".spec.")
         || file.starts_with("test_")
         || stem.ends_with("_test")
-        || (matches!(ext, "java" | "kt" | "cs") && (stem.ends_with("test") || stem.ends_with("tests")))
+        || (matches!(ext, "java" | "kt" | "cs" | "php") && (stem.ends_with("test") || stem.ends_with("tests")))
         || dirs.iter().any(|d| d.ends_with(".tests") || d.ends_with(".test"))
     {
         Layer::Tests

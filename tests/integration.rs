@@ -665,6 +665,41 @@ fn route_guards_do_not_leak_to_neighbouring_routes() {
     assert!(!b.contains("POST /purge") && !b.contains("POST /reindex"), "group- and router-level guards: {b}");
 }
 
+/// A Laravel app: PSR-4 autoloading from composer.json, a same-namespace caller with no `use`,
+/// a PHPUnit test, and routes inside an `auth` middleware group, chained `->middleware`, or neither.
+#[test]
+fn php_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("laravel");
+    r.write("composer.json", "{\n  \"autoload\": { \"psr-4\": { \"App\\\\\": \"app/\" } },\n  \"autoload-dev\": { \"psr-4\": { \"Tests\\\\\": \"tests/\" } }\n}\n");
+    let calc = |params: &str| format!("<?php\n\nnamespace App\\Services;\n\nclass PriceCalculator\n{{\n    public static function total({params}): int\n    {{\n        return $cents * 2;\n    }}\n}}\n");
+    r.write("app/Services/PriceCalculator.php", &calc("int $cents"));
+    r.write("app/Services/Discounts.php", "<?php\n\nnamespace App\\Services;\n\nclass Discounts\n{\n    public function apply(int $c): int\n    {\n        return PriceCalculator::total($c) - 1;\n    }\n}\n");
+    r.write("app/Http/Controllers/OrderController.php", "<?php\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Services\\PriceCalculator;\n\nclass OrderController extends Controller\n{\n    public function charge(int $c): int\n    {\n        return PriceCalculator::total($c);\n    }\n}\n");
+    r.write("tests/Unit/PriceCalculatorTest.php", "<?php\n\nnamespace Tests\\Unit;\n\nuse App\\Services\\PriceCalculator;\n\nclass PriceCalculatorTest extends TestCase\n{\n    public function test_total(): void\n    {\n        $this->assertSame(4, PriceCalculator::total(2));\n    }\n}\n");
+    let routes = |inner: &str, outer: &str| {
+        format!("<?php\n\nuse App\\Http\\Controllers\\OrderController;\n\nRoute::middleware('auth')->group(function () {{\n    Route::get('/orders', [OrderController::class, 'index']);\n{inner}}});\n{outer}")
+    };
+    r.write("routes/web.php", &routes("", ""));
+    r.commit("base");
+    r.write("app/Services/PriceCalculator.php", &calc("int $cents, string $currency"));
+    r.write(
+        "routes/web.php",
+        &routes(
+            "    Route::post('/orders/{id}/refund', [OrderController::class, 'refund']);\n",
+            "Route::delete('/cache', [CacheController::class, 'clear']);\nRoute::post('/export', [ExportController::class, 'run'])\n    ->middleware('auth');\n",
+        ),
+    );
+    r.commit("feature");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "breaking-change", "PriceCalculator.total signature changed (cents) → (cents, currency) but 3 callers not updated"), "{b}");
+    for caller in ["app/Services/Discounts.php:9", "app/Http/Controllers/OrderController.php:11", "tests/Unit/PriceCalculatorTest.php:11"] {
+        assert!(b.contains(caller), "caller {caller} missing: {b}");
+    }
+    assert!(b.contains("| 4 dependents | tests: PriceCalculatorTest.php |") && b.contains("| 3 unchanged dependents |"), "{b}");
+    assert!(issue(&b, "unauth-route", "DELETE /cache"), "{b}");
+    assert!(!b.contains("POST /orders/{id}/refund") && !b.contains("POST /export"), "group and chained middleware guard them: {b}");
+}
+
 #[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");

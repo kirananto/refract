@@ -15,6 +15,7 @@ pub enum Lang {
     Java,
     Kt,
     Cs,
+    Php,
 }
 
 impl Lang {
@@ -28,6 +29,7 @@ impl Lang {
             "java" => Some(Lang::Java),
             "kt" => Some(Lang::Kt),
             "cs" => Some(Lang::Cs),
+            "php" => Some(Lang::Php),
             _ => None,
         }
     }
@@ -97,12 +99,13 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
         Lang::Go => go_imports(&lines),
         Lang::Java | Lang::Kt => jvm_imports(&lines),
         Lang::Cs => cs_imports(&lines),
+        Lang::Php => php_imports(&lines),
     };
     // Go tests in the package's own directory use it without importing it.
     if lang == Lang::Go && path.ends_with("_test.go") {
         imports.push("pkg::".to_string());
     }
-    let jvm = matches!(lang, Lang::Java | Lang::Kt | Lang::Cs);
+    let jvm = matches!(lang, Lang::Java | Lang::Kt | Lang::Cs | Lang::Php);
     // Brace depth at the start of each line: class members are declared at depth 1. A C# block
     // `namespace X { ... }` does not count as a level.
     let depths: Vec<i32> = if jvm {
@@ -132,6 +135,7 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
             Lang::Rs => rs_decl(lines[i], &mut impl_ty),
             Lang::Go => go_decl(lines[i]),
             Lang::Java | Lang::Kt | Lang::Cs => jvm_decl(lang, lines[i], depths[i], &mut impl_ty),
+            Lang::Php => php_decl(lines[i], depths[i], &mut impl_ty),
         };
         let Some((mut kind, name)) = decl else { continue };
         let (mut sig, end) = extent(lang, &lines, i);
@@ -147,7 +151,11 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
     }
     let mut routes = find_routes(&lines);
     if jvm {
-        let extra = if lang == Lang::Cs { cs_routes(&lines) } else { jvm_routes(&lines) };
+        let extra = match lang {
+            Lang::Cs => cs_routes(&lines),
+            Lang::Php => php_routes(&lines),
+            _ => jvm_routes(&lines),
+        };
         for r in extra {
             if !routes.contains(&r) {
                 routes.push(r);
@@ -258,7 +266,11 @@ pub fn short_params(sig: &str) -> String {
             _ if p.starts_with('{') => p.split(':').next().unwrap_or(p).trim(),
             // Go writes `name Type`; Java and C-likes write `Type name`.
             _ if sig.starts_with("func") => p.split_whitespace().next().unwrap_or(p),
-            _ => p.split_whitespace().last().unwrap_or(p),
+            _ => {
+                let w = p.split_whitespace().last().unwrap_or(p);
+                // PHP: `int &$a`, `...$rest`.
+                if w.contains('$') { w.trim_start_matches(['&', '.', '$']) } else { w }
+            }
         })
         .collect();
     format!("({})", names.join(", "))
@@ -596,6 +608,40 @@ fn without_expr_body(sig: &str) -> &str {
     sig
 }
 
+/// PHP: classes, interfaces, traits and enums, top-level functions, and members of the current
+/// type (`Type.method`) unless private or protected (PHP methods are public by default).
+fn php_decl(line: &str, depth: i32, cls: &mut Option<String>) -> Option<(&'static str, String)> {
+    if depth > 1 {
+        return None;
+    }
+    let mut t = line.trim();
+    while t.starts_with("#[") {
+        t = t[t.find(']')? + 1..].trim_start();
+    }
+    let mut mods = Vec::new();
+    while let Some(w) = t.split_whitespace().next().filter(|w| ["public", "protected", "private", "static", "final", "abstract", "readonly"].contains(w)) {
+        mods.push(w);
+        t = t[w.len()..].trim_start();
+    }
+    const TYPES: [(&str, &str); 4] = [("class ", "class"), ("interface ", "interface"), ("trait ", "trait"), ("enum ", "enum")];
+    if depth == 0 {
+        if let Some((kind, rest)) = TYPES.iter().find_map(|(p, k)| t.strip_prefix(p).map(|r| (*k, r))) {
+            let name = ident(rest.trim_start());
+            *cls = Some(name.to_string());
+            return (!name.is_empty()).then(|| (kind, name.to_string()));
+        }
+    }
+    let name = ident(t.strip_prefix("function ")?.trim_start().trim_start_matches('&'));
+    if name.is_empty() {
+        return None;
+    }
+    if depth == 0 {
+        return Some(("fn", name.to_string()));
+    }
+    let owner = cls.as_deref()?;
+    (!mods.contains(&"private") && !mods.contains(&"protected") && !name.starts_with("__")).then(|| ("method", format!("{owner}.{name}")))
+}
+
 // ---------------------------------------------------------------- extents
 
 /// Strips string contents and comments so brackets can be counted.
@@ -638,6 +684,8 @@ impl Lex {
                     i += 1;
                 }
                 '#' if lang == Lang::Py => break,
+                // PHP: `#` comments, but `#[Attribute]` is code.
+                '#' if lang == Lang::Php && next != Some('[') => break,
                 '`' if matches!(lang, Lang::Ts | Lang::Go) => self.tmpl = true,
                 // Rust: a quote is a lifetime unless it closes a one-char literal.
                 '\'' if lang == Lang::Rs => {
@@ -924,6 +972,44 @@ fn jvm_imports(lines: &[&str]) -> Vec<String> {
     out
 }
 
+/// `use A\B\C;`, `use A\B\{C, D as E};`, `use function A\f;`, plus `ns::<namespace>` for the
+/// file's own namespace, whose classes need no `use`. Closure `use ($x)` is not an import.
+fn php_imports(lines: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for l in lines {
+        let t = l.trim();
+        if let Some(r) = t.strip_prefix("namespace ") {
+            out.push(format!("ns::{}", r.trim_end_matches(['{', ';', ' ']).trim()));
+        } else if let Some(r) = t.strip_prefix("use ") {
+            if !t.ends_with(';') || r.starts_with('(') {
+                continue;
+            }
+            let r = r.strip_prefix("function ").or_else(|| r.strip_prefix("const ")).unwrap_or(r).trim_end_matches(';');
+            let mut push = |spec: &str| {
+                let spec = spec.split(" as ").next().unwrap_or(spec).trim().trim_start_matches('\\');
+                if !spec.is_empty() {
+                    out.push(spec.to_string());
+                }
+            };
+            match (r.find('{'), r.rfind('}')) {
+                (Some(open), Some(close)) if open < close => {
+                    let prefix = &r[..open];
+                    for part in r[open + 1..close].split(',') {
+                        push(&format!("{prefix}{}", part.trim()));
+                    }
+                }
+                _ => r.split(',').for_each(&mut push),
+            }
+        }
+    }
+    if !out.iter().any(|i| i.starts_with("ns::")) {
+        out.push("ns::".to_string());
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// `using A.B;`, `global using`, `using static A.B.C;`, `using X = A.B.C;`, plus `ns::<namespace>`
 /// for the file's own namespace, whose types need no `using`.
 fn cs_imports(lines: &[&str]) -> Vec<String> {
@@ -1099,6 +1185,30 @@ fn cs_routes(lines: &[&str]) -> Vec<Route> {
     out
 }
 
+/// Laravel `Route::post('/x', ...)` (and `Route::match`/`any`). Symfony `#[Route]` attributes
+/// are found by the generic scan.
+fn php_routes(lines: &[&str]) -> Vec<Route> {
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        for (at, _) in line.match_indices("Route::") {
+            let rest = &line[at + 7..];
+            let word = ident(rest);
+            let method = match word {
+                "any" | "match" => "ANY".to_string(),
+                w if VERBS.contains(&w) => w.to_ascii_uppercase(),
+                _ => continue,
+            };
+            let args = rest[word.len()..].trim_start().strip_prefix('(').unwrap_or("");
+            // `Route::match(['get', 'post'], '/x', ...)`: the path is the first string after the list.
+            let args = if word == "match" { args.split_once(']').map_or("", |(_, r)| r.trim_start_matches([',', ' '])) } else { args };
+            let Some(q) = args.chars().next().filter(|c| matches!(c, '\'' | '"')) else { continue };
+            let Some(end) = args[1..].find(q) else { continue };
+            out.push(Route { method, path: format!("/{}", args[1..1 + end].trim_start_matches('/')), line: i + 1 });
+        }
+    }
+    out
+}
+
 fn receiver(before: &str) -> &str {
     let start = before
         .char_indices()
@@ -1226,6 +1336,21 @@ mod tests {
         assert_eq!(routes, vec![("POST", "/api/Orders/{id}/refund"), ("GET", "/api/Orders")]);
         let minimal = parse(Lang::Cs, "Program.cs", "var app = builder.Build();\napp.MapPost(\"/orders\", Create).RequireAuthorization();\n");
         assert_eq!(minimal.routes, vec![Route { method: "POST".into(), path: "/orders".into(), line: 2 }]);
+    }
+
+    #[test]
+    fn php() {
+        let src = "<?php\n\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\{User, Order as O};\nuse function App\\Support\\money;\nuse Illuminate\\Http\\Request;\n\n\
+            #[Attribute]\nfinal class OrderController extends Controller\n{\n    public function refund(Request $request, int &$id = 0): JsonResponse\n    {\n\
+            $f = function () use ($id) { return $id; };\n        return response()->json([]); # done\n    }\n\n    function index() {}\n\
+            private function helper() {}\n    public function __construct() {}\n}\n\nfunction format_money(float $amount): string { return ''; }\n";
+        let p = parse(Lang::Php, "app/Http/Controllers/OrderController.php", src);
+        assert_eq!(p.imports, vec!["App\\Models\\Order", "App\\Models\\User", "App\\Support\\money", "Illuminate\\Http\\Request", "ns::App\\Http\\Controllers"]);
+        assert_eq!(names(&p), vec!["OrderController", "OrderController.refund", "OrderController.index", "format_money"]);
+        assert_eq!(p.symbols[1].sig, "public function refund(Request $request, int &$id = 0): JsonResponse");
+        assert_eq!(short_params(&p.symbols[1].sig), "(request, id)");
+        let routes = parse(Lang::Php, "routes/web.php", "<?php\nRoute::get('/orders', [OrderController::class, 'index']);\nRoute::match(['get', 'post'], 'refund/{id}', $h);\nRoute::resource('photos', P::class);\n").routes;
+        assert_eq!(routes, vec![Route { method: "GET".into(), path: "/orders".into(), line: 2 }, Route { method: "ANY".into(), path: "/refund/{id}".into(), line: 3 }]);
     }
 
     #[test]
