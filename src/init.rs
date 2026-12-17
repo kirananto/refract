@@ -1,4 +1,5 @@
-//! `refract init [--ci [--sarif]]`: scaffolds the Agent Skill and, optionally, a GitHub Action.
+//! `refract init [--ci[=<host>] [--sarif]] [--hook]`: scaffolds the Agent Skill and, optionally,
+//! the CI configuration for GitHub, GitLab or Bitbucket and a `pre-push` hook.
 
 use std::env;
 use std::fs;
@@ -143,17 +144,139 @@ const SARIF_STEPS: &str = r#"      # Findings appear as annotations on the chang
 
 "#;
 
+/// GitLab keeps one `.gitlab-ci.yml`, so the job lives in its own file to be included.
+const GITLAB: &str = r#"# Written by `refract init --ci=gitlab`. Include it from .gitlab-ci.yml:
+#
+#   include:
+#     - local: .gitlab/ci/refract.yml
+#
+# On each merge request pipeline it keeps the HTML report as an artifact, linked from the merge
+# request, and fails when an issue is Critical (set the REFRACT_FAIL_ON CI/CD variable to high
+# or medium to be stricter).
+#
+# To also post the report as a merge request note, add a project access token with the `api`
+# scope as the masked CI/CD variable REFRACT_GITLAB_TOKEN. The note is updated on later pipelines.
+refract:
+  stage: test
+  image: alpine:3
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: 0
+    REFRACT_VERSION: v{VERSION}
+  before_script:
+    - apk add --no-cache curl git >/dev/null
+    # Downloads the prebuilt binary for this refract version and checks its SHA-256.
+    - curl -fsSL "https://raw.githubusercontent.com/{REPO}/$REFRACT_VERSION/install.sh" | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+  script:
+    - BASE="$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+    - refract --base "$BASE" --head HEAD --format html --out refract.html
+    - refract --base "$BASE" --head HEAD --format github-md --out refract.md
+    - |
+      if [ -n "$REFRACT_GITLAB_TOKEN" ]; then
+        api="$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes"
+        # The first line marks the note as refract's; Markdown does not render it.
+        { echo '[//]: # (refract)'; echo; cat refract.md; } > note.md
+        # The note an earlier pipeline left, if any: in the API's JSON its id comes just before its body.
+        id=$(curl -fsS -H "PRIVATE-TOKEN: $REFRACT_GITLAB_TOKEN" "$api?sort=desc&per_page=100" | tr '{' '\n' | grep -F '"body":"[//]: # (refract)' | sed -n 's/^"id":\([0-9]*\),.*/\1/p' | head -n 1)
+        if [ -n "$id" ]; then
+          curl -fsS -o /dev/null -X PUT -H "PRIVATE-TOKEN: $REFRACT_GITLAB_TOKEN" --data-urlencode "body@note.md" "$api/$id" || echo "refract: could not update the merge request note"
+        else
+          curl -fsS -o /dev/null -H "PRIVATE-TOKEN: $REFRACT_GITLAB_TOKEN" --data-urlencode "body@note.md" "$api" || echo "refract: could not post the merge request note"
+        fi
+      fi
+    # Fails the job when an issue reaches the threshold.
+    - refract --base "$BASE" --head HEAD --format agent --out /dev/null --fail-on "${REFRACT_FAIL_ON:-critical}"
+  artifacts:
+    when: always
+    expose_as: refract report
+    paths:
+      - refract.html
+"#;
+
+/// Written only when the repository has no `.gitlab-ci.yml` yet.
+const GITLAB_ROOT: &str = "include:\n  - local: .gitlab/ci/refract.yml\n";
+
+/// Bitbucket Cloud renders neither Mermaid nor HTML in comments, so the comment is the brief.
+const BITBUCKET: &str = r#"# Written by `refract init --ci=bitbucket`.
+#
+# On each pull request it keeps the HTML report as an artifact and fails when an issue is
+# Critical (set the REFRACT_FAIL_ON repository variable to high or medium to be stricter).
+#
+# To also post the brief as a pull request comment, add a repository access token with the
+# pull request write scope as the secured repository variable REFRACT_BITBUCKET_TOKEN.
+# Each pipeline adds one comment.
+image: atlassian/default-image:4
+
+pipelines:
+  pull-requests:
+    '**':
+      - step:
+          name: refract
+          clone:
+            depth: full
+          script:
+            # Downloads the prebuilt binary for this refract version and checks its SHA-256.
+            - curl -fsSL "https://raw.githubusercontent.com/{REPO}/v{VERSION}/install.sh" | sh
+            - export PATH="$HOME/.local/bin:$PATH"
+            - git fetch -q origin "+refs/heads/$BITBUCKET_PR_DESTINATION_BRANCH:refs/remotes/origin/$BITBUCKET_PR_DESTINATION_BRANCH"
+            - BASE="origin/$BITBUCKET_PR_DESTINATION_BRANCH"
+            - refract --base "$BASE" --head HEAD --format html --out refract.html
+            - refract --base "$BASE" --head HEAD --format agent --budget 3000 --out refract.txt
+            - |
+              if [ -n "$REFRACT_BITBUCKET_TOKEN" ]; then
+                # The brief as one JSON string, shown as a code block.
+                body=$(tr '\t' ' ' < refract.txt | tr -d '\000-\010\013-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk '{ printf "%s\\n", $0 }')
+                printf '{"content":{"raw":"```\\n%s```"}}' "$body" > comment.json
+                curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $REFRACT_BITBUCKET_TOKEN" -H "Content-Type: application/json" --data-binary @comment.json "https://api.bitbucket.org/2.0/repositories/$BITBUCKET_REPO_FULL_NAME/pullrequests/$BITBUCKET_PR_ID/comments" || echo "refract: could not post the pull request comment"
+              fi
+            # Fails the step when an issue reaches the threshold.
+            - refract --base "$BASE" --head HEAD --format agent --out /dev/null --fail-on "${REFRACT_FAIL_ON:-critical}"
+          artifacts:
+            - refract.html
+"#;
+
+/// Runs the gate on each commit being pushed. Without refract on PATH it lets the push through.
+const HOOK: &str = r#"#!/bin/sh
+# Written by `refract init --hook`. Stops a push that carries a Critical issue.
+# Push anyway with `git push --no-verify`; set REFRACT_FAIL_ON to high or medium to be stricter.
+command -v refract >/dev/null 2>&1 || exit 0
+level="${REFRACT_FAIL_ON:-critical}"
+status=0
+# One line per ref being pushed: <local ref> <local sha> <remote ref> <remote sha>.
+while read -r _ sha _ _; do
+  # All zeros: the ref is being deleted.
+  case "$sha" in *[!0]*) ;; *) continue ;; esac
+  if ! refract --head "$sha" --format agent --out /dev/null --fail-on "$level"; then
+    refract --head "$sha" --format agent | sed -n '/^ISSUES/,/^$/p' >&2
+    status=1
+  fi
+done
+exit $status
+"#;
+
+/// Which host's CI configuration `--ci` writes.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Ci {
+    Github,
+    Gitlab,
+    Bitbucket,
+}
+
+fn pinned(template: &str) -> String {
+    let repo = env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://github.com/");
+    template.replace("{VERSION}", env!("CARGO_PKG_VERSION")).replace("{REPO}", repo)
+}
+
 /// The workflow installs the same refract version that wrote it, from this crate's repository.
 fn workflow(sarif: bool) -> String {
-    let repo = env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://github.com/");
-    WORKFLOW
-        .replace("{VERSION}", env!("CARGO_PKG_VERSION"))
-        .replace("{REPO}", repo)
+    pinned(WORKFLOW)
         .replace("{SARIF_PERMISSION}", if sarif { "  security-events: write\n" } else { "" })
         .replace("{SARIF_STEPS}", if sarif { SARIF_STEPS } else { "" })
 }
 
-pub fn run(ci: bool, sarif: bool) -> Result<String, String> {
+pub fn run(ci: Option<Ci>, sarif: bool, hook: bool) -> Result<String, String> {
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let root = git::repo_root(&cwd).unwrap_or(cwd);
     let mut log = String::new();
@@ -171,8 +294,37 @@ pub fn run(ci: bool, sarif: bool) -> Result<String, String> {
         write_new(&root, ".claude/skills/refract/SKILL.md", SKILL, &mut log)?;
     }
 
-    if ci {
-        write_new(&root, ".github/workflows/refract.yml", &workflow(sarif), &mut log)?;
+    match ci {
+        Some(Ci::Github) => write_new(&root, ".github/workflows/refract.yml", &workflow(sarif), &mut log)?,
+        Some(Ci::Gitlab) => {
+            write_new(&root, ".gitlab/ci/refract.yml", &pinned(GITLAB), &mut log)?;
+            if root.join(".gitlab-ci.yml").exists() {
+                log.push_str("kept   .gitlab-ci.yml: add `- local: .gitlab/ci/refract.yml` to its `include:` list\n");
+            } else {
+                write_new(&root, ".gitlab-ci.yml", GITLAB_ROOT, &mut log)?;
+            }
+        }
+        Some(Ci::Bitbucket) => {
+            if root.join("bitbucket-pipelines.yml").exists() {
+                // Bitbucket has no include: the step has to be merged by hand.
+                log.push_str("kept   bitbucket-pipelines.yml: copy the `pull-requests` step from bitbucket-pipelines.refract.yml into it\n");
+                write_new(&root, "bitbucket-pipelines.refract.yml", &pinned(BITBUCKET), &mut log)?;
+            } else {
+                write_new(&root, "bitbucket-pipelines.yml", &pinned(BITBUCKET), &mut log)?;
+            }
+        }
+        None => {}
+    }
+    if hook {
+        // Where git looks for hooks here: `.git/hooks`, a worktree's own, or `core.hooksPath`.
+        let path = git::run(&root, &["rev-parse", "--git-path", "hooks/pre-push"])?;
+        let path = path.trim();
+        let rel = Path::new(path).strip_prefix(&root).map_or(path.to_string(), |p| p.to_string_lossy().replace('\\', "/"));
+        let existed = root.join(&rel).exists();
+        write_new(&root, &rel, HOOK, &mut log)?;
+        if !existed {
+            executable(&root.join(&rel)).map_err(|e| format!("cannot make {rel} executable: {e}"))?;
+        }
     }
     Ok(log)
 }
@@ -189,6 +341,18 @@ fn write_new(root: &Path, rel: &str, content: &str, log: &mut String) -> Result<
     }
     fs::write(&path, content).map_err(|e| format!("cannot write {rel}: {e}"))?;
     log.push_str(&format!("wrote  {rel}\n"));
+    Ok(())
+}
+
+#[cfg(unix)]
+fn executable(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+}
+
+/// Git for Windows runs hooks through its own `sh`, whatever the file's mode.
+#[cfg(not(unix))]
+fn executable(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 

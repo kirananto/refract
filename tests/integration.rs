@@ -1458,3 +1458,164 @@ fn dangerous_calls_in_swift_dart_scala_and_elixir() {
         assert!(!issue(&b, "dangerous-sink", at), "{at} is a literal or a bound parameter: {b}");
     }
 }
+
+#[test]
+fn init_writes_gitlab_and_bitbucket_pipelines() {
+    let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let r = Repo::new("init-gitlab");
+    let log = r.ok(&["init", "--ci=gitlab"]);
+    assert!(log.contains("wrote  .gitlab/ci/refract.yml") && log.contains("wrote  .gitlab-ci.yml"), "{log}");
+    assert_eq!(fs::read_to_string(r.dir.join(".gitlab-ci.yml")).unwrap(), "include:\n  - local: .gitlab/ci/refract.yml\n");
+    let job = fs::read_to_string(r.dir.join(".gitlab/ci/refract.yml")).unwrap();
+    assert!(job.contains(&format!("REFRACT_VERSION: {version}")) && job.contains("kirananto/refract/$REFRACT_VERSION/install.sh"), "{job}");
+    assert!(job.contains("$CI_PIPELINE_SOURCE == \"merge_request_event\"") && job.contains("GIT_DEPTH: 0") && job.contains("expose_as: refract report"), "{job}");
+    // The note is optional and comes before the gate, so a failing merge request still gets it.
+    let (note, gate) = (job.find("if [ -n \"$REFRACT_GITLAB_TOKEN\" ]").unwrap(), job.find("--fail-on \"${REFRACT_FAIL_ON:-critical}\"").unwrap());
+    assert!(note < gate && !job.contains("{VERSION}") && !job.contains("{REPO}") && !r.dir.join(".github").exists(), "{job}");
+
+    // An existing pipeline is never rewritten.
+    let own = Repo::new("init-gitlab-own");
+    own.write(".gitlab-ci.yml", "stages: [test]\n");
+    let log = own.ok(&["init", "--ci=gitlab"]);
+    assert!(log.contains("kept   .gitlab-ci.yml: add `- local: .gitlab/ci/refract.yml` to its `include:` list"), "{log}");
+    assert_eq!(fs::read_to_string(own.dir.join(".gitlab-ci.yml")).unwrap(), "stages: [test]\n");
+
+    let b = Repo::new("init-bitbucket");
+    let log = b.ok(&["init", "--ci=bitbucket"]);
+    assert!(log.contains("wrote  bitbucket-pipelines.yml"), "{log}");
+    let pipe = fs::read_to_string(b.dir.join("bitbucket-pipelines.yml")).unwrap();
+    assert!(pipe.contains("pull-requests:") && pipe.contains("depth: full") && pipe.contains(&format!("kirananto/refract/{version}/install.sh")), "{pipe}");
+    assert!(pipe.contains("--base \"$BASE\" --head HEAD --format agent --out /dev/null --fail-on") && pipe.contains("artifacts:\n            - refract.html"), "{pipe}");
+    let log = b.ok(&["init", "--ci=bitbucket"]);
+    assert!(log.contains("kept   bitbucket-pipelines.yml: copy the `pull-requests` step from bitbucket-pipelines.refract.yml"), "{log}");
+    assert_eq!(fs::read_to_string(b.dir.join("bitbucket-pipelines.refract.yml")).unwrap(), pipe);
+
+    for bad in [&["init", "--ci=jenkins"][..], &["init", "--ci=gitlab", "--sarif"]] {
+        let o = Repo::new("init-bad-host").refract(bad);
+        assert_eq!(o.status.code(), Some(2), "{bad:?}");
+    }
+}
+
+/// The scripts inside the generated pipelines, run with a stand-in `curl` that records its
+/// arguments: the requests they would send are the ones the hosts' APIs expect.
+#[cfg(unix)]
+#[test]
+fn pipeline_comment_scripts_send_well_formed_requests() {
+    // The `- |` block of a pipeline: the shell script that posts the comment.
+    fn block(yaml: &str) -> String {
+        let lines: Vec<&str> = yaml.lines().collect();
+        let at = lines.iter().position(|l| l.trim() == "- |").expect("a block script");
+        let depth = lines[at].len() - lines[at].trim_start().len();
+        let body: Vec<&str> = lines[at + 1..].iter().take_while(|l| l.trim().is_empty() || l.len() - l.trim_start().len() > depth).copied().collect();
+        body.join("\n")
+    }
+    let r = feature_repo("pipelines");
+    r.ok(&["init", "--ci=gitlab"]);
+    r.ok(&["--base", "main", "--head", "feature", "--format", "github-md", "--out", "refract.md"]);
+    r.ok(&["--base", "main", "--head", "feature", "--format", "agent", "--budget", "3000", "--out", "refract.txt"]);
+    // Stand-in curl: logs each argument on a line, and answers a GET with $NOTES.
+    r.write("bin/curl", "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> curl.log; done\necho ---- >> curl.log\ncase \" $* \" in *' -X '*|*'--data'*) ;; *) cat \"$NOTES\" ;; esac\n");
+    fs::set_permissions(r.dir.join("bin/curl"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", r.dir.join("bin").display(), std::env::var("PATH").unwrap());
+    let run = |script: &str, env: &[(&str, &str)]| {
+        let _ = fs::remove_file(r.dir.join("curl.log"));
+        r.write("step.sh", script);
+        let o = r.cmd("sh").arg("-e").arg("step.sh").env("PATH", &path).envs(env.iter().copied()).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        fs::read_to_string(r.dir.join("curl.log")).unwrap_or_default()
+    };
+
+    let gitlab = block(&fs::read_to_string(r.dir.join(".gitlab/ci/refract.yml")).unwrap());
+    let env = [("CI_API_V4_URL", "https://gitlab.example/api/v4"), ("CI_PROJECT_ID", "7"), ("CI_MERGE_REQUEST_IID", "3"), ("NOTES", "notes.json")];
+    // Without the token nothing is sent.
+    assert_eq!(run(&gitlab, &env), "");
+    let with_token = [&env[..], &[("REFRACT_GITLAB_TOKEN", "t0ken")]].concat();
+    // No earlier note: one is created.
+    r.write("notes.json", "[{\"id\":41,\"type\":null,\"body\":\"looks good\",\"author\":{\"id\":1}}]");
+    let log = run(&gitlab, &with_token);
+    let api = "https://gitlab.example/api/v4/projects/7/merge_requests/3/notes";
+    assert!(log.contains(&format!("{api}?sort=desc&per_page=100\n")) && log.ends_with(&format!("PRIVATE-TOKEN: t0ken\n--data-urlencode\nbody@note.md\n{api}\n----\n")), "{log}");
+    assert!(!log.contains("PUT"), "{log}");
+    let note = fs::read_to_string(r.dir.join("note.md")).unwrap();
+    assert!(note.starts_with("[//]: # (refract)\n\n## ") && note.contains("```mermaid"), "{note}");
+    // An earlier refract note, in either shape the API has used: it is updated in place.
+    for notes in [
+        "[{\"id\":90,\"type\":null,\"body\":\"hi {x}\",\"author\":{\"id\":1}},{\"id\":77,\"type\":null,\"body\":\"[//]: # (refract)\\n\\n## old\",\"author\":{\"id\":2}}]",
+        "[{\"id\":77,\"body\":\"[//]: # (refract)\\n\\n## old\",\"attachment\":null,\"author\":{\"id\":2}}]",
+    ] {
+        r.write("notes.json", notes);
+        let log = run(&gitlab, &with_token);
+        assert!(log.ends_with(&format!("-X\nPUT\n-H\nPRIVATE-TOKEN: t0ken\n--data-urlencode\nbody@note.md\n{api}/77\n----\n")), "{log}");
+    }
+
+    r.ok(&["init", "--ci=bitbucket"]);
+    let bitbucket = block(&fs::read_to_string(r.dir.join("bitbucket-pipelines.yml")).unwrap());
+    assert_eq!(run(&bitbucket, &[]), "");
+    // A brief with every character JSON must escape.
+    let brief = fs::read_to_string(r.dir.join("refract.txt")).unwrap() + "  > say \"hi\"\\n\tC:\\dir\r\n";
+    r.write("refract.txt", &brief);
+    let log = run(&bitbucket, &[("REFRACT_BITBUCKET_TOKEN", "t0ken"), ("BITBUCKET_REPO_FULL_NAME", "team/shop"), ("BITBUCKET_PR_ID", "12")]);
+    assert!(
+        log.ends_with("-X\nPOST\n-H\nAuthorization: Bearer t0ken\n-H\nContent-Type: application/json\n--data-binary\n@comment.json\nhttps://api.bitbucket.org/2.0/repositories/team/shop/pullrequests/12/comments\n----\n"),
+        "{log}"
+    );
+    // The payload is one JSON string that reads back as the brief in a code block.
+    let json = fs::read_to_string(r.dir.join("comment.json")).unwrap();
+    let raw = json.strip_prefix("{\"content\":{\"raw\":\"").and_then(|j| j.strip_suffix("\"}}")).expect(&json);
+    let (mut text, mut chars) = (String::new(), raw.chars());
+    while let Some(c) = chars.next() {
+        assert!(c != '"' && c >= ' ', "an unescaped {c:?} in {raw}");
+        match c {
+            '\\' => text.push(match chars.next() {
+                Some('n') => '\n',
+                Some(c @ ('\\' | '"')) => c,
+                other => panic!("unknown escape {other:?}"),
+            }),
+            c => text.push(c),
+        }
+    }
+    assert_eq!(text, format!("```\n{}```", brief.replace('\t', " ").replace('\r', "")));
+}
+
+/// `init --hook` writes a pre-push hook that runs the gate on what is being pushed.
+#[cfg(unix)]
+#[test]
+fn pre_push_hook_stops_a_push_with_a_critical_issue() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = feature_repo("hook");
+    let remote = std::env::temp_dir().join(format!("refract-it-{}-hook-remote.git", std::process::id()));
+    let _ = fs::remove_dir_all(&remote);
+    r.git(&["init", "-q", "--bare", remote.to_str().unwrap()]);
+    r.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    r.git(&["push", "-q", "origin", "main"]);
+
+    let log = r.ok(&["init", "--hook"]);
+    assert!(log.contains("wrote  .git/hooks/pre-push"), "{log}");
+    let hook = r.dir.join(".git/hooks/pre-push");
+    assert_eq!(fs::metadata(&hook).unwrap().permissions().mode() & 0o111, 0o111, "the hook is executable");
+    assert!(r.ok(&["init", "--hook"]).contains("kept   .git/hooks/pre-push"));
+
+    // The hook finds refract on PATH.
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_refract"));
+    let path = format!("{}:{}", bin.parent().unwrap().display(), std::env::var("PATH").unwrap());
+    let push = |args: &[&str], env: &[(&str, &str)]| r.cmd("git").arg("push").args(args).env("PATH", &path).envs(env.iter().copied()).output().unwrap();
+    // `feature` commits secrets: Critical.
+    let o = push(&["origin", "feature"], &[]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success() && err.contains("at or above critical") && err.contains("ISSUES") && err.contains("CRITICAL secret"), "{err}");
+    assert!(r.git(&["ls-remote", "origin", "feature"]).is_empty(), "nothing was pushed");
+    // Deleting a branch, or a push with nothing Critical, goes through; so does --no-verify.
+    r.git(&["checkout", "-q", "-b", "docs", "main"]);
+    r.write("NOTES.md", "notes\n");
+    r.commit("notes");
+    let o = push(&["origin", "docs"], &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(push(&["origin", ":docs"], &[]).status.success());
+    // A stricter level stops what the default lets through.
+    r.write("src/eval.ts", "export function run(code: string) {\n  return eval(code);\n}\n");
+    r.commit("eval");
+    assert!(!push(&["origin", "docs"], &[("REFRACT_FAIL_ON", "high")]).status.success());
+    assert!(push(&["origin", "docs"], &[]).status.success());
+    assert!(push(&["--no-verify", "origin", "feature"], &[]).status.success());
+    let _ = fs::remove_dir_all(&remote);
+}

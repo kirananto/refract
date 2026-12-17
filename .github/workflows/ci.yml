@@ -24,3 +24,7 @@ jobs:
         run: cargo test --locked
       - name: Build
         run: cargo build --release --locked
+      # The VS Code extension, against a stand-in for the editor's API.
+      - name: Editor extension
+        if: matrix.os == 'ubuntu-latest'
+        run: node editors/vscode/test.js target/release/refract

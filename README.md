@@ -165,7 +165,7 @@ From a checkout, use `cargo install --path .`.
 
 ```
 refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html|sarif] [--out <path>] [--fail-on <severity>] [--budget <tokens>]
-refract init [--ci [--sarif]]
+refract init [--ci[=github|gitlab|bitbucket] [--sarif]] [--hook]
 refract --version | --help
 ```
 
@@ -308,6 +308,39 @@ to be stricter). The workflow downloads the prebuilt binary of the refract versi
 checks its SHA-256, so it needs no toolchain and no configuration. The comment stops listing files
 before it reaches GitHub's size limit. Add `--sarif` to also upload the findings to code scanning.
 
+### GitLab and Bitbucket
+
+| Command | Writes | What the pipeline does |
+| --- | --- | --- |
+| `refract init --ci=gitlab` | `.gitlab/ci/refract.yml`, and a `.gitlab-ci.yml` that includes it when the repository has none (otherwise it tells you the `include:` line to add) | On merge request pipelines: keeps the HTML report as an artifact linked from the merge request, then gates. With a project access token (`api` scope) in the masked variable `REFRACT_GITLAB_TOKEN`, it also posts the Markdown report as a note and updates that note on later pipelines. |
+| `refract init --ci=bitbucket` | `bitbucket-pipelines.yml` (or `bitbucket-pipelines.refract.yml` to copy from, when you already have one) | On pull requests: keeps the HTML report as an artifact, then gates. With a repository access token in the secured variable `REFRACT_BITBUCKET_TOKEN`, it also posts the brief as a comment (Bitbucket renders neither Mermaid nor HTML in comments). |
+
+Both gate on Critical by default; set `REFRACT_FAIL_ON` to `high` or `medium` to be stricter. The
+scripts in both files are run by refract's tests against a stand-in `curl`, which checks the
+requests they build. They have not been run on GitLab or Bitbucket themselves yet: if one
+misbehaves there, please open an issue.
+
+### Before you push
+
+`refract init --hook` writes a git `pre-push` hook (where git looks for hooks in this repository,
+honoring `core.hooksPath`). It runs the gate on each commit being pushed and stops the push when an
+issue is Critical, printing the issues. `REFRACT_FAIL_ON=high git push` is stricter for one push;
+`git push --no-verify` skips the hook. An existing hook is left alone.
+
+### In the editor
+
+[`editors/vscode`](editors/vscode) is a small VS Code extension with no dependencies and no build
+step. Its command **refract: Show impact map** draws the map for the current diff beside the editor
+and redraws it when you save. It is not on the Marketplace; run it from a checkout:
+
+```bash
+code --extensionDevelopmentPath="$PWD/editors/vscode" /path/to/your/repo
+```
+
+Settings: `refract.path` (the binary, default `refract`) and `refract.base` (the ref to compare
+against). The extension is tested against a stand-in for the VS Code API
+(`node editors/vscode/test.js target/debug/refract`).
+
 ## Limits
 
 - The brief summarizes low-risk files instead of showing them. It cannot judge logic: an agent that
@@ -347,6 +380,7 @@ before it reaches GitHub's size limit. Add `--sarif` to also upload the findings
 cargo test                                          # unit + end-to-end tests against temp git repos
 cargo test -- --ignored --nocapture print_sample    # print the fixture's Markdown
 cargo build --release
+node editors/vscode/test.js target/release/refract  # the VS Code extension, without VS Code
 ```
 
 The rules for changing the code (zero dependencies, deterministic output, a test that fails without

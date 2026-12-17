@@ -1,0 +1,42 @@
+{
+  "name": "refract-impact-map",
+  "displayName": "refract impact map",
+  "description": "Shows refract's impact map for the current git diff beside the editor.",
+  "version": "0.1.0",
+  "publisher": "kirananto",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kirananto/refract"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "refract.showImpactMap",
+        "title": "refract: Show impact map"
+      }
+    ],
+    "configuration": {
+      "title": "refract",
+      "properties": {
+        "refract.path": {
+          "type": "string",
+          "default": "refract",
+          "description": "The refract binary to run."
+        },
+        "refract.base": {
+          "type": "string",
+          "default": "",
+          "description": "Ref to compare against. Empty uses refract's default: origin/main, then origin/master, then HEAD~1."
+        }
+      }
+    }
+  }
+}

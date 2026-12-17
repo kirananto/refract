@@ -111,8 +111,9 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | `src/json.rs` | Minimal JSONC reader for config files |
 | `src/suppress.rs` | `refract-ignore` comments and the base branch's `.refract` policy |
 | `src/render/` | `github_md`, `svg`, `agent`, `html`, `sarif` renderers |
-| `src/init.rs` | `refract init [--ci]` scaffolding |
+| `src/init.rs` | `refract init [--ci[=github\|gitlab\|bitbucket] [--sarif]] [--hook]` scaffolding: skill, CI configuration, pre-push hook |
 | `tests/integration.rs` | End-to-end tests against a temp git repo |
+| `editors/vscode/` | VS Code extension showing the impact map (plain JS, no dependencies, no build); `test.js` runs it against a stand-in for the editor API |
 | `docs/` | GitHub Pages site and brand kit (static HTML, no build); see "Website" below |
 | `README.md` | User documentation. The site links to its `#usage`, `#what-it-checks` and `#accepting-findings` headings, so keep those names |
 | `ROADMAP.md` | What is planned and what is deliberately out of scope. Check it before proposing a feature; move an item to "Shipped" when it lands |
