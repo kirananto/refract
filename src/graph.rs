@@ -62,6 +62,7 @@ fn importer_specs(lang: Lang) -> &'static [&'static str] {
         Lang::Java | Lang::Kt => &["*.java", "*.kt"],
         Lang::Cs => &["*.cs"],
         Lang::Php => &["*.php"],
+        Lang::Rb => &["*.rb"],
     }
 }
 
@@ -131,6 +132,8 @@ impl Graph {
                 let Some(lang) = Lang::of(p) else { continue };
                 let tokens = by_specs.entry(importer_specs(lang)).or_default();
                 tokens.extend(module_token(p));
+                // Rails code names the constant (`PriceCalculator`), not the file.
+                tokens.extend(rb_constant(p));
                 // Other workspace packages import it by package name (`@acme/ui`).
                 if lang == Lang::Ts {
                     tokens.extend(g.ws.package_of(p).map(String::from));
@@ -278,6 +281,7 @@ impl Graph {
             Lang::Java | Lang::Kt => self.resolve_jvm(from, spec),
             Lang::Cs => self.resolve_cs(from, spec),
             Lang::Php => self.resolve_php(from, spec),
+            Lang::Rb => self.resolve_rb(from, spec),
             Lang::Go if spec == "pkg::" => {
                 // A same-package test: the package's files whose declarations it names.
                 let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
@@ -427,6 +431,30 @@ impl Graph {
         vec![]
     }
 
+    /// Ruby: `rel::x` is `require_relative` (from the file's directory); a bare name is a
+    /// `require` from a load path (`lib/`); `autoload::` stands for Rails/Zeitwerk constant
+    /// loading: the parsed Ruby files whose constant (`price_calculator.rb` → `PriceCalculator`)
+    /// `from` names.
+    fn resolve_rb(&self, from: &str, spec: &str) -> Vec<String> {
+        if spec == "autoload::" {
+            let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+            return self
+                .nodes
+                .keys()
+                .filter(|p| p.ends_with(".rb") && p.as_str() != from)
+                .filter(|p| rb_constant(p).is_some_and(|c| mentions(content, &c)))
+                .cloned()
+                .collect();
+        }
+        let file = |p: String| if p.ends_with(".rb") { p } else { format!("{p}.rb") };
+        if let Some(rel) = spec.strip_prefix("rel::") {
+            let p = file(join(parent(from), rel));
+            return if self.paths.contains(&p) { vec![p] } else { vec![] };
+        }
+        let want = file(spec.to_string());
+        self.paths.iter().filter(|p| **p == format!("lib/{want}") || p.ends_with(&format!("/lib/{want}"))).take(1).cloned().collect()
+    }
+
     /// The share of source files that are tests, by path.
     pub fn test_share(&self) -> f64 {
         let tests = self.paths.iter().filter(|p| classify(p, &Parsed::default()) == Layer::Tests).count();
@@ -475,13 +503,13 @@ impl Graph {
     }
 
     /// Cycles closed by an import edge that `changed` files did not have at the base
-    /// (`changed` pairs each file with its base-version dependencies). Rust, Java, Kotlin, C# and
-    /// PHP are skipped: modules and classes may reference each other freely.
+    /// (`changed` pairs each file with its base-version dependencies). Rust, Java, Kotlin, C#, PHP
+    /// and Ruby are skipped: modules and classes may reference each other freely.
     pub fn new_cycles(&self, changed: &[(String, BTreeSet<String>)]) -> Vec<Vec<String>> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
         for (f, base_deps) in changed {
-            if matches!(Lang::of(f), None | Some(Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs | Lang::Php)) {
+            if matches!(Lang::of(f), None | Some(Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs | Lang::Php | Lang::Rb)) {
                 continue;
             }
             for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t)) {
@@ -546,6 +574,18 @@ fn module_token(path: &str) -> Option<String> {
     }
 }
 
+/// The constant Zeitwerk expects a Ruby file to define: `price_calculator.rb` → `PriceCalculator`.
+pub fn rb_constant(path: &str) -> Option<String> {
+    let stem = path.strip_suffix(".rb")?.rsplit('/').next()?;
+    let mut out = String::new();
+    for part in stem.split('_').filter(|p| !p.is_empty()) {
+        let mut cs = part.chars();
+        out.extend(cs.next().map(|c| c.to_ascii_uppercase()));
+        out.push_str(cs.as_str());
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// File texts from a commit's tree, or from disk for the working tree.
 fn read_many(root: &Path, source: git::Source, paths: &[String]) -> Vec<Option<String>> {
     match source {
@@ -555,11 +595,11 @@ fn read_many(root: &Path, source: git::Source, paths: &[String]) -> Vec<Option<S
 }
 
 /// Whether a module name appears where the parser looks for imports: a quoted specifier
-/// (TS/JS, Go), or an `import`/`from` statement (Python); Rust, Java, Kotlin, C# and PHP files always
+/// (TS/JS, Go), or an `import`/`from` statement (Python); Rust, Java, Kotlin, C#, PHP and Ruby files always
 /// pass. A cheap test that skips parsing most `git grep` hits.
 fn may_import(lang: Lang, text: &str, names: &[&str]) -> bool {
     // Rust `use` lists span lines; Java/Kotlin/C# use same-package classes without importing them.
-    if matches!(lang, Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs | Lang::Php) {
+    if matches!(lang, Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs | Lang::Php | Lang::Rb) {
         return true;
     }
     text.lines().any(|l| {
@@ -672,6 +712,7 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
         || file.contains(".spec.")
         || file.starts_with("test_")
         || stem.ends_with("_test")
+        || stem.ends_with("_spec")
         || (matches!(ext, "java" | "kt" | "cs" | "php") && (stem.ends_with("test") || stem.ends_with("tests")))
         || dirs.iter().any(|d| d.ends_with(".tests") || d.ends_with(".test"))
     {

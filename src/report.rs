@@ -153,7 +153,29 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
     let base_deps: Vec<_> = files.iter().map(|f| (f.path.clone(), graph.resolve_all(&f.path, &f.base_parsed))).collect();
     let cycles = graph.new_cycles(&base_deps);
 
-    let mut findings = checks::run(&files, &graph, &cycles, tests_touched);
+    // Rails routes are guarded in their controllers: read the ones new routes name.
+    let mut wanted: BTreeSet<String> = BTreeSet::new();
+    for f in files.iter().filter(|f| f.path.ends_with("routes.rb")) {
+        let lines: Vec<&str> = f.head.as_deref().unwrap_or("").lines().collect();
+        for r in &f.head_parsed.routes {
+            if let Some((ctrl, _)) = checks::rails_target(&lines, r.line - 1) {
+                wanted.insert(ctrl);
+                wanted.insert(checks::RAILS_APP_CONTROLLER.to_string());
+            }
+        }
+    }
+    let mut extra = BTreeMap::new();
+    let wanted: Vec<String> = wanted.into_iter().collect();
+    let texts: Vec<Option<String>> = match head_ref {
+        Some(h) => git::cat_files(root, &wanted.iter().map(|p| format!("{h}:{p}")).collect::<Vec<_>>()),
+        None => wanted.iter().map(|p| graph::read_text(&root.join(p))).collect(),
+    };
+    for (p, t) in wanted.into_iter().zip(texts) {
+        if let Some(t) = t {
+            extra.insert(p, t);
+        }
+    }
+    let mut findings = checks::run(&files, &graph, &cycles, tests_touched, &extra);
     // `.refract` comes from the base branch (its tip, so policy updates apply to open pull
     // requests), never from the change itself: a pull request cannot silence its own findings.
     let config = match git::cat_files(root, &[format!("{base_ref}:.refract")]).pop().flatten() {

@@ -700,6 +700,42 @@ fn php_projects_get_callers_routes_and_test_hints() {
     assert!(!b.contains("POST /orders/{id}/refund") && !b.contains("POST /export"), "group and chained middleware guard them: {b}");
 }
 
+/// A Rails app: callers through Zeitwerk autoloading and `require_relative`, an RSpec spec,
+/// and new routes guarded (or not) by their controllers' `before_action`.
+#[test]
+fn ruby_projects_get_callers_routes_and_controller_auth() {
+    let r = Repo::new("rails");
+    let calc = |params: &str| format!("class PriceCalculator\n  def self.total({params})\n    cents * 2\n  end\nend\n");
+    r.write("app/services/price_calculator.rb", &calc("cents"));
+    r.write("app/models/order.rb", "class Order < ApplicationRecord\n  def charge\n    PriceCalculator.total(amount)\n  end\nend\n");
+    r.write("app/models/unrelated.rb", "class Unrelated < ApplicationRecord\n  def one\n    1\n  end\nend\n");
+    r.write("scripts/report.rb", "require_relative '../app/services/price_calculator'\n\nputs PriceCalculator.total(3)\n");
+    r.write("spec/services/price_calculator_spec.rb", "RSpec.describe PriceCalculator do\n  it { expect(PriceCalculator.total(1)).to eq(2) }\nend\n");
+    r.write("app/controllers/application_controller.rb", "class ApplicationController < ActionController::Base\n  before_action :authenticate_user!\nend\n");
+    r.write(
+        "app/controllers/admin/orders_controller.rb",
+        "module Admin\n  class OrdersController < ApplicationController\n    skip_before_action :authenticate_user!, only: [:export]\n\n    def refund; end\n\n    def export; end\n  end\nend\n",
+    );
+    r.write("app/controllers/health_controller.rb", "class HealthController < ActionController::API\n  def show; end\nend\n");
+    r.write("config/routes.rb", "Rails.application.routes.draw do\nend\n");
+    r.commit("base");
+    r.write("app/services/price_calculator.rb", &calc("cents, currency"));
+    r.write(
+        "config/routes.rb",
+        "Rails.application.routes.draw do\n  namespace :admin do\n    post 'orders/:id/refund', to: 'orders#refund'\n    get 'orders/export', to: 'orders#export'\n  end\n  get 'health', to: 'health#show'\nend\n",
+    );
+    r.commit("feature");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "breaking-change", "PriceCalculator.total signature changed (cents) → (cents, currency) but 3 callers not updated"), "{b}");
+    for caller in ["app/models/order.rb:3", "scripts/report.rb:3", "spec/services/price_calculator_spec.rb:2"] {
+        assert!(b.contains(caller), "caller {caller} missing: {b}");
+    }
+    assert!(!b.contains("unrelated.rb") && b.contains("tests: price_calculator_spec.rb"), "{b}");
+    assert!(!b.contains("POST /admin/orders/:id/refund"), "inherited before_action guards it: {b}");
+    assert!(issue(&b, "unauth-route", "GET /admin/orders/export has no authentication before_action in its controller"), "skipped for export: {b}");
+    assert!(issue(&b, "unauth-route", "GET /health"), "HealthController does not inherit the guard: {b}");
+}
+
 #[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");

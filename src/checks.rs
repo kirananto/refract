@@ -95,7 +95,8 @@ pub fn risk(findings: &[Finding]) -> Risk {
 
 const BLAST: &str = "untested-blast-radius";
 
-pub fn run(files: &[FileChange], graph: &Graph, cycles: &[Vec<String>], tests_touched: bool) -> Vec<Finding> {
+/// `extra` holds texts of unchanged files some rules read: Rails controllers named by routes.
+pub fn run(files: &[FileChange], graph: &Graph, cycles: &[Vec<String>], tests_touched: bool, extra: &BTreeMap<String, String>) -> Vec<Finding> {
     let mut out = Vec::new();
     let changed: BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
     for f in files {
@@ -104,7 +105,7 @@ pub fn run(files: &[FileChange], graph: &Graph, cycles: &[Vec<String>], tests_to
         };
         let test_like = f.layer == Layer::Tests || is_fixture(&f.path);
         if !test_like {
-            unauth_routes(f, &mut add);
+            unauth_routes(f, extra, &mut add);
             secrets(f, &mut add);
             sinks(f, &mut add);
         }
@@ -171,7 +172,7 @@ fn clip(s: &str) -> String {
 
 // ---------------------------------------------------------------- security
 
-fn unauth_routes(f: &FileChange, add: &mut Add) {
+fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, add: &mut Add) {
     let Some(head) = &f.head else { return };
     let lines: Vec<&str> = head.lines().collect();
     for r in &f.head_parsed.routes {
@@ -196,9 +197,29 @@ fn unauth_routes(f: &FileChange, add: &mut Add) {
             // Laravel `Route::middleware('auth')->group(function () {`: routes inside are indented.
             let enclosing = depth(l) < depth(lines[i]);
             let laravel_group = (low.contains("->group(") || low.contains("::group(")) && enclosing;
-            (low.contains(".use(") || low.contains(".group(") || laravel_group || ((t.starts_with('@') || t.starts_with('[')) && enclosing))
+            // Ruby blocks: Devise `authenticate :user do`, Sinatra `namespace '/admin' do`.
+            let block = (t.trim_end().ends_with(" do") || t.contains(" do |")) && enclosing;
+            (low.contains(".use(") || low.contains(".group(") || laravel_group || block || ((t.starts_with('@') || t.starts_with('[')) && enclosing))
                 && has_auth(&low)
         });
+        // Rails: authentication lives in the controller the route names.
+        let rails = rails_target(&lines, i).and_then(|(ctrl, action)| {
+            let text = extra.get(&ctrl)?;
+            let app = extra.get(RAILS_APP_CONTROLLER).filter(|_| text.contains("< ApplicationController"));
+            Some(rails_guarded(text, app.map(String::as_str), &action))
+        });
+        if let Some(guarded) = rails {
+            if !guarded && !router_guard {
+                add(
+                    Severity::High,
+                    "unauth-route",
+                    r.line,
+                    format!("New route `{} {}` has no authentication before_action in its controller", r.method, r.path),
+                    clip(lines[i]),
+                );
+            }
+            continue;
+        }
         // An explicit opt-out (`[AllowAnonymous]`, `@PermitAll`) overrides class-level guards.
         let anonymous = ["allowanonymous", "permitall"].iter().any(|w| window.contains(w));
         if anonymous || (!has_auth(&window) && !router_guard) {
@@ -211,6 +232,69 @@ fn unauth_routes(f: &FileChange, add: &mut Add) {
             );
         }
     }
+}
+
+pub const RAILS_APP_CONTROLLER: &str = "app/controllers/application_controller.rb";
+
+/// For a Rails route (`post 'x', to: 'orders#refund'` or `'x' => 'orders#refund'`, possibly
+/// inside `namespace :admin do`): the controller file and the action.
+pub fn rails_target(lines: &[&str], i: usize) -> Option<(String, String)> {
+    let l = lines[i];
+    let at = ["to: ", "=> "].iter().find_map(|k| l.find(k).map(|p| p + k.len()))?;
+    let rest = &l[at..];
+    let q = rest.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+    let target = &rest[1..1 + rest[1..].find(q)?];
+    let (ctrl, action) = target.split_once('#')?;
+    // Enclosing `namespace :x do` blocks, innermost last.
+    let mut ns = Vec::new();
+    let mut ind = l.len() - l.trim_start().len();
+    for above in lines[..i].iter().rev() {
+        let t = above.trim_start();
+        let d = above.len() - t.len();
+        if t.is_empty() || d >= ind {
+            continue;
+        }
+        ind = d;
+        if let Some(r) = t.strip_prefix("namespace :") {
+            ns.push(r.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or(""));
+        }
+    }
+    ns.reverse();
+    ns.push(ctrl);
+    Some((format!("app/controllers/{}_controller.rb", ns.join("/")), action.to_string()))
+}
+
+/// Whether `action` runs behind an authentication `before_action` of the controller (or of
+/// `ApplicationController`, which `app` holds when the controller inherits from it) that no
+/// `skip_before_action` in the controller turns off for it.
+fn rails_guarded(controller: &str, app: Option<&str>, action: &str) -> bool {
+    let applies = |l: &str| {
+        let has = |key: &str| {
+            l.find(key).is_some_and(|k| {
+                let list = &l[k..];
+                [format!(":{action}"), format!("'{action}'"), format!("\"{action}\"")].iter().any(|a| mentions_word(list, a))
+            })
+        };
+        if l.contains("only:") {
+            has("only:")
+        } else if l.contains("except:") {
+            !has("except:")
+        } else {
+            true
+        }
+    };
+    let auth = |l: &str, kw: &str| {
+        let t = l.trim_start();
+        t.starts_with(kw) && has_auth(&t.to_ascii_lowercase()) && applies(t)
+    };
+    let before = |text: &str| text.lines().any(|l| auth(l, "before_action"));
+    let skipped = controller.lines().any(|l| auth(l, "skip_before_action"));
+    (before(controller) || app.is_some_and(before)) && !skipped
+}
+
+/// `needle` in `s`, not followed by an identifier character (`:refund` but not `:refunds`).
+fn mentions_word(s: &str, needle: &str) -> bool {
+    s.match_indices(needle).any(|(i, _)| !s[i + needle.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_'))
 }
 
 /// The route registration call on line `i` when it passes more arguments after the path

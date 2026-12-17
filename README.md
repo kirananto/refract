@@ -3,7 +3,7 @@
 **See what a pull request really touches before anyone reviews it, and give AI reviewers the facts in a fraction of the tokens.**
 
 `refract` is a single Rust binary with **zero dependencies** (only `std`). It shells out to `git`, parses
-TypeScript/JavaScript, Python, Rust, Go, Java, Kotlin, C# and PHP, builds a repo-wide import graph (following
+TypeScript/JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP and Ruby, builds a repo-wide import graph (following
 tsconfig `paths` aliases and monorepo package names), and projects the diff into:
 
 | Format | For |
@@ -150,7 +150,7 @@ workflow with `permissions: security-events: write`:
 ## What it checks
 
 **Security**
-- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS, Spring, JAX-RS, Ktor, Javalin, ASP.NET controllers and minimal APIs, Laravel, Symfony) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session`/`@Secured`/`@RolesAllowed`/`[Authorize]` in the route's own registration call (`router.get('/x', requireAuth, h)`), nearby for decorators and annotations, on the class, or on the router/group (`.use(auth)`, `.Group("/x", Auth())`, Laravel `Route::middleware('auth')->group(...)`); `[AllowAnonymous]`/`@PermitAll` overrides a class-level guard
+- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS, Spring, JAX-RS, Ktor, Javalin, ASP.NET controllers and minimal APIs, Laravel, Symfony, Rails, Sinatra) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session`/`@Secured`/`@RolesAllowed`/`[Authorize]` in the route's own registration call (`router.get('/x', requireAuth, h)`), nearby for decorators and annotations, on the class, or on the router/group (`.use(auth)`, `.Group("/x", Auth())`, Laravel `Route::middleware('auth')->group(...)`, Devise `authenticate :user do`). Rails routes count as guarded when their controller (or `ApplicationController`) has an authentication `before_action` not skipped for that action; `[AllowAnonymous]`/`@PermitAll` overrides a class-level guard
 - Hardcoded secrets: AWS keys, private key headers, provider tokens (GitHub, GitLab, Slack, Stripe live,
   OpenAI, Anthropic, Google, npm, SendGrid), JWTs, database/queue URLs with an embedded password,
   bearer tokens, high-entropy values assigned to secret-like names. UUIDs, git SHAs, placeholders, lockfiles and test fixtures are ignored, and evidence is masked.
@@ -216,11 +216,14 @@ install refract from.
   needs to review a summarized file's behavior must read that file's hunks.
 - The parser is lexical rather than a full AST: it reads declarations at the start of a line and
   counts brackets. A "caller" is a file that imports the changed module and names the symbol.
-- Cycle detection skips Rust, Java, Kotlin, C# and PHP, where modules and classes may reference each other.
+- Cycle detection skips Rust, Java, Kotlin, C#, PHP and Ruby, where modules and classes may reference each other.
 - C# namespaces are not paths: a `using` links to the files declaring that namespace whose types the
   importer names, among the files refract reached from the change.
 - PHP classes resolve through composer.json PSR-4 roots, or else by matching the namespace's
   trailing segments to directories. `require`/`include` paths are not followed.
+- Ruby files link through `require_relative`, `require` from `lib/`, and Rails/Zeitwerk autoloading
+  (a file naming `PriceCalculator` depends on `price_calculator.rb`). Rails `resources` routes are
+  not listed.
 - Java/Kotlin packages are matched to directories (`com/shop/api`), the usual layout. Same-package
   classes count as dependencies when the file names them.
 

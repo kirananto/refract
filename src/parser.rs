@@ -16,6 +16,7 @@ pub enum Lang {
     Kt,
     Cs,
     Php,
+    Rb,
 }
 
 impl Lang {
@@ -30,6 +31,7 @@ impl Lang {
             "kt" => Some(Lang::Kt),
             "cs" => Some(Lang::Cs),
             "php" => Some(Lang::Php),
+            "rb" => Some(Lang::Rb),
             _ => None,
         }
     }
@@ -100,6 +102,7 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
         Lang::Java | Lang::Kt => jvm_imports(&lines),
         Lang::Cs => cs_imports(&lines),
         Lang::Php => php_imports(&lines),
+        Lang::Rb => rb_imports(&lines),
     };
     // Go tests in the package's own directory use it without importing it.
     if lang == Lang::Go && path.ends_with("_test.go") {
@@ -128,6 +131,7 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
     };
     let mut symbols = Vec::new();
     let mut impl_ty = None;
+    let mut rb_scope: Vec<RbScope> = Vec::new();
     for i in 0..lines.len() {
         let decl = match lang {
             Lang::Ts => ts_decl(lines[i]),
@@ -136,20 +140,21 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
             Lang::Go => go_decl(lines[i]),
             Lang::Java | Lang::Kt | Lang::Cs => jvm_decl(lang, lines[i], depths[i], &mut impl_ty),
             Lang::Php => php_decl(lines[i], depths[i], &mut impl_ty),
+            Lang::Rb => rb_decl(lines[i], &mut rb_scope),
         };
         let Some((mut kind, name)) = decl else { continue };
         let (mut sig, end) = extent(lang, &lines, i);
         if kind == "const" && (sig.contains("=>") || sig.contains("function")) {
             kind = "fn";
         }
-        if matches!(lang, Lang::Kt | Lang::Cs) && matches!(kind, "fn" | "method") {
+        if matches!(lang, Lang::Kt | Lang::Cs | Lang::Rb) && matches!(kind, "fn" | "method") {
             // An expression body (`fun f(a: Int) = a + 1`, `int F(int a) => a;`) is not part of
             // the signature.
             sig = without_expr_body(&sig).to_string();
         }
         symbols.push(Symbol { name, kind, sig, line: i + 1, body: fnv(&lines[i..=end]) });
     }
-    let mut routes = find_routes(&lines);
+    let mut routes = if lang == Lang::Rb { rb_routes(&lines) } else { find_routes(&lines) };
     if jvm {
         let extra = match lang {
             Lang::Cs => cs_routes(&lines),
@@ -642,6 +647,86 @@ fn php_decl(line: &str, depth: i32, cls: &mut Option<String>) -> Option<(&'stati
     (!mods.contains(&"private") && !mods.contains(&"protected") && !name.starts_with("__")).then(|| ("method", format!("{owner}.{name}")))
 }
 
+/// An open Ruby `class`/`module`: its indentation, name, and whether a bare `private` or
+/// `protected` has been seen in it.
+struct RbScope {
+    indent: usize,
+    name: String,
+    private: bool,
+}
+
+/// Ruby: classes and modules, and methods as `Class.method` (`def self.x` too) unless after a
+/// bare `private`/`protected` or written `private def`. Scopes close at the `end` aligned
+/// with them, as Ruby style has it.
+fn rb_decl(line: &str, scope: &mut Vec<RbScope>) -> Option<(&'static str, String)> {
+    let t = line.trim();
+    if t.is_empty() || t.starts_with('#') {
+        return None;
+    }
+    let ind = indent(line);
+    while scope.last().is_some_and(|s| s.indent > ind) {
+        scope.pop();
+    }
+    if t == "end" || t.starts_with("end ") || t.starts_with("end.") {
+        if scope.last().is_some_and(|s| s.indent == ind) {
+            scope.pop();
+        }
+        return None;
+    }
+    for (kw, kind) in [("class ", "class"), ("module ", "module")] {
+        if let Some(r) = t.strip_prefix(kw) {
+            if r.trim_start().starts_with("<<") {
+                return None;
+            }
+            let full = r.split(|c: char| c.is_whitespace() || c == '<' || c == ';').next()?;
+            let name = full.rsplit("::").next()?.to_string();
+            if !t.ends_with(" end") && !t.ends_with(";end") {
+                scope.push(RbScope { indent: ind, name: name.clone(), private: false });
+            }
+            return (!name.is_empty()).then_some((kind, name));
+        }
+    }
+    match t {
+        "private" | "protected" => {
+            if let Some(s) = scope.last_mut() {
+                s.private = true;
+            }
+            return None;
+        }
+        "public" => {
+            if let Some(s) = scope.last_mut() {
+                s.private = false;
+            }
+            return None;
+        }
+        _ => {}
+    }
+    let (inline_private, t) = match t.strip_prefix("private ").or_else(|| t.strip_prefix("protected ")) {
+        Some(r) => (true, r.trim_start()),
+        None => (false, t),
+    };
+    let r = t.strip_prefix("def ")?.trim_start();
+    let (singleton, r) = match r.strip_prefix("self.") {
+        Some(x) => (true, x),
+        None => (false, r),
+    };
+    let base = ident(r);
+    // `valid?`, `save!`, setters `name=(v)`.
+    let name = match r[base.len()..].chars().next() {
+        Some(c @ ('?' | '!')) => format!("{base}{c}"),
+        Some('=') if r[base.len() + 1..].starts_with('(') => format!("{base}="),
+        _ => base.to_string(),
+    };
+    if base.is_empty() || base == "initialize" {
+        return None;
+    }
+    match scope.last() {
+        Some(s) if (s.private && !singleton) || inline_private => None,
+        Some(s) => Some(("method", format!("{}.{name}", s.name))),
+        None => Some(("fn", name)),
+    }
+}
+
 // ---------------------------------------------------------------- extents
 
 /// Strips string contents and comments so brackets can be counted.
@@ -683,7 +768,7 @@ impl Lex {
                     self.block = true;
                     i += 1;
                 }
-                '#' if lang == Lang::Py => break,
+                '#' if matches!(lang, Lang::Py | Lang::Rb) => break,
                 // PHP: `#` comments, but `#[Attribute]` is code.
                 '#' if lang == Lang::Php && next != Some('[') => break,
                 '`' if matches!(lang, Lang::Ts | Lang::Go) => self.tmpl = true,
@@ -720,6 +805,33 @@ fn extent(lang: Lang, lines: &[&str], i: usize) -> (String, usize) {
     let mut sig = String::new();
     let mut par = 0i32;
     let last = lines.len().min(i + 5000) - 1;
+
+    if lang == Lang::Rb {
+        // The header runs to the end of its parameter list; the body to the aligned `end`.
+        let mut head_end = i;
+        for (j, line) in lines.iter().enumerate().take(last + 1).skip(i) {
+            head_end = j;
+            for c in lex.code(lang, line).chars() {
+                par += (c == '(') as i32 - (c == ')') as i32;
+                sig.push(c);
+            }
+            if par <= 0 {
+                break;
+            }
+            sig.push(' ');
+        }
+        let sig = sig.trim_end().trim_end_matches("; end").trim_end_matches(";end").to_string();
+        let one_line = lines[i].trim_end().ends_with(" end") || without_expr_body(&sig).len() < sig.len();
+        let ind = indent(lines[i]);
+        let end = if one_line {
+            head_end
+        } else {
+            (head_end + 1..=last)
+                .find(|&j| indent(lines[j]) == ind && lines[j].trim_start().starts_with("end") && !lines[j].trim().is_empty())
+                .unwrap_or(last)
+        };
+        return (norm(&sig), end);
+    }
 
     if lang == Lang::Py {
         let mut head_end = i;
@@ -1010,6 +1122,30 @@ fn php_imports(lines: &[&str]) -> Vec<String> {
     out
 }
 
+/// `require_relative 'x'` (relative to the file), `require 'x'` (a load path such as `lib/`),
+/// and `autoload::`: Rails/Zeitwerk load constants by name, so any file may use any class.
+fn rb_imports(lines: &[&str]) -> Vec<String> {
+    let mut out = vec!["autoload::".to_string()];
+    for l in lines {
+        let t = l.trim();
+        let (kind, rest) = if let Some(r) = t.strip_prefix("require_relative") {
+            ("rel::", r)
+        } else if let Some(r) = t.strip_prefix("require") {
+            ("", r)
+        } else {
+            continue;
+        };
+        let rest = rest.trim_start().trim_start_matches('(').trim_start();
+        let Some(q) = rest.chars().next().filter(|c| matches!(c, '\'' | '"')) else { continue };
+        if let Some(end) = rest[1..].find(q) {
+            out.push(format!("{kind}{}", &rest[1..1 + end]));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// `using A.B;`, `global using`, `using static A.B.C;`, `using X = A.B.C;`, plus `ns::<namespace>`
 /// for the file's own namespace, whose types need no `using`.
 fn cs_imports(lines: &[&str]) -> Vec<String> {
@@ -1209,6 +1345,44 @@ fn php_routes(lines: &[&str]) -> Vec<Route> {
     out
 }
 
+/// Rails `config/routes.rb` (`get 'x', to: 'c#a'`, inside `namespace :admin do`/`scope 'v1' do`)
+/// and Sinatra (`post '/x' do`). `resources` expands to many routes and is not listed.
+fn rb_routes(lines: &[&str]) -> Vec<Route> {
+    let mut prefixes: Vec<(usize, String)> = Vec::new();
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let ind = indent(line);
+        while prefixes.last().is_some_and(|(p, _)| *p >= ind) {
+            prefixes.pop();
+        }
+        let word = ident(t);
+        let rest = t[word.len()..].trim_start().trim_start_matches('(').trim_start();
+        let first_string = |s: &str| {
+            let q = s.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+            s[1..].find(q).map(|e| s[1..1 + e].to_string())
+        };
+        if matches!(word, "namespace" | "scope") && (t.ends_with(" do") || t.contains(" do |")) {
+            let seg = rest.strip_prefix(':').map(|r| ident(r).to_string()).or_else(|| first_string(rest)).unwrap_or_default();
+            prefixes.push((ind, seg));
+            continue;
+        }
+        let method = match word {
+            "match" => "ANY".to_string(),
+            w if VERBS.contains(&w) => w.to_ascii_uppercase(),
+            _ => continue,
+        };
+        let Some(path) = first_string(rest) else { continue };
+        let mut segs: Vec<&str> = prefixes.iter().map(|(_, p)| p.trim_matches('/')).filter(|p| !p.is_empty()).collect();
+        segs.push(path.trim_matches('/'));
+        out.push(Route { method, path: format!("/{}", segs.join("/")).trim_end_matches('/').to_string().replace("//", "/"), line: i + 1 });
+    }
+    out
+}
+
 fn receiver(before: &str) -> &str {
     let start = before
         .char_indices()
@@ -1351,6 +1525,52 @@ mod tests {
         assert_eq!(short_params(&p.symbols[1].sig), "(request, id)");
         let routes = parse(Lang::Php, "routes/web.php", "<?php\nRoute::get('/orders', [OrderController::class, 'index']);\nRoute::match(['get', 'post'], 'refund/{id}', $h);\nRoute::resource('photos', P::class);\n").routes;
         assert_eq!(routes, vec![Route { method: "GET".into(), path: "/orders".into(), line: 2 }, Route { method: "ANY".into(), path: "/refund/{id}".into(), line: 3 }]);
+    }
+
+    #[test]
+    fn ruby() {
+        let src = [
+            "require 'json'",
+            "require_relative '../support/money'",
+            "",
+            "module Shop",
+            "  class PriceCalculator < Base",
+            "    def self.total(cents, currency: 'USD')",
+            "      cents * 2 # double",
+            "    end",
+            "",
+            "    def valid?",
+            "      true",
+            "    end",
+            "",
+            "    def round(x) = x.round",
+            "",
+            "    private",
+            "",
+            "    def helper",
+            "      if true",
+            "        1",
+            "      end",
+            "    end",
+            "  end",
+            "",
+            "  class Empty < StandardError; end",
+            "end",
+            "",
+            "def top_level(a)",
+            "  a",
+            "end",
+        ]
+        .join("\n");
+        let p = parse(Lang::Rb, "app/services/shop/price_calculator.rb", &src);
+        assert_eq!(p.imports, vec!["autoload::", "json", "rel::../support/money"]);
+        assert_eq!(names(&p), vec!["Shop", "PriceCalculator", "PriceCalculator.total", "PriceCalculator.valid?", "PriceCalculator.round", "Empty", "top_level"]);
+        assert_eq!(p.symbols[2].sig, "def self.total(cents, currency: \"\")");
+        assert_eq!(short_params(&p.symbols[2].sig), "(cents, currency)");
+        assert_eq!(p.symbols[4].sig, "def round(x)");
+        let routes = parse(Lang::Rb, "config/routes.rb", "Rails.application.routes.draw do\n  get 'health', to: 'health#show'\n  namespace :admin do\n    post 'orders/:id/refund', to: 'orders#refund'\n  end\n  scope '/v1' do\n    delete '/cache' => 'cache#clear'\n  end\n  resources :photos\nend\n").routes;
+        let got: Vec<(&str, &str, usize)> = routes.iter().map(|r| (r.method.as_str(), r.path.as_str(), r.line)).collect();
+        assert_eq!(got, vec![("GET", "/health", 2), ("POST", "/admin/orders/:id/refund", 4), ("DELETE", "/v1/cache", 7)]);
     }
 
     #[test]
