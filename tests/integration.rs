@@ -874,6 +874,10 @@ fn init_scaffolds_skill_symlink_and_workflow() {
     // The gate runs after the comment, so a failing PR still gets its projection.
     let (comment, gate) = (wf.find("gh pr comment").unwrap(), wf.find("--fail-on \"$FAIL_ON\"").unwrap());
     assert!(comment < gate && wf.contains("vars.REFRACT_FAIL_ON || 'critical'"), "{wf}");
+    // It installs the prebuilt binary of this version; nothing is compiled and no variable is needed.
+    let pinned = format!("REFRACT_VERSION: v{}", env!("CARGO_PKG_VERSION"));
+    assert!(wf.contains(&pinned) && wf.contains("raw.githubusercontent.com/kirananto/refract/$REFRACT_VERSION/install.sh"), "{wf}");
+    assert!(!wf.contains("cargo install") && !wf.contains("REFRACT_GIT_URL") && !wf.contains("{VERSION}") && !wf.contains("{REPO}"), "{wf}");
 
     let again = r.ok(&["init"]);
     assert!(again.contains("kept   .agents/skills/refract/SKILL.md"), "{again}");

@@ -96,16 +96,13 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
 
-      # Set the repository variable REFRACT_GIT_URL to the git URL you install refract from.
+      # Downloads the prebuilt binary for this refract version and checks its SHA-256.
       - name: Install refract
         env:
-          REFRACT_GIT_URL: ${{ vars.REFRACT_GIT_URL }}
+          REFRACT_VERSION: v{VERSION}
         run: |
-          if [ -z "$REFRACT_GIT_URL" ]; then
-            echo "::error::Set the REFRACT_GIT_URL repository variable to the git URL of refract"
-            exit 1
-          fi
-          cargo install --locked --git "$REFRACT_GIT_URL" refract
+          curl -fsSL "https://raw.githubusercontent.com/{REPO}/$REFRACT_VERSION/install.sh" | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Project the PR
         env:
@@ -128,6 +125,12 @@ jobs:
         run: refract --base "origin/$BASE_REF" --head HEAD --format agent --out /dev/null --fail-on "$FAIL_ON"
 "#;
 
+/// The workflow installs the same refract version that wrote it, from this crate's repository.
+fn workflow() -> String {
+    let repo = env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://github.com/");
+    WORKFLOW.replace("{VERSION}", env!("CARGO_PKG_VERSION")).replace("{REPO}", repo)
+}
+
 pub fn run(ci: bool) -> Result<String, String> {
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let root = git::repo_root(&cwd).unwrap_or(cwd);
@@ -147,8 +150,7 @@ pub fn run(ci: bool) -> Result<String, String> {
     }
 
     if ci {
-        write_new(&root, ".github/workflows/refract.yml", WORKFLOW, &mut log)?;
-        log.push_str("\nSet the REFRACT_GIT_URL repository variable so the workflow can install refract.\n");
+        write_new(&root, ".github/workflows/refract.yml", &workflow(), &mut log)?;
     }
     Ok(log)
 }
