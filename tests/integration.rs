@@ -932,7 +932,7 @@ fn init_scaffolds_skill_symlink_and_workflow() {
     for f in ["critical", "high", "medium", "low", "p1", "p2", "p3", "p4", "p1-critical", "p2-high", "p3-medium", "p4-note"] {
         assert!(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("docs/assets/brand/tag/{f}.svg")).exists(), "{f}");
     }
-    assert!(skill.contains("refract --format svg --out /tmp/refract.svg") && skill.contains("refs/refract/pr-<number>"), "{skill}");
+    assert!(skill.contains("refract --format svg --out /tmp/refract.svg") && skill.contains("\"${commit}:refs/refract/pr-<number>\""), "{skill}");
     assert!(skill.contains("gh api repos/{owner}/{repo}/pulls/<number>/reviews --input /tmp/review.json") && skill.contains("refract --format json"), "{skill}");
     assert!(!skill.lines().any(|l| l.contains("--format agent") && l.starts_with("refract ") && !l.contains("--budget")), "every brief command has a ceiling: {skill}");
     let link = r.dir.join(".claude/skills/refract");
@@ -1903,11 +1903,11 @@ fn json_holds_files_symbols_dependents_and_findings() {
     let md = quiet.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "github-md"]);
     assert!(md.contains("alt=\"LOW\">&nbsp; No issues found") && !md.contains("Issue numbers refer"), "{md}");
     // Nothing links to anything here, so the one file is still drawn.
-    assert!(md.contains("    c0[\"<b>notes.md</b> · edited\"]") && !md.contains("with no link"), "{md}");
+    assert!(md.contains("    c0[\"<b>notes.md</b> · edited\"]") && !md.contains("cmore"), "{md}");
 }
 
 #[test]
-fn github_md_map_leaves_out_files_nothing_links_to() {
+fn the_map_leaves_out_files_nothing_links_to() {
     let r = Repo::new("md-unlinked");
     r.write("src/a.ts", "export function total(x: number) {\n  return x;\n}\n");
     r.write("src/b.ts", "import { total } from './a';\nexport const t = total(1);\n");
@@ -1919,8 +1919,10 @@ fn github_md_map_leaves_out_files_nothing_links_to() {
     let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "github-md"]);
     // `a.ts` has a dependent and is drawn; `notes.md` would be a box beside the picture.
     assert!(md.contains("[\"<b>a.ts</b> · edited") && md.contains("[\"<b>b.ts</b><br/>uses total\"]"), "{md}");
-    assert!(!md.contains("[\"<b>notes.md</b>") && md.contains("- `notes.md` · "), "{md}");
-    assert!(md.contains(" 1 changed file with no link to another file is only in the list below.</sub>"), "{md}");
+    assert!(!md.contains("[\"<b>notes.md</b>") && md.contains("    cmore[\"+1 more file\"]") && md.contains("- `notes.md` · "), "{md}");
+    // The picture follows the same rule.
+    let svg = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "svg"]);
+    assert!(svg.contains(">a.ts<") && !svg.contains(">notes.md<") && svg.contains("+1 more changed file<"), "{svg}");
     // One arrow into `b.ts`, which already says what it uses: the arrow carries no label.
     assert!(md.contains(" -.-> d0\n") && !md.contains("-.->|"), "{md}");
 }

@@ -10,9 +10,10 @@ What changed in each release of refract. Newest first.
   instead of an emoji heading, and its last line links to the project, so a pull request comment
   or description says whose it is.
 - Each issue in that comment carries a priority tag: Critical is P1, High P2, Medium P3.
-- The Mermaid map reads on GitHub's dark pages as well as its light ones, leaves out a changed
-  file that nothing links to (the file list still has it), and labels an arrow only where the box
-  it points at does not already say the same.
+- The Mermaid map reads on GitHub's dark pages as well as its light ones, and labels an arrow
+  only where the box it points at does not already say the same.
+- Every map (Mermaid, SVG, HTML) leaves out a changed file that has no issue and no link when
+  other files have one, and counts it under "more changed files". The file list still names it.
 - The Agent Skill says how a review is posted: one review per push, a summary that opens with the
   mark and a one-sentence conclusion, one table of the points that stand with a priority tag each
   (P1 to P4), and inline comments that each open with the mark and the tag. It can also show the

@@ -103,8 +103,24 @@ pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
         (worst, std::cmp::Reverse(f.impacted.len()))
     };
     files.sort_by_key(|f| rank(f));
-    let hidden_cards = files.len().saturating_sub(max_cards);
+    // When some files have an issue or a link, one with neither would only be a box beside the
+    // picture: it is counted with the files not drawn. The file list still names it.
+    let changed: BTreeSet<&str> = r.files.iter().map(|f| f.path.as_str()).collect();
+    let mut linked: BTreeSet<&str> = BTreeSet::new();
+    for f in &r.files {
+        for importer in r.graph.rdeps.get(&f.path).into_iter().flatten() {
+            linked.insert(f.path.as_str());
+            if let Some(c) = changed.get(importer.as_str()) {
+                linked.insert(c);
+            }
+        }
+    }
+    let drawn = |f: &&FileChange| linked.contains(f.path.as_str()) || r.findings.iter().any(|x| x.file == f.path);
+    if files.iter().any(drawn) {
+        files.retain(drawn);
+    }
     files.truncate(max_cards);
+    let hidden_cards = r.files.len() - files.len();
 
     let cards: Vec<Card> = files
         .iter()
@@ -122,7 +138,6 @@ pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
         .collect();
 
     let index: BTreeMap<&str, usize> = cards.iter().enumerate().map(|(i, c)| (c.file.path.as_str(), i)).collect();
-    let changed: BTreeSet<&str> = r.files.iter().map(|f| f.path.as_str()).collect();
     let mut per_dep: BTreeMap<&str, Vec<(usize, Vec<String>, bool)>> = BTreeMap::new();
     let mut inner = Vec::new();
     for (ci, c) in cards.iter().enumerate() {

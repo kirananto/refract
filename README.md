@@ -96,8 +96,8 @@ then the issues, each with its priority
 (<img src="docs/assets/brand/tag/p1-critical.svg" height="20" align="absmiddle" alt="P1 Critical">
 <img src="docs/assets/brand/tag/p2-high.svg" height="20" align="absmiddle" alt="P2 High">
 <img src="docs/assets/brand/tag/p3-medium.svg" height="20" align="absmiddle" alt="P3 Medium">), then the map.
-Its colours are tints that read on GitHub's light and dark pages, and a changed file that nothing
-links to is left to the file list below it:
+Its colours are tints that read on GitHub's light and dark pages. When some files have an issue or
+a link, a changed file with neither is left to the file list below it, in the picture as well:
 
 ```mermaid
 flowchart LR
@@ -460,13 +460,14 @@ The skill also fixes how a review looks on GitHub, so every refract review reads
   <img src="docs/assets/brand/tag/p4-note.svg" height="20" align="absmiddle" alt="P4 Note"> for what
   needs no change to merge.
 - **The summary** opens with refract's mark and a one-sentence conclusion, then one table of the
-  points that stand (tag, place, a few words, and refract's rule or "review"), then a line naming
-  the issues the agent checked and dismissed, then the full report folded away.
+  points that stand (tag, place, a few words), then a line naming the issues the agent checked
+  and dismissed, then the full report folded away.
 - **Each inline comment** opens with a label line, the mark, the tag and the rule, then one or two
   sentences and, where the fix is small, a GitHub suggestion.
 - **The animated picture** can sit in the summary. GitHub shows a picture only from an address, so
   the skill has the agent push the SVG to a ref outside the branches (`refs/refract/pr-<number>`)
-  when it may push. The CI comment keeps the Mermaid map, since its token cannot push.
+  in a public repository it may push to. A private repository does not serve that address to a
+  comment, and the CI comment's token cannot push, so both keep the Mermaid map.
 - No greeting, no retelling of the change, no praise, no emoji.
 
 The mark and the tags are images on refract's site that the comment names; GitHub fetches them

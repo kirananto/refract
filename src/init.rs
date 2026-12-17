@@ -83,14 +83,19 @@ the short one in a table: GitHub shrinks a wider image there.
 Then, in this order, leaving out a part that would be empty:
 
 ```markdown
-| Priority | Where | What | From |
-| :-- | :-- | :-- | :-- |
-| <img src="https://kirananto.github.io/refract/assets/brand/tag/p1.svg" height="20" alt="P1 Critical"> | `src/config.ts:1` | AWS access key ID committed | `secret` |
-| <img src="https://kirananto.github.io/refract/assets/brand/tag/p3.svg" height="20" alt="P3 Medium"> | `src/services/cart.ts:14` | The total is rounded before the discount is applied | review |
+| Priority | Where | What |
+| :-- | :-- | :-- |
+| <img src="https://kirananto.github.io/refract/assets/brand/tag/p1.svg" height="20" alt="P1 Critical"> | `src/config.ts:1` | AWS access key ID committed · `secret` |
+| <img src="https://kirananto.github.io/refract/assets/brand/tag/p3.svg" height="20" alt="P3 Medium"> | `src/services/cart.ts:14` | The total is rounded before the discount is applied |
 
 <sub>Not an issue: `src/routes/admin.ts:6` `unauth-route`, the router is guarded in `src/app.ts:12`.</sub>
 
+<details open>
+<summary>Impact map</summary>
+
 <img src="<the picture's address>" alt="Impact map">
+
+</details>
 
 <details>
 <summary>Full refract report</summary>
@@ -101,13 +106,13 @@ Then, in this order, leaving out a part that would be empty:
 ```
 
 - The table has one row for each point that stands: the issues refract reported
-  that you confirmed, then your own, most urgent first. `What` is a few words;
-  the inline comment carries the detail. `From` is refract's rule, or `review`
-  for a finding of your own.
+  that you confirmed, then your own, most urgent first. `What` is a few words,
+  ending with refract's rule when the issue is refract's; the inline comment
+  carries the detail.
 - "Not an issue" names each issue refract reported that you checked and
   dismissed, with the reason in a few words.
-- The picture is optional: see "The picture" below. Without it, leave the line
-  out; the folded report has the same map as a diagram.
+- The picture is optional: see "The picture" below. Without it, leave that
+  block out; the folded report has the same map as a diagram.
 - When nothing stands, the conclusion is "no issues found" and the summary is
   that line, the picture and the folded report.
 - No greeting, no retelling of what the change does, no praise, no sign-off,
@@ -131,19 +136,21 @@ the issue is refract's.
 
 **The picture.** `refract --format svg` draws the same map as an animated
 picture. GitHub shows a picture only from an address, so it has to be pushed.
-Do this only if you may push to the repository; it adds one ref outside the
-branches, replaced on each push, and touches no branch:
+Do this only in a public repository you may push to; it adds one ref outside
+the branches, replaced on each push, and touches no branch:
 
 ```bash
 refract --format svg --out /tmp/refract.svg
 blob=$(git hash-object -w /tmp/refract.svg)
 tree=$(printf '100644 blob %s\tmap.svg\n' "$blob" | git mktree)
 commit=$(git commit-tree "$tree" -m "refract: impact map for #<number>")
-git push --force origin "$commit:refs/refract/pr-<number>"
+git push --force origin "${commit}:refs/refract/pr-<number>"
 ```
 
 The picture's address is
-`https://github.com/<owner>/<repo>/raw/<the commit's full hash>/map.svg`.
+`https://raw.githubusercontent.com/<owner>/<repo>/<the commit's full hash>/map.svg`.
+A private repository does not serve that address to a comment: leave the
+picture out there.
 
 **Send it as one review**, so the author gets one notification:
 

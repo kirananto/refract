@@ -1,6 +1,5 @@
 //! GitHub Markdown: verdict, numbered issues, a Mermaid impact map, and every changed file.
 
-use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use super::{basename, change_words, depend, headline, plural, status_word, truncate, view, Card, HOME, MARK, TAGS};
@@ -79,13 +78,10 @@ pub fn render(r: &Report) -> String {
     }
 
     o.push_str("### Impact map\n\n");
-    let unlinked = mermaid(r, &mut o);
+    o.push_str(&mermaid(r));
     o.push_str("<sub><code>+</code> added · <code>~</code> changed · <code>!</code> new signature · <code>−</code> removed. Arrows point from a changed file to the files that import it; thick red arrows reach callers that were not updated.");
     if !r.findings.is_empty() {
         o.push_str(" Issue numbers refer to the table above.");
-    }
-    if unlinked > 0 {
-        let _ = write!(o, " {} with no link to another file {} only in the list below.", plural(unlinked, "changed file", "changed files"), if unlinked == 1 { "is" } else { "are" });
     }
     o.push_str("</sub>\n\n");
 
@@ -131,17 +127,10 @@ pub fn render(r: &Report) -> String {
     o
 }
 
-/// Writes the map and returns how many changed files it left out: when some files are linked,
-/// one that has no issue and no arrow would only be a box beside the picture.
-fn mermaid(r: &Report, o: &mut String) -> usize {
+fn mermaid(r: &Report) -> String {
     let v = view(r, MAX_CARDS, MAX_DEPS);
-    let linked: BTreeSet<usize> = v.inner.iter().flat_map(|&(a, b)| [a, b]).chain(v.links.iter().map(|l| l.from)).collect();
-    let mut drawn: Vec<bool> = v.cards.iter().enumerate().map(|(i, c)| !c.issues.is_empty() || linked.contains(&i)).collect();
-    if !drawn.contains(&true) {
-        drawn.fill(true);
-    }
     // A tint of each stroke and the page's own text colour, so it reads on light and dark.
-    o.push_str("```mermaid\nflowchart LR\n");
+    let mut o = String::from("```mermaid\nflowchart LR\n");
     o.push_str("  classDef crit fill:#ef4444,fill-opacity:0.14,stroke:#ef4444,stroke-width:2px\n");
     o.push_str("  classDef high fill:#f97316,fill-opacity:0.14,stroke:#f97316,stroke-width:2px\n");
     o.push_str("  classDef added fill:#22c55e,fill-opacity:0.12,stroke:#22c55e,stroke-width:1.5px\n");
@@ -150,7 +139,7 @@ fn mermaid(r: &Report, o: &mut String) -> usize {
     o.push_str("  classDef broken fill:#ef4444,fill-opacity:0.14,stroke:#ef4444,stroke-width:2px,stroke-dasharray:4 3\n");
 
     o.push_str("  subgraph changed[\"Changed in this PR\"]\n");
-    for (i, c) in v.cards.iter().enumerate().filter(|(i, _)| drawn[*i]) {
+    for (i, c) in v.cards.iter().enumerate() {
         let _ = writeln!(o, "    c{i}[\"{}\"]", card_label(c));
     }
     if v.hidden_cards > 0 {
@@ -192,7 +181,7 @@ fn mermaid(r: &Report, o: &mut String) -> usize {
 
     let mut classes: Vec<(&str, Vec<String>)> = vec![("crit", vec![]), ("high", vec![]), ("added", vec![]), ("modified", vec![]), ("impacted", vec![]), ("broken", vec![])];
     let mut put = |class: &str, id: String| classes.iter_mut().find(|(c, _)| *c == class).unwrap().1.push(id);
-    for (i, c) in v.cards.iter().enumerate().filter(|(i, _)| drawn[*i]) {
+    for (i, c) in v.cards.iter().enumerate() {
         let class = match (c.alarm, c.file.status) {
             (Some(Severity::Critical), _) => "crit",
             (Some(_), _) => "high",
@@ -229,7 +218,7 @@ fn mermaid(r: &Report, o: &mut String) -> usize {
         o.push_str("  style deps fill:none,stroke:#8b949e,stroke-opacity:0.5\n");
     }
     o.push_str("```\n");
-    drawn.iter().filter(|d| !**d).count()
+    o
 }
 
 /// `<b>pricing.ts</b> · edited` then up to three symbol lines and the issue numbers.
