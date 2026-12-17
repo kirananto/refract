@@ -1156,3 +1156,38 @@ fn go_same_package_files_are_callers() {
     assert!(!b.contains("labels.go"), "a sibling that names nothing of the changed file is not a dependent: {b}");
     assert!(!b.contains("circular-import"), "pricing.go and cart.go use each other, which a package allows: {b}");
 }
+
+/// package.json `exports` maps (conditions, subpaths, patterns) and aliases declared in a
+/// tsconfig that the nearest tsconfig.json only lists under `references`.
+#[test]
+fn exports_maps_and_tsconfig_references_resolve() {
+    let r = Repo::new("exports");
+    r.write("package.json", "{ \"name\": \"acme\", \"private\": true, \"workspaces\": [\"packages/*\", \"web\"] }\n");
+    r.write(
+        "packages/core/package.json",
+        "{\n  \"name\": \"@acme/core\",\n  \"exports\": {\n    \".\": { \"types\": \"./dist/index.d.ts\", \"import\": \"./dist/index.mjs\" },\n    \"./money\": \"./dist/currency/money.js\",\n    \"./hooks/*\": { \"default\": \"./dist/react/hooks/*.js\" }\n  }\n}\n",
+    );
+    r.write("packages/core/src/index.ts", "export function version(): string {\n  return '1';\n}\n");
+    r.write("packages/core/src/currency/money.ts", "export function format(cents: number): string {\n  return `$${cents / 100}`;\n}\n");
+    r.write("packages/core/src/react/hooks/useCart.ts", "export function useCart(id: string): string[] {\n  return [id];\n}\n");
+    // Vite's layout: tsconfig.json only references the files that hold the settings.
+    r.write("web/tsconfig.json", "{ \"files\": [], \"references\": [{ \"path\": \"./tsconfig.app.json\" }, { \"path\": \"./tsconfig.node.json\" }] }\n");
+    r.write("web/tsconfig.app.json", "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] } }, \"include\": [\"src\"] }\n");
+    r.write("web/tsconfig.node.json", "{ \"compilerOptions\": { \"composite\": true } }\n");
+    r.write("web/src/lib/total.ts", "export function total(items: number[]): number {\n  return items.length;\n}\n");
+    r.write("web/src/pages/cart.ts", "import { total } from '@/lib/total';\nimport { format } from '@acme/core/money';\nimport { useCart } from '@acme/core/hooks/useCart';\n\nexport const label = format(total([1])) + useCart('a').length;\n");
+    r.write("web/src/pages/about.ts", "import { version } from '@acme/core';\n\nexport const v = version();\n");
+    r.commit("base");
+    r.write("packages/core/src/index.ts", "export function version(short: boolean): string {\n  return short ? '1' : '1.0';\n}\n");
+    r.write("packages/core/src/currency/money.ts", "export function format(cents: number, locale: string): string {\n  return `$${cents / 100}`;\n}\n");
+    r.write("packages/core/src/react/hooks/useCart.ts", "export function useCart(id: string, live: boolean): string[] {\n  return [id];\n}\n");
+    r.write("web/src/lib/total.ts", "export function total(items: number[], tax: number): number {\n  return items.length;\n}\n");
+    r.commit("change");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    for (symbol, caller) in [("version", "web/src/pages/about.ts:3"), ("format", "web/src/pages/cart.ts:5"), ("useCart", "web/src/pages/cart.ts:5"), ("total", "web/src/pages/cart.ts:5")] {
+        assert!(
+            b.lines().any(|l| l.contains(" breaking-change ") && l.contains(&format!(" {symbol} signature changed")) && l.contains(&format!("1 caller not updated: {caller}"))),
+            "{symbol} → {caller}: {b}"
+        );
+    }
+}

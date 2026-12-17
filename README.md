@@ -17,7 +17,7 @@
 
 `refract` is a single Rust binary with **zero dependencies** (only `std`). It shells out to `git`, parses
 TypeScript/JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP and Ruby, builds a repo-wide import graph (following
-tsconfig `paths` aliases and monorepo package names), and projects the diff into:
+tsconfig `paths` aliases, monorepo package names and their `exports` maps), and projects the diff into:
 
 | Format | For |
 | --- | --- |
@@ -184,7 +184,7 @@ resolved the way that language's build resolves them, so a changed file leads to
 
 | Language | Imports resolve through | Route and auth checks |
 | --- | --- | --- |
-| TypeScript, JavaScript | Relative paths, tsconfig `paths` (with `extends`), workspace package names | Express, Fastify, Next.js, NestJS |
+| TypeScript, JavaScript | Relative paths, tsconfig `paths` (with `extends` and project `references`), workspace package names and their `exports` maps | Express, Fastify, Next.js, NestJS |
 | Python | Packages and relative imports | Flask, FastAPI |
 | Rust | `crate::`, `super::` and `mod` paths | actix, axum |
 | Go | The `go.mod` module path | gin, chi, net/http |

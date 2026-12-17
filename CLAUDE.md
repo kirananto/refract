@@ -107,7 +107,7 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | `src/graph.rs` | Repo walk, reverse-import map, blast radius, cycles, layer classification |
 | `src/report.rs` | Orchestration: diff → file changes → graph → findings → `Report` |
 | `src/checks.rs` | Security / regression findings and the overall risk score |
-| `src/workspace.rs` | tsconfig `paths` aliases (with `extends`) and monorepo package names for TS imports |
+| `src/workspace.rs` | tsconfig `paths` aliases (with `extends` and `references`), monorepo package names and package.json `exports` maps for TS imports |
 | `src/json.rs` | Minimal JSONC reader for config files |
 | `src/suppress.rs` | `refract-ignore` comments and the base branch's `.refract` policy |
 | `src/render/` | `github_md`, `svg`, `agent`, `html`, `sarif` renderers |
