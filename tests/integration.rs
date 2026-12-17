@@ -249,7 +249,7 @@ fn svg_tells_the_story_and_is_script_free() {
     assert!(svg.trim_end().ends_with("</svg>"));
     assert!(svg.contains("2 breaking changes · 2 leaked secrets"), "verdict headline");
     assert!(svg.contains("CHANGED IN THIS PR") && svg.contains("DEPEND ON THEM · NOT CHANGED"));
-    assert!(svg.contains(">NOT UPDATED<") && svg.contains("uses format_name"));
+    assert!(svg.contains(">NOT UPDATED<") && svg.contains(r#">uses <tspan class="usym">format_name</tspan>"#));
     assert!(svg.contains(">now (base, currency)<"), "signature change in words");
     assert!(svg.contains("ISSUES · 9"));
     // Header numbers, severity breakdown, language badges, and the issues as a table.

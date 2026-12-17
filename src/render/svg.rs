@@ -18,17 +18,18 @@ const PAD: usize = 28;
 const HEAD_H: usize = 188;
 /// Left column x: the margin leaves room for arcs between changed files.
 const LX: usize = 56;
-const LW: usize = 408;
+const LW: usize = 404;
 const RX: usize = 604;
 const RW: usize = W - PAD - RX;
 const TOP: usize = HEAD_H + 62;
-const CARD_HEAD: usize = 40;
-const DEP_H: usize = 52;
+const CARD_HEAD: usize = 52;
+const DEP_H: usize = 58;
 const MAX_CARDS: usize = 12;
 const MAX_DEPS: usize = 10;
 const MAX_LINES: usize = 3;
 const MAX_ISSUES: usize = 10;
 const ROW_H: usize = 30;
+const FOOT_H: usize = 30;
 
 const STYLE: &str = r#"
 svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
@@ -47,62 +48,57 @@ svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetic
 .legend{font-size:11.5px;fill:#c4c6d6}
 .shine{fill:#ffffff;opacity:.55;animation:shine 4.5s ease-in-out infinite}
 .col{font-size:11px;font-weight:650;letter-spacing:.09em;fill:#59636e}
-.count{fill:#e6e9ee}.count-t{font-size:10.5px;font-weight:700;fill:#59636e}
-.box{fill:#ffffff;stroke:#dfe3e8}
-.card.crit .box{stroke:#ef4444;stroke-width:1.5}
-.card.high .box{stroke:#f97316;stroke-width:1.5}
-.card-head{fill:#fbfbfc}
-.card.crit .card-head{fill:#fff4f4}.card.high .card-head{fill:#fff7f0}
-.hair{stroke:#eceef1}
-.accent{fill:#f59e0b}.card.new .accent{fill:#22c55e}.card.gone .accent{fill:#8c959f}
-.card.crit .accent{fill:#ef4444}.card.high .accent{fill:#f97316}
-.chip{fill:none;stroke:#cfd5dc}.chip-t{font-size:9px;font-weight:700;letter-spacing:.08em;fill:#59636e}
-.card.new .chip{stroke:#86efac}.card.new .chip-t{fill:#15803d}
-.card.gone .chip-t{fill:#8c959f}
-.lang-t{font-size:9px;font-weight:700;fill:#ffffff}
-.name{font-size:14px;font-weight:650;fill:#1f2328;letter-spacing:-.01em}
-.dir{font-size:11.5px;fill:#818b98}
+.cnt{fill:#6d5bff;font-weight:750}
+.box{fill:#ffffff;stroke:#e3e6eb}
+.card.crit .box,.dep.broken .box{stroke:#f2b8b8}
+.card.high .box{stroke:#f5d0ad}
+.hair{stroke:#eef0f3}
+.ft{fill:#f8f9fb}.card.wide .ft{fill:#fff8f1}
+.tile-t{font-size:8.5px;font-weight:750;letter-spacing:.02em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.name{font-size:14px;font-weight:650;fill:#111827;letter-spacing:-.01em}
+.path{font-size:11px;fill:#8a929c;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.status{font-size:9.5px;font-weight:650;letter-spacing:.08em;fill:#6b7280}
+.mk-t{font-size:11px;font-weight:750}
 .sym{font-size:12.5px;font-weight:600;fill:#1f2328}
 .g-add .gbox{fill:#dcfce7}.g-mod .gbox{fill:#fef3c7}.g-sig .gbox{fill:#ffedd5}.g-del .gbox{fill:#fee2e2}
 .gt{font-size:12px;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .g-add .gt{fill:#15803d}.g-mod .gt{fill:#b45309}.g-sig .gt{fill:#c2410c}.g-del .gt{fill:#b91c1c}
-.what{font-size:11.5px;fill:#59636e}
+.what{font-size:11.5px;fill:#6b7280}
 .foot{font-size:11.5px;fill:#59636e}.warn{fill:#c2410c;font-weight:600}
-.dep .box{fill:#ffffff;stroke:#dfe3e8;stroke-dasharray:4 3}
-.dep.broken .box{fill:#fff8f8;stroke:#ef4444;stroke-dasharray:none;stroke-width:1.5}
-.dname{font-size:13px;font-weight:650;fill:#1f2328}
-.uses{font-size:11.5px;fill:#59636e}
-.bad{fill:#ef4444}.bad-t{font-size:9px;font-weight:700;letter-spacing:.08em;fill:#ffffff}
-.port{fill:#ffffff;stroke:#8c959f;stroke-width:1.5}.port.hot{stroke:#ef4444}
-.link{fill:none;stroke:#8c959f;stroke-width:1.25;opacity:.6}
-.link.broken{stroke:#ef4444;stroke-width:2;opacity:1;stroke-dasharray:7 5;animation:flow 1s linear infinite}
-.inner{fill:none;stroke:#8c959f;stroke-width:1.25}
-.ah{fill:#8c959f}.ah-bad{fill:#ef4444}
+.fan{fill:none;stroke:#9aa3ad;stroke-width:1.3;stroke-linecap:round}.fan-d{fill:#9aa3ad}.card.wide .fan{stroke:#f97316}.card.wide .fan-d{fill:#f97316}
+.dname{font-size:13.5px;font-weight:650;fill:#111827;letter-spacing:-.01em}
+.uses{font-size:11.5px;fill:#8a929c}.usym{fill:#374151;font-weight:600}
+.nu{fill:#fee2e2}.nu-t{font-size:9px;font-weight:750;letter-spacing:.08em;fill:#b91c1c}
+.port{fill:#ffffff;stroke:#c2c8d0;stroke-width:1.5}.port.hot{stroke:#ef4444}
+.link{fill:none;stroke:#c2c8d0;stroke-width:1.25}
+.link-base{fill:none;stroke:#ef4444;stroke-width:2;opacity:.2}
+.link.broken{stroke:#ef4444;stroke-width:3;stroke-linecap:round;stroke-dasharray:.1 9.9;animation:flow 1s linear infinite}
+.inner{fill:none;stroke:#c2c8d0;stroke-width:1.25;stroke-dasharray:3 3}
+.ah{fill:#c2c8d0}.ah-bad{fill:#ef4444}
 .num{font-size:11px;font-weight:700;fill:#ffffff}
 .ring{fill:none;stroke-width:2;transform-box:fill-box;transform-origin:center;animation:ping 1.8s cubic-bezier(0,0,.2,1) infinite}
-.table{fill:#ffffff;stroke:#dfe3e8}
-.th{fill:#f3f4f6}.th-t{font-size:10px;font-weight:700;letter-spacing:.09em;fill:#59636e}
-.zebra{fill:#fafbfc}
+.table{fill:#ffffff;stroke:#e3e6eb}
+.th{fill:#f6f7f9}.th-t{font-size:10px;font-weight:700;letter-spacing:.09em;fill:#6b7280}
+.zebra{fill:#fbfbfc}
 .sevp-t{font-size:10px;font-weight:700;letter-spacing:.06em}
-.loc{font-size:12px;fill:#59636e}
+.loc{font-size:12px;fill:#6b7280}
 .msg{font-size:12.5px;fill:#1f2328}
-.fine{font-size:11px;fill:#818b98}
+.fine{font-size:11px;fill:#8a929c}
 .fine-b{font-size:11px;font-weight:650;fill:#59636e}
-@keyframes flow{to{stroke-dashoffset:-24}}
+@keyframes flow{to{stroke-dashoffset:-20}}
 @keyframes ping{0%{transform:scale(1);opacity:.9}80%,100%{transform:scale(1.9);opacity:0}}
 @keyframes shine{0%{transform:translateX(-160px)}60%,100%{transform:translateX(1140px)}}
 @media (prefers-color-scheme:dark){
 .bg{fill:#0d1117;stroke:#30363d}.hd{fill:#10121c}
-.name,.sym,.dname,.msg{fill:#e6edf3}
-.col,.what,.foot,.uses,.loc,.chip-t,.th-t,.count-t,.fine-b{fill:#9198a1}.dir,.fine{fill:#6e7681}
-.box,.table{fill:#161b22;stroke:#30363d}.card-head{fill:#1a1f27}.hair{stroke:#262c34}
-.card.crit .card-head{fill:#2a1517}.card.high .card-head{fill:#2a1c12}
-.chip{stroke:#3d444d}.card.new .chip{stroke:#1f6f3f}.card.new .chip-t{fill:#4ade80}
+.name,.sym,.dname,.msg{fill:#e6edf3}.usym{fill:#c9d1d9}
+.col,.what,.foot,.loc,.th-t,.fine-b,.status{fill:#9198a1}.path,.uses,.fine{fill:#6e7681}
+.box,.table{fill:#161b22;stroke:#2a3038}.hair{stroke:#232931}.ft{fill:#12171e}.card.wide .ft{fill:#1f1710}
+.card.crit .box,.dep.broken .box{stroke:#5c2326}.card.high .box{stroke:#5a3618}
 .g-add .gbox{fill:#0f2e1a}.g-mod .gbox{fill:#3a2a06}.g-sig .gbox{fill:#3a1f0b}.g-del .gbox{fill:#3b1215}
 .g-add .gt{fill:#4ade80}.g-mod .gt{fill:#fbbf24}.g-sig .gt{fill:#fb923c}.g-del .gt{fill:#f87171}
-.dep .box{fill:#0d1117;stroke:#3d444d}.dep.broken .box{fill:#21110f}
-.count{fill:#21262d}.th{fill:#1c2128}.zebra{fill:#11161d}
-.port{fill:#0d1117}.warn{fill:#fb923c}.link,.inner{stroke:#6e7681}.ah{fill:#6e7681}
+.nu{fill:#3b1215}.nu-t{fill:#fca5a5}
+.cnt{fill:#a89cff}.th{fill:#1a1f26}.zebra{fill:#12171e}
+.port{fill:#0d1117;stroke:#4a525c}.warn{fill:#fb923c}.link,.inner{stroke:#3d444d}.ah{fill:#4a525c}.fan{stroke:#6e7681}.fan-d{fill:#6e7681}
 }
 @media (prefers-reduced-motion:reduce){.link.broken,.ring,.shine{animation:none}.shine{opacity:0}}
 "#;
@@ -117,8 +113,9 @@ fn lines(c: &Card) -> usize {
     (n.min(MAX_LINES) + usize::from(n > MAX_LINES)).max(1)
 }
 
+/// Header, one 20px row per symbol line, and a footer strip when other files depend on it.
 fn card_h(c: &Card) -> usize {
-    CARD_HEAD + 20 * (lines(c) + usize::from(!c.file.impacted.is_empty())) + 12
+    CARD_HEAD + 20 * lines(c) + 14 + if c.file.impacted.is_empty() { 0 } else { FOOT_H }
 }
 
 /// Badge text and color for a file: its extension, colored by language.
@@ -158,10 +155,10 @@ pub fn render(r: &Report) -> String {
     let mut y = TOP;
     for _ in &v.dependents {
         dep_y.push(y);
-        y += DEP_H + 10;
+        y += DEP_H + 12;
     }
     let right_end = y + if v.hidden_dependents > 0 { 22 } else { 0 };
-    let graph_end = left_end.max(right_end).max(TOP + DEP_H + 10);
+    let graph_end = left_end.max(right_end).max(TOP + DEP_H + 12);
     let issues_top = graph_end + 34;
     let shown = r.findings.len().min(MAX_ISSUES);
     let rows = shown.max(1) + usize::from(r.findings.len() > MAX_ISSUES);
@@ -179,15 +176,16 @@ pub fn render(r: &Report) -> String {
     let _ = write!(
         o,
         concat!(
-            r#"<defs><marker id="rf-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah" d="M0,0L10,5L0,10z"/></marker>"#,
-            r#"<marker id="rf-ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah-bad" d="M0,0L10,5L0,10z"/></marker>"#,
+            r#"<defs><marker id="rf-ah" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path class="ah" d="M0,0L10,5L0,10z"/></marker>"#,
+            r#"<marker id="rf-ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path class="ah-bad" d="M0,0L10,5L0,10z"/></marker>"#,
             r#"<clipPath id="rf-hc"><path d="{head}"/></clipPath>"#,
             r##"<linearGradient id="rf-spec" x1="0" x2="1"><stop offset="0" stop-color="#6d5bff"/><stop offset=".55" stop-color="#ee4c9a"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>"##,
             r##"<linearGradient id="rf-shine" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>"##,
             r##"<radialGradient id="rf-glow1" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6d5bff" stop-opacity=".55"/><stop offset="1" stop-color="#6d5bff" stop-opacity="0"/></radialGradient>"##,
             r##"<radialGradient id="rf-glow2" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ee4c9a" stop-opacity=".4"/><stop offset="1" stop-color="#ee4c9a" stop-opacity="0"/></radialGradient>"##,
             r#"<filter id="rf-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .26 0 0 0 -.07"/><feComposite operator="in" in2="SourceGraphic"/></filter>"#,
-            r##"<filter id="rf-sh" x="-5%" y="-10%" width="110%" height="130%"><feDropShadow dx="0" dy="1" stdDeviation="1.6" flood-color="#0d0e18" flood-opacity=".08"/></filter>"##,
+            r##"<filter id="rf-sh" x="-10%" y="-20%" width="120%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation=".8" flood-color="#0d0e18" flood-opacity=".06"/><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#1c1640" flood-opacity=".07"/></filter>"##,
+            r##"<filter id="rf-sh-hot" x="-10%" y="-20%" width="120%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation=".8" flood-color="#0d0e18" flood-opacity=".06"/><feDropShadow dx="0" dy="8" stdDeviation="11" flood-color="#ef4444" flood-opacity=".14"/></filter>"##,
             "</defs>"
         ),
         head = head
@@ -209,9 +207,13 @@ pub fn render(r: &Report) -> String {
     // Changed file → dependent, port to port.
     for l in &v.links {
         let (ax, ay) = (LX + LW + 4, card_y[l.from] + CARD_HEAD / 2);
-        let (bx, by) = (RX - 6, dep_y[l.to] + DEP_H / 2);
-        let (class, marker) = if l.broken { ("link broken", "rf-ah-bad") } else { ("link", "rf-ah") };
-        let _ = writeln!(o, r#"<path class="{class}" d="M{ax} {ay} C{} {ay} {} {by} {bx} {by}" marker-end="url(#{marker})"/>"#, ax + 64, bx - 64);
+        let (bx, by) = (RX - 7, dep_y[l.to] + DEP_H / 2);
+        let d = format!("M{ax} {ay} C{} {ay} {} {by} {bx} {by}", ax + 70, bx - 70);
+        if l.broken {
+            let _ = writeln!(o, r#"<path class="link-base" d="{d}"/><path class="link broken" d="{d}" marker-end="url(#rf-ah-bad)"/>"#);
+        } else {
+            let _ = writeln!(o, r#"<path class="link" d="{d}" marker-end="url(#rf-ah)"/>"#);
+        }
     }
 
     for (k, (c, &y)) in v.cards.iter().zip(&card_y).enumerate() {
@@ -326,20 +328,29 @@ fn header(o: &mut String, r: &Report, head: &str) {
 }
 
 fn column_title(o: &mut String, x: usize, title: &str, n: usize) {
-    let _ = write!(o, r#"<text class="col" x="{x}" y="{}">{title}</text>"#, TOP - 18);
-    if n > 0 {
-        let cx = x + width(title, 8.3) + 8;
-        let label = n.to_string();
-        let w = 12 + width(&label, 6.4);
-        let _ = write!(
-            o,
-            r#"<rect class="count" x="{cx}" y="{}" width="{w}" height="16" rx="8"/><text class="count-t" x="{}" y="{}" text-anchor="middle">{label}</text>"#,
-            TOP - 30,
-            cx + w / 2,
-            TOP - 18
-        );
+    let count = if n > 0 { format!(r#"<tspan class="cnt" dx="8">{n}</tspan>"#) } else { String::new() };
+    let _ = writeln!(o, r#"<text class="col" x="{x}" y="{}">{title}{count}</text>"#, TOP - 18);
+}
+
+/// The rounded issue marker: solid for Critical (with a ping), tinted otherwise.
+fn marker(o: &mut String, x: usize, y: usize, num: usize, sev: Severity) {
+    let color = sev_color(sev);
+    if sev == Severity::Critical {
+        let _ = write!(o, r#"<rect class="ring" x="{x}" y="{y}" width="20" height="20" rx="6" stroke="{color}"/><rect x="{x}" y="{y}" width="20" height="20" rx="6" fill="{color}"/><text class="mk-t" x="{}" y="{}" text-anchor="middle" fill="white">{num}</text>"#, x + 10, y + 14);
+    } else {
+        let _ = write!(o, r#"<rect x="{x}" y="{y}" width="20" height="20" rx="6" fill="{color}" fill-opacity=".14"/><rect x="{}" y="{}" width="19" height="19" rx="5.5" fill="none" stroke="{color}" stroke-opacity=".35"/><text class="mk-t" x="{}" y="{}" text-anchor="middle" fill="{color}">{num}</text>"#, x as f64 + 0.5, y as f64 + 0.5, x + 10, y + 14);
     }
-    o.push('\n');
+}
+
+/// A soft tile with the file's extension in its language color.
+fn tile(o: &mut String, path: &str, x: usize, y: usize, size: usize) {
+    let (label, color) = lang_badge(path);
+    let _ = write!(
+        o,
+        r#"<rect x="{x}" y="{y}" width="{size}" height="{size}" rx="7" fill="{color}" fill-opacity=".13"/><text class="tile-t" x="{}" y="{}" text-anchor="middle" fill="{color}">{label}</text>"#,
+        x + size / 2,
+        y + size / 2 + 3
+    );
 }
 
 /// `linked`: an arrow leaves this card for a dependent on the right.
@@ -352,77 +363,51 @@ fn card(o: &mut String, r: &Report, c: &Card, y: usize, linked: bool) {
         (None, Status::Deleted) => "gone",
         _ => "edited",
     };
+    let wide = f.impacted.len() >= HIGH_BLAST && !r.tests_touched;
     let h = card_h(c);
     let x = LX;
-    let _ = writeln!(o, r#"<g class="node card {class}" data-file="{}"><title>{}</title>"#, xml(&f.path), xml(&f.path));
-    let _ = writeln!(o, r#"<rect class="box" x="{x}" y="{y}" width="{LW}" height="{h}" rx="10" filter="url(#rf-sh)"/>"#);
-    let _ = writeln!(
-        o,
-        r#"<path class="card-head" d="M{} {}H{}V{}H{}Z"/><line class="hair" x1="{}" y1="{}" x2="{}" y2="{}"/>"#,
-        x + 6,
-        y + 1,
-        x + LW - 6,
-        y + CARD_HEAD,
-        x + 6,
-        x + 1,
-        y + CARD_HEAD,
-        x + LW - 1,
-        y + CARD_HEAD
-    );
-    let _ = writeln!(o, r#"<rect class="accent" x="{}" y="{}" width="4" height="{}" rx="2"/>"#, x + 6, y + 8, h - 16);
+    let filter = if class == "crit" { "rf-sh-hot" } else { "rf-sh" };
+    let _ = writeln!(o, r#"<g class="node card {class}{}" data-file="{}"><title>{}</title>"#, if wide { " wide" } else { "" }, xml(&f.path), xml(&f.path));
+    let _ = writeln!(o, r#"<rect class="box" x="{x}" y="{y}" width="{LW}" height="{h}" rx="12" filter="url(#{filter})"/>"#);
 
-    // Language badge, file name, directory.
-    let (lang, lang_color) = lang_badge(&f.path);
-    let lang_w = 10 + width(&lang, 6.0);
-    let _ = writeln!(
-        o,
-        r#"<rect x="{}" y="{}" width="{lang_w}" height="16" rx="4" fill="{lang_color}"/><text class="lang-t" x="{}" y="{}" text-anchor="middle">{lang}</text>"#,
-        x + 18,
-        y + 12,
-        x + 18 + lang_w / 2,
-        y + 23
-    );
-    let name_x = x + 18 + lang_w + 9;
-    let name = truncate(basename(&f.path), 30);
-    let _ = writeln!(o, r#"<text class="name" x="{name_x}" y="{}">{}</text>"#, y + 25, xml(&name));
-
-    // Right side: status chip, then issue markers in finding order.
+    // Header: file-type tile, name over its directory; status and issue markers on the right.
+    tile(o, &f.path, x + 14, y + 12, 28);
     let markers: Vec<&(usize, Severity)> = c.issues.iter().take(4).collect();
-    let markers_w = markers.len() * 24 + if c.issues.len() > 4 { 26 } else { 0 };
+    let more = c.issues.len().saturating_sub(4);
+    let markers_x = x + LW - 14 - markers.len() * 24 + 4 - if more > 0 { 24 } else { 0 };
     let word = status_word(f.status);
-    let chip_w = 12 + width(word, 6.2);
-    let chip_x = x + LW - 14 - markers_w - chip_w - if markers.is_empty() { 0 } else { 4 };
+    let status_end = markers_x - if markers.is_empty() { 4 } else { 12 };
+    let dot = match f.status {
+        Status::Added => "#22c55e",
+        Status::Deleted => "#8c959f",
+        Status::Renamed => "#3b82f6",
+        Status::Modified => "#f59e0b",
+    };
     let _ = writeln!(
         o,
-        r#"<rect class="chip" x="{chip_x}" y="{}" width="{chip_w}" height="17" rx="4"/><text class="chip-t" x="{}" y="{}" text-anchor="middle">{word}</text>"#,
-        y as f64 + 11.5,
-        chip_x + chip_w / 2,
-        y + 23
+        r#"<circle cx="{}" cy="{}" r="3" fill="{dot}"/><text class="status" x="{status_end}" y="{}" text-anchor="end">{word}</text>"#,
+        status_end - width(word, 7.6) - 7,
+        y as f64 + 25.5,
+        y + 29
     );
-    let dir_x = name_x + width(&name, 8.2) + 8;
-    let dir_room = chip_x.saturating_sub(dir_x + 10) / 7;
-    if dir_room > 3 && !dirname(&f.path).is_empty() {
-        let _ = writeln!(o, r#"<text class="dir" x="{dir_x}" y="{}">{}</text>"#, y + 25, xml(&truncate(dirname(&f.path), dir_room)));
+    let room = (status_end - width(word, 7.6) - 16).saturating_sub(x + 52);
+    let name = truncate(basename(&f.path), (room / 8).max(6));
+    let dir = dirname(&f.path);
+    let name_y = if dir.is_empty() { y + 31 } else { y + 25 };
+    let _ = writeln!(o, r#"<text class="name" x="{}" y="{name_y}">{}</text>"#, x + 52, xml(&name));
+    if !dir.is_empty() {
+        let _ = writeln!(o, r#"<text class="path" x="{}" y="{}">{}</text>"#, x + 52, y + 40, xml(&truncate(dir, (room / 7).max(6))));
     }
     for (k, (num, sev)) in markers.iter().enumerate() {
-        let cx = x + LW - 22 - (markers.len() - 1 - k) * 24;
-        let cy = y + 20;
-        if *sev == Severity::Critical {
-            let _ = write!(o, r#"<circle class="ring" cx="{cx}" cy="{cy}" r="10" stroke="{}"/>"#, sev_color(*sev));
-        }
-        let _ = writeln!(
-            o,
-            r#"<circle cx="{cx}" cy="{cy}" r="10" fill="{}"/><text class="num" x="{cx}" y="{}" text-anchor="middle">{num}</text>"#,
-            sev_color(*sev),
-            cy + 4
-        );
+        marker(o, markers_x + k * 24, y + 16, *num, *sev);
     }
-    if c.issues.len() > 4 {
-        let _ = writeln!(o, r#"<text class="foot" x="{}" y="{}" text-anchor="end">+{}</text>"#, x + LW - 16 - markers.len() * 24, y + 24, c.issues.len() - 4);
+    if more > 0 {
+        let _ = write!(o, r#"<text class="foot" x="{}" y="{}" text-anchor="end">+{more}</text>"#, x + LW - 14, y + 30);
     }
+    let _ = writeln!(o, r#"<line class="hair" x1="{}" y1="{}" x2="{}" y2="{}"/>"#, x + 1, y + CARD_HEAD, x + LW - 1, y + CARD_HEAD);
 
     // One line per changed symbol, in words.
-    let first = y + CARD_HEAD + 20;
+    let first = y + CARD_HEAD + 22;
     let mut row = 0;
     for d in f.deltas.iter().take(MAX_LINES) {
         let ly = first + 20 * row;
@@ -434,13 +419,13 @@ fn card(o: &mut String, r: &Report, c: &Card, y: usize, linked: bool) {
         };
         let sym = truncate(&d.name, 30);
         let what_x = x + 44 + width(&sym, 7.6) + 10;
-        let room = (x + LW).saturating_sub(what_x + 12) / 6;
+        let room = (x + LW).saturating_sub(what_x + 14) / 6;
         let _ = writeln!(
             o,
-            r#"<g class="{gc}"><rect class="gbox" x="{}" y="{}" width="16" height="16" rx="4"/><text class="gt" x="{}" y="{}" text-anchor="middle">{glyph}</text></g><text class="sym" x="{}" y="{ly}">{}</text><text class="what" x="{what_x}" y="{ly}">{}</text>"#,
-            x + 20,
+            r#"<g class="{gc}"><rect class="gbox" x="{}" y="{}" width="16" height="16" rx="4.5"/><text class="gt" x="{}" y="{}" text-anchor="middle">{glyph}</text></g><text class="sym" x="{}" y="{ly}">{}</text><text class="what" x="{what_x}" y="{ly}">{}</text>"#,
+            x + 18,
             ly - 12,
-            x + 28,
+            x + 26,
             ly,
             x + 44,
             xml(&sym),
@@ -457,17 +442,30 @@ fn card(o: &mut String, r: &Report, c: &Card, y: usize, linked: bool) {
             Status::Deleted => "file deleted".to_string(),
             _ => format!("+{} −{} lines, no exported symbol changed", f.added.len(), f.removed),
         };
-        let _ = writeln!(o, r#"<text class="what" x="{}" y="{}">{}</text>"#, x + 20, first + 20 * row, xml(&what));
-        row += 1;
+        let _ = writeln!(o, r#"<text class="what" x="{}" y="{}">{}</text>"#, x + 18, first + 20 * row, xml(&what));
     }
+
+    // Footer strip: how far it reaches.
     if !f.impacted.is_empty() {
-        let wide = f.impacted.len() >= HIGH_BLAST && !r.tests_touched;
-        let text = format!(
-            "↳ {}{}",
-            depend(f.impacted.len(), "file", "this"),
-            if wide { " · no tests changed" } else { "" }
+        let (top, bottom, right) = (y + h - FOOT_H, y + h, x + LW);
+        let _ = writeln!(
+            o,
+            r#"<path class="ft" d="M{}.5 {top}H{}.5V{}A11.5 11.5 0 0 1 {} {}.5H{}A11.5 11.5 0 0 1 {}.5 {}Z"/><line class="hair" x1="{}" y1="{top}" x2="{}" y2="{top}"/>"#,
+            x,
+            right - 1,
+            bottom - 12,
+            right - 12,
+            bottom - 1,
+            x + 12,
+            x,
+            bottom - 12,
+            x + 1,
+            right - 1
         );
-        let _ = writeln!(o, r#"<text class="foot{}" x="{}" y="{}">{}</text>"#, if wide { " warn" } else { "" }, x + 20, first + 20 * row, xml(&text));
+        let (fx, fy) = (x + 20, top + 15);
+        let _ = write!(o, r#"<path class="fan" d="M{} {fy}L{} {}M{} {fy}L{} {}"/><circle class="fan-d" cx="{}" cy="{fy}" r="2"/><circle class="fan-d" cx="{}" cy="{}" r="2"/><circle class="fan-d" cx="{}" cy="{}" r="2"/>"#, fx - 2, fx + 7, fy - 4, fx - 2, fx + 7, fy + 4, fx - 3, fx + 8, fy - 4, fx + 8, fy + 4);
+        let text = format!("{}{}", depend(f.impacted.len(), "file", "this"), if wide { " · no tests changed" } else { "" });
+        let _ = writeln!(o, r#"<text class="foot{}" x="{}" y="{}">{}</text>"#, if wide { " warn" } else { "" }, x + 38, fy + 4, xml(&text));
     }
     if linked {
         let hot = c.issues.iter().any(|(_, s)| *s <= Severity::High);
@@ -479,38 +477,35 @@ fn card(o: &mut String, r: &Report, c: &Card, y: usize, linked: bool) {
 fn dependent(o: &mut String, d: &Dependent, y: usize) {
     let x = RX;
     let class = if d.broken { "dep broken" } else { "dep" };
+    let filter = if d.broken { "rf-sh-hot" } else { "rf-sh" };
     let _ = writeln!(o, r#"<g class="node {class}" data-file="{}"><title>{}</title>"#, xml(&d.path), xml(&d.path));
-    let _ = writeln!(o, r#"<rect class="box" x="{x}" y="{y}" width="{RW}" height="{DEP_H}" rx="10" filter="url(#rf-sh)"/>"#);
+    let _ = writeln!(o, r#"<rect class="box" x="{x}" y="{y}" width="{RW}" height="{DEP_H}" rx="12" filter="url(#{filter})"/>"#);
     let _ = writeln!(o, r#"<circle class="port{}" cx="{x}" cy="{}" r="4"/>"#, if d.broken { " hot" } else { "" }, y + DEP_H / 2);
-    let badge_w = if d.broken { 90 } else { 0 };
-    let (lang, lang_color) = lang_badge(&d.path);
-    let lang_w = 10 + width(&lang, 6.0);
-    let _ = writeln!(
-        o,
-        r#"<rect x="{}" y="{}" width="{lang_w}" height="15" rx="4" fill="{lang_color}" opacity=".9"/><text class="lang-t" x="{}" y="{}" text-anchor="middle">{lang}</text>"#,
-        x + 16,
-        y + 9,
-        x + 16 + lang_w / 2,
-        y as f64 + 19.5
-    );
-    let name_x = x + 16 + lang_w + 8;
-    let name = truncate(basename(&d.path), 28);
-    let _ = writeln!(o, r#"<text class="dname" x="{name_x}" y="{}">{}</text>"#, y + 21, xml(&name));
-    let dir_x = name_x + width(&name, 7.6) + 8;
-    let dir_room = (x + RW).saturating_sub(dir_x + badge_w + 14) / 7;
+    tile(o, &d.path, x + 14, y + 16, 26);
+    let badge_w = if d.broken { 88 } else { 0 };
+    let name = truncate(basename(&d.path), 26);
+    let _ = writeln!(o, r#"<text class="dname" x="{}" y="{}">{}</text>"#, x + 50, y + 26, xml(&name));
+    let dir_x = x + 50 + width(&name, 7.9) + 8;
+    let dir_room = (x + RW).saturating_sub(dir_x + badge_w + 16) / 7;
     if dir_room > 3 && !dirname(&d.path).is_empty() {
-        let _ = writeln!(o, r#"<text class="dir" x="{dir_x}" y="{}">{}</text>"#, y + 21, xml(&truncate(dirname(&d.path), dir_room)));
+        let _ = writeln!(o, r#"<text class="path" x="{dir_x}" y="{}">{}</text>"#, y + 26, xml(&truncate(dirname(&d.path), dir_room)));
     }
-    let uses = if d.uses.is_empty() { "imports a changed file".to_string() } else { format!("uses {}", d.uses.join(", ")) };
-    let _ = writeln!(o, r#"<text class="uses" x="{}" y="{}">{}</text>"#, x + 16, y + 40, xml(&truncate(&uses, (RW - 32) / 7)));
+    let room = (RW - 64) / 7;
+    let uses = if d.uses.is_empty() {
+        r#"<tspan>imports a changed file</tspan>"#.to_string()
+    } else {
+        let names = truncate(&d.uses.join(", "), room.saturating_sub(5));
+        format!(r#"uses <tspan class="usym">{}</tspan>"#, xml(&names))
+    };
+    let _ = writeln!(o, r#"<text class="uses" x="{}" y="{}">{uses}</text>"#, x + 50, y + 44);
     if d.broken {
-        let bx = x + RW - 12 - badge_w;
+        let bx = x + RW - 14 - badge_w;
         let _ = writeln!(
             o,
-            r#"<rect class="bad" x="{bx}" y="{}" width="{badge_w}" height="18" rx="5"/><text class="bad-t" x="{}" y="{}" text-anchor="middle">NOT UPDATED</text>"#,
-            y + 8,
+            r#"<rect class="nu" x="{bx}" y="{}" width="{badge_w}" height="19" rx="9.5"/><text class="nu-t" x="{}" y="{}" text-anchor="middle">NOT UPDATED</text>"#,
+            y + 13,
             bx + badge_w / 2,
-            y as f64 + 20.5
+            y + 26
         );
     }
     o.push_str("</g>\n");
@@ -564,9 +559,9 @@ fn issues(o: &mut String, r: &Report, top: usize) {
         let budget = (W - PAD - msg_x - 12) / 7;
         let _ = writeln!(
             o,
-            r#"<circle cx="{}" cy="{}" r="9" fill="{color}"/><text class="num" x="{}" y="{}" text-anchor="middle">{}</text><rect x="{sev_x}" y="{}" width="{pill_w}" height="18" rx="5" fill="{color}" fill-opacity=".14"/><text class="sevp-t" x="{}" y="{}" text-anchor="middle" fill="{color}">{word}</text><text class="loc" x="{loc_x}" y="{base}">{}</text><text class="msg" x="{msg_x}" y="{base}">{}</text>"#,
-            PAD + 21,
-            base - 4,
+            r#"<rect x="{}" y="{}" width="20" height="20" rx="6" fill="{color}"/><text class="num" x="{}" y="{}" text-anchor="middle">{}</text><rect x="{sev_x}" y="{}" width="{pill_w}" height="18" rx="5" fill="{color}" fill-opacity=".14"/><text class="sevp-t" x="{}" y="{}" text-anchor="middle" fill="{color}">{word}</text><text class="loc" x="{loc_x}" y="{base}">{}</text><text class="msg" x="{msg_x}" y="{base}">{}</text>"#,
+            PAD + 11,
+            base - 14,
             PAD + 21,
             base,
             k + 1,
