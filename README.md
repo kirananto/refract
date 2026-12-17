@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/logo-light.svg">
+    <img src="docs/assets/brand/logo.svg" alt="refract" width="300">
+  </picture>
+</p>
+
 # refract
 
 **See what a pull request really touches before anyone reviews it, and give AI reviewers the facts in a fraction of the tokens.**

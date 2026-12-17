@@ -109,6 +109,7 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | `src/render/` | `github_md`, `svg`, `agent`, `html`, `sarif` renderers |
 | `src/init.rs` | `refract init [--ci]` scaffolding |
 | `tests/integration.rs` | End-to-end tests against a temp git repo |
+| `docs/` | GitHub Pages site and brand kit (static HTML, no build). Its samples are real output from the test fixture; regenerate them when an output format changes |
 
 ### Known limits (by design, not bugs)
 

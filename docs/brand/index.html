@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>refract · Brand kit</title>
+<meta name="description" content="The refract logo, colors, type and voice, with downloadable SVGs.">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0D0E18; --ink-2:#2B2D3D; --body:#4A4D63; --muted:#7A7D93; --line:rgba(13,14,24,.09);
+  --paper:#F3F5FA; --violet:#6D5BFF; --magenta:#EE4C9A; --ember:#FF8A3D;
+  --spectrum:linear-gradient(90deg,#6D5BFF 0%,#EE4C9A 55%,#FF8A3D 100%);
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--body);font:400 16.5px/1.6 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+img{display:block;max-width:100%}
+code,pre{font-family:var(--mono)}
+:focus-visible{outline:2px solid var(--violet);outline-offset:3px;border-radius:6px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px}
+h1,h2,h3{color:var(--ink);font-weight:600;letter-spacing:-.035em;margin:0}
+h2{font-size:34px;line-height:1.1}
+h3{font-size:17px;letter-spacing:-.015em}
+p{margin:0}
+.grain{position:relative;isolation:isolate}
+.grain::after{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.55;pointer-events:none;border-radius:inherit}
+.eyebrow{font:500 13px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--violet)}
+nav{display:flex;align-items:center;gap:12px;height:72px}
+nav a{text-decoration:none}
+nav .back{margin-left:auto;font-size:15px;color:var(--ink-2)}
+.hero{border-radius:32px;overflow:hidden;padding:72px 64px;min-height:420px;display:grid;grid-template-columns:1.2fr 1fr;gap:40px;align-items:center;background:radial-gradient(120% 140% at 0% 0%,#EDEAFF 0%,#F6EEF6 40%,#FDE6E1 75%,#FBD9E4 100%)}
+.hero h1{font-size:64px;line-height:1;letter-spacing:-.05em}
+.hero p{margin-top:20px;font-size:18.5px;max-width:520px}
+.hero .big{justify-self:center;width:min(100%,300px);border-radius:72px;box-shadow:0 50px 90px -30px rgba(238,76,154,.55)}
+section{padding-top:96px}
+.head{display:flex;flex-direction:column;gap:14px;margin-bottom:32px;max-width:720px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+.tile{border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden;display:flex;flex-direction:column}
+.tile .show{display:grid;place-items:center;min-height:220px;padding:36px}
+.tile .show.dark{background:#0D0E18}
+.tile .show.soft{background:#F6F7FB}
+.tile .show.spec{background:linear-gradient(135deg,#8A7BFF,#F0559F 55%,#FF9A45)}
+.tile .meta{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid var(--line);font-size:14px}
+.tile .meta b{color:var(--ink);font-weight:500}
+.dl{font:500 13px/1 var(--mono);color:var(--violet);text-decoration:none;padding:8px 10px;border-radius:8px;background:#F1EFFF}
+.dl:hover{background:#E6E2FF}
+.story{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch}
+.story .card{border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);padding:32px;display:flex;flex-direction:column;gap:14px}
+.story svg{width:100%;height:auto}
+.swatch{border-radius:20px;overflow:hidden;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+.swatch .chip{height:132px;display:flex;align-items:flex-end;padding:14px;font:500 12px/1 var(--mono);letter-spacing:.04em}
+.swatch .info{padding:14px 16px;display:flex;flex-direction:column;gap:3px;font-size:13.5px}
+.swatch .info b{color:var(--ink);font-weight:600;font-size:15px}
+.swatch .info code{font-size:12.5px;color:var(--muted)}
+.sev-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.sev{display:inline-flex;align-items:center;gap:8px;font:600 12px/1 var(--mono);letter-spacing:.06em;padding:9px 12px;border-radius:9px;color:#fff}
+.type{border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);padding:36px;display:flex;flex-direction:column;gap:22px}
+.type .row{display:grid;grid-template-columns:150px 1fr;gap:20px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:18px}
+.type .row:last-child{border:0;padding:0}
+.type small{font:500 12px/1.4 var(--mono);color:var(--muted)}
+pre.code{margin:0;padding:22px 24px;border-radius:18px;background:#0D0E18;color:#D6D7E4;font-size:13px;line-height:1.7;overflow:auto}
+.rules{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.rule{border-radius:22px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);padding:26px 28px}
+.rule h3{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.rule h3 i{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-style:normal;font-size:13px;color:#fff}
+.rule ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:15.5px}
+.space{position:relative;display:grid;place-items:center;padding:30px}
+.space .box{position:relative;padding:22px;border:1.5px dashed #C9C3FF;border-radius:6px}
+.space .box::before{content:"x";position:absolute;top:2px;left:50%;transform:translateX(-50%);font:500 11px var(--mono);color:var(--violet)}
+footer{margin:110px 0 48px;padding-top:22px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;font-size:14px;flex-wrap:wrap}
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr;padding:48px 32px}
+  .hero h1{font-size:46px}
+  .g3,.g4{grid-template-columns:repeat(2,1fr)}
+  .story,.rules,.g2{grid-template-columns:1fr}
+  .type .row{grid-template-columns:1fr;gap:6px}
+}
+@media (max-width:560px){.g3,.g4{grid-template-columns:1fr}.wrap{padding:0 18px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="../" aria-label="refract home" style="display:flex;align-items:center;gap:10px"><img src="../assets/brand/mark.svg" alt="" width="30" height="30"><img src="../assets/brand/wordmark.svg" alt="refract" style="height:17px"></a><a class="back" href="../">← Back to the site</a></nav>
+
+  <header class="hero grain">
+    <div>
+      <span class="eyebrow">Brand kit</span>
+      <h1 style="margin-top:16px">One beam in.<br>The spectrum out.</h1>
+      <p>Everything you need to show refract in a README, a talk or a blog post: the logo, its colors, its type and its voice. All files are SVG and free to use when referring to refract.</p>
+    </div>
+    <img class="big" src="../assets/brand/mark.svg" alt="The refract mark: a white bent r on a violet-to-orange grain gradient">
+  </header>
+
+  <section>
+    <div class="head"><span class="eyebrow">The idea</span><h2>Light bends where it meets glass.</h2>
+      <p>The mark is a lowercase <b>r</b> drawn as a single ray: it rises straight, bends 45° at the surface, and leaves as the spectrum. That is what refract does to a pull request. A plain diff goes in; its risk, reach and broken callers come out. The wordmark repeats the bend in its r, f and t.</p></div>
+    <div class="story">
+      <div class="card">
+        <svg viewBox="0 0 480 260" aria-label="Construction of the mark: a vertical stroke, a 45 degree bend, and a horizontal arm">
+          <defs><linearGradient id="a" x1="200" x2="380" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#6D5BFF"/><stop offset=".55" stop-color="#EE4C9A"/><stop offset="1" stop-color="#FF8A3D"/></linearGradient></defs>
+          <g stroke="#E3E5F0" stroke-width="1"><path d="M0 60H480M0 140H480M0 220H480M140 0V260M220 0V260M380 0V260"/></g>
+          <path d="M140 220V140" stroke="#0D0E18" stroke-width="40" stroke-linecap="round"/>
+          <path d="M140 140 220 60H340" stroke="url(#a)" stroke-width="40" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <g font-family="Geist Mono, monospace" font-size="12" fill="#7A7D93"><text x="178" y="214">stem · the diff</text><text x="214" y="118">45° · the surface</text><text x="232" y="24">arm · the spectrum</text></g>
+        </svg>
+        <p style="font-size:15px">Built on an 8-unit grid. The stroke is an eighth of the tile, the corner radius a quarter. Round caps and joins keep it friendly at every size.</p>
+      </div>
+      <div class="card grain" style="background:radial-gradient(120% 120% at 100% 0%,#FFB070 0%,#FF6A6A 30%,#E2459B 60%,#5F5BEF 110%);color:#fff;justify-content:flex-end;min-height:300px">
+        <img src="../assets/brand/wordmark-light.svg" alt="refract wordmark" style="width:78%">
+        <p style="color:rgba(255,255,255,.88);font-size:15px">The wordmark is drawn, not typed: geometric strokes with the mark's weight, so the logo needs no font to render.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Logo</span><h2>The files.</h2><p>Use the lockup where there is room, the mark alone for avatars, favicons and app icons, and the glyph where the tile would be too heavy.</p></div>
+    <div class="grid g2">
+      <div class="tile"><div class="show soft"><img src="../assets/brand/logo.svg" alt="refract logo on light" style="width:70%"></div><div class="meta"><b>Lockup · light backgrounds</b><a class="dl" href="../assets/brand/logo.svg" download>logo.svg</a></div></div>
+      <div class="tile"><div class="show dark"><img src="../assets/brand/logo-light.svg" alt="refract logo on dark" style="width:70%"></div><div class="meta"><b>Lockup · dark backgrounds</b><a class="dl" href="../assets/brand/logo-light.svg" download>logo-light.svg</a></div></div>
+    </div>
+    <div class="grid g4" style="margin-top:16px">
+      <div class="tile"><div class="show soft"><img src="../assets/brand/mark.svg" alt="Mark with grain" width="120" height="120"></div><div class="meta"><b>Mark</b><a class="dl" href="../assets/brand/mark.svg" download>mark.svg</a></div></div>
+      <div class="tile"><div class="show soft"><img src="../assets/brand/mark-flat.svg" alt="Mark without grain" width="120" height="120"></div><div class="meta"><b>Mark · flat</b><a class="dl" href="../assets/brand/mark-flat.svg" download>mark-flat.svg</a></div></div>
+      <div class="tile"><div class="show"><img src="../assets/brand/glyph.svg" alt="Glyph on light" width="120" height="120"></div><div class="meta"><b>Glyph</b><a class="dl" href="../assets/brand/glyph.svg" download>glyph.svg</a></div></div>
+      <div class="tile"><div class="show dark"><img src="../assets/brand/glyph-light.svg" alt="Glyph on dark" width="120" height="120"></div><div class="meta"><b>Glyph · dark</b><a class="dl" href="../assets/brand/glyph-light.svg" download>glyph-light.svg</a></div></div>
+      <div class="tile"><div class="show spec grain"><img src="../assets/brand/wordmark-light.svg" alt="Wordmark, white" style="width:80%"></div><div class="meta"><b>Wordmark · white</b><a class="dl" href="../assets/brand/wordmark-light.svg" download>wordmark-light.svg</a></div></div>
+      <div class="tile"><div class="show"><img src="../assets/brand/wordmark.svg" alt="Wordmark, ink" style="width:80%"></div><div class="meta"><b>Wordmark</b><a class="dl" href="../assets/brand/wordmark.svg" download>wordmark.svg</a></div></div>
+      <div class="tile"><div class="show"><img src="../assets/brand/glyph-mono.svg" alt="Glyph, one color" width="120" height="120"></div><div class="meta"><b>Glyph · mono</b><a class="dl" href="../assets/brand/glyph-mono.svg" download>glyph-mono.svg</a></div></div>
+      <div class="tile"><div class="show soft"><div style="display:flex;align-items:flex-end;gap:14px"><img src="../assets/brand/mark-flat.svg" alt="" width="16" height="16"><img src="../assets/brand/mark-flat.svg" alt="" width="24" height="24"><img src="../assets/brand/mark.svg" alt="" width="40" height="40"><img src="../assets/brand/mark.svg" alt="" width="64" height="64"></div></div><div class="meta"><b>16 · 24 · 40 · 64 px</b><span style="color:var(--muted)">flat below 32</span></div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Spacing</span><h2>Give it air.</h2><p>Keep clear space around the logo equal to the height of the wordmark's x-height (<b>x</b>). The mark's minimum size is 16 px; the lockup's is 96 px wide. Below 32 px use the flat mark: grain turns to noise at that size.</p></div>
+    <div class="tile"><div class="show soft space"><div class="box"><img src="../assets/brand/logo.svg" alt="Clear space around the lockup" style="width:320px"></div></div></div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Color</span><h2>Ink, paper and the spectrum.</h2><p>Mostly ink on paper. The spectrum is the accent: in the mark, in a headline's key phrase, in one hero surface per page. Never in body text.</p></div>
+    <div class="grid g4">
+      <div class="swatch"><div class="chip" style="background:#0D0E18;color:#fff">PRIMARY</div><div class="info"><b>Ink</b><code>#0D0E18</code><span>Text, code surfaces, buttons</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#F3F5FA;color:#0D0E18;box-shadow:inset 0 -1px 0 var(--line)">BACKGROUND</div><div class="info"><b>Paper</b><code>#F3F5FA</code><span>Page background</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#4A4D63;color:#fff">TEXT</div><div class="info"><b>Slate</b><code>#4A4D63</code><span>Body copy</span></div></div>
+      <div class="swatch grain"><div class="chip" style="background:linear-gradient(90deg,#6D5BFF,#EE4C9A 55%,#FF8A3D);color:#fff">SPECTRUM</div><div class="info"><b>Spectrum</b><code>#6D5BFF → #EE4C9A → #FF8A3D</code><span>Accent gradient, 90° or 135°</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#6D5BFF;color:#fff">VIOLET</div><div class="info"><b>Violet</b><code>#6D5BFF</code><span>Links, focus, eyebrows</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#EE4C9A;color:#fff">MAGENTA</div><div class="info"><b>Magenta</b><code>#EE4C9A</code><span>Spectrum middle</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#FF8A3D;color:#fff">EMBER</div><div class="info"><b>Ember</b><code>#FF8A3D</code><span>Spectrum end</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#5B7CFA;color:#fff">SKY</div><div class="info"><b>Sky</b><code>#5B7CFA</code><span>Illustration only</span></div></div>
+    </div>
+    <h3 style="margin-top:40px">Severity</h3>
+    <p style="font-size:15px;margin-top:6px">The four finding levels, used the same way in every output and on the site.</p>
+    <div class="sev-row">
+      <span class="sev" style="background:#F2435A">CRITICAL · #F2435A</span>
+      <span class="sev" style="background:#FF8A3D">HIGH · #FF8A3D</span>
+      <span class="sev" style="background:#F5B83D;color:#3A2A00">MEDIUM · #F5B83D</span>
+      <span class="sev" style="background:#6D5BFF">INFO · #6D5BFF</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Texture</span><h2>Gradient, then grain.</h2><p>Every spectrum surface gets film grain: fractal noise blended in overlay mode. It keeps gradients from banding and makes them feel printed rather than rendered.</p></div>
+<pre class="code"><span style="color:#6E7088">/* 1. The grain tile: gray fractal noise, 240px, repeated */</span>
+--grain: url("data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'&gt;
+  &lt;filter id='n'&gt;&lt;feTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/&gt;
+  &lt;feColorMatrix type='saturate' values='0'/&gt;&lt;/filter&gt;&lt;rect width='100%' height='100%' filter='url(%23n)'/&gt;&lt;/svg&gt;");
+
+<span style="color:#6E7088">/* 2. Any element with .grain gets it on top, in overlay mode */</span>
+.grain { position: relative; isolation: isolate; }
+.grain::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: var(--grain); background-size: 240px; mix-blend-mode: overlay; opacity: .55; }
+
+<span style="color:#6E7088">/* 3. The spectrum */</span>
+--spectrum: linear-gradient(90deg, #6D5BFF 0%, #EE4C9A 55%, #FF8A3D 100%);</pre>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Type</span><h2>Geist, set tight.</h2><p>Geist for everything people read, Geist Mono for everything a machine prints. Both are open source (SIL OFL). Headlines are weight 600 with −3.5% to −5% tracking.</p></div>
+    <div class="type">
+      <div class="row"><small>Display · 600 · −5%</small><span style="font-size:56px;font-weight:600;letter-spacing:-.05em;line-height:1;color:var(--ink)">Review the change.</span></div>
+      <div class="row"><small>Heading · 600 · −3.5%</small><span style="font-size:30px;font-weight:600;letter-spacing:-.035em;color:var(--ink)">The diff tells you what changed.</span></div>
+      <div class="row"><small>Body · 400 · 17/1.6</small><span style="font-size:17px">refract splits a git diff into its spectrum: risk, blast radius, broken callers, leaked secrets.</span></div>
+      <div class="row"><small>Mono · 500</small><span style="font:500 15px var(--mono);color:var(--ink)">#1 <span style="color:#F2435A">CRITICAL</span> breaking-change app/utils.py:1</span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><span class="eyebrow">Voice</span><h2>Facts first.</h2><p>refract is a measuring instrument, so it talks like one: plain, specific, and honest about its limits.</p></div>
+    <div class="rules">
+      <div class="rule"><h3><i style="background:#22B573">✓</i>Do</h3><ul>
+        <li>Write <b>refract</b> in lowercase, even at the start of a sentence.</li>
+        <li>Lead with numbers you measured: "−83% tokens on 16 real merges".</li>
+        <li>Name the file, the line and the caller.</li>
+        <li>Say what it does not do. "No AI inside" is a feature.</li>
+      </ul></div>
+      <div class="rule"><h3><i style="background:#F2435A">✕</i>Don't</h3><ul>
+        <li>Recolor, rotate, outline or add shadows to the mark.</li>
+        <li>Rebuild the wordmark from a font.</li>
+        <li>Put the spectrum on body text or behind long copy.</li>
+        <li>Promise what it cannot check: it reads code lexically, it does not run it.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <footer><span>© 2026 refract contributors. The refract name and logo identify the project; use them to refer to it.</span><a href="../">refract home →</a></footer>
+</div>
+</body>
+</html>

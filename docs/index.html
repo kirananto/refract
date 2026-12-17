@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>refract · See what a pull request really touches</title>
+<meta name="description" content="refract splits a git diff into its spectrum: risk, blast radius, broken callers and leaked secrets. A picture for reviewers, and the facts for AI reviewers in a sixth of the tokens. One zero-dependency binary.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#F3F5FA">
+<meta property="og:title" content="refract · See what a pull request really touches">
+<meta property="og:description" content="Risk, blast radius, broken callers and leaked secrets from any git diff. Zero dependencies, offline, deterministic.">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0D0E18; --ink-2:#2B2D3D; --body:#4A4D63; --muted:#7A7D93; --line:rgba(13,14,24,.09);
+  --paper:#F3F5FA; --card:#FFFFFF;
+  --violet:#6D5BFF; --magenta:#EE4C9A; --ember:#FF8A3D; --sun:#FFC15E; --sky:#5B7CFA;
+  --crit:#F2435A; --high:#FF8A3D; --med:#F5B83D; --info:#6D5BFF;
+  --spectrum:linear-gradient(90deg,#6D5BFF 0%,#EE4C9A 55%,#FF8A3D 100%);
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --radius:22px; --max:1180px;
+  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--body);font:400 17px/1.6 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:inherit}
+img,svg{display:block;max-width:100%}
+code,pre,kbd{font-family:var(--mono)}
+::selection{background:#E4DEFF}
+:focus-visible{outline:2px solid var(--violet);outline-offset:3px;border-radius:6px}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 28px}
+.grain{position:relative;isolation:isolate}
+.grain::after{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.55;pointer-events:none;border-radius:inherit;z-index:2}
+.eyebrow{font:500 13px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--violet)}
+h1,h2,h3{color:var(--ink);font-weight:600;letter-spacing:-.035em;margin:0}
+h2{font-size:clamp(34px,4.4vw,54px);line-height:1.04}
+h3{font-size:20px;letter-spacing:-.02em;line-height:1.25}
+p{margin:0}
+.lead{font-size:19px;color:var(--body);max-width:640px}
+.spectrum-text{background:var(--spectrum);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* nav */
+.nav{position:sticky;top:0;z-index:50;transition:background .3s,box-shadow .3s}
+.nav.scrolled{background:rgba(243,245,250,.72);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);box-shadow:0 1px 0 var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:32px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+.brand img:first-child{width:30px;height:30px}
+.brand img:last-child{height:17px;width:auto}
+.nav-links{display:flex;gap:26px;margin-left:auto;font-size:15px}
+.nav .btn{flex:none}
+@media (max-width:1000px){.nav .btn{margin-left:auto}}
+.nav-links a{text-decoration:none;color:var(--ink-2);opacity:.8}
+.nav-links a:hover{opacity:1}
+.btn{display:inline-flex;align-items:center;gap:9px;height:44px;padding:0 18px;border-radius:12px;font:500 15px/1 Geist,system-ui;text-decoration:none;border:0;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s}
+.btn:hover{transform:translateY(-1px)}
+.btn-ink{background:var(--ink);color:#fff;box-shadow:0 8px 24px -10px rgba(13,14,24,.6)}
+.btn-ghost{background:rgba(255,255,255,.7);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.btn-ghost:hover{background:#fff}
+.btn svg{width:18px;height:18px}
+
+/* hero */
+.hero{position:relative;margin-top:-68px;padding:150px 0 0;overflow:hidden}
+.hero-bg{position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#EEF2FA 0%,#F3F1F8 40%,#F8ECEF 70%,#F3F5FA 100%)}
+.blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.7;animation:drift 22s ease-in-out infinite alternate}
+.b1{width:520px;height:420px;background:#B6AAFF;left:-120px;top:240px}
+.b2{width:560px;height:440px;background:#FFB0CF;right:-140px;top:120px;animation-delay:-6s}
+.b3{width:620px;height:360px;background:#FFD2A6;left:30%;top:520px;animation-delay:-12s;opacity:.55}
+@keyframes drift{0%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,-30px) scale(1.08)}100%{transform:translate(-30px,20px) scale(.96)}}
+.hero-copy{text-align:center;display:flex;flex-direction:column;align-items:center;gap:26px}
+.pill{display:inline-flex;align-items:center;gap:10px;padding:7px 14px 7px 8px;border-radius:999px;background:rgba(255,255,255,.75);box-shadow:inset 0 0 0 1px var(--line);font-size:14px;color:var(--ink-2);text-decoration:none}
+.pill b{font:600 11px/1 var(--mono);letter-spacing:.06em;color:#fff;background:var(--spectrum);padding:5px 8px;border-radius:999px}
+.hero h1{font-size:clamp(46px,7.4vw,92px);line-height:.98;letter-spacing:-.05em;max-width:980px}
+.hero .lead{font-size:clamp(17px,1.6vw,20px);text-align:center;max-width:690px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.install{display:flex;align-items:center;gap:12px;height:52px;padding:0 8px 0 18px;border-radius:14px;background:var(--ink);color:#E9E9F2;font:500 14.5px/1 var(--mono);box-shadow:0 18px 40px -18px rgba(13,14,24,.7)}
+.install .dollar{color:#8A8CA5}
+.copy{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:10px;border:0;background:rgba(255,255,255,.08);color:#C9CADB;cursor:pointer;transition:background .2s}
+.copy:hover{background:rgba(255,255,255,.16)}
+.copy svg{width:17px;height:17px}
+.copy.done{color:#7CF0B5}
+.facts{display:flex;gap:22px;flex-wrap:wrap;justify-content:center;font-size:14.5px;color:var(--muted)}
+.facts span{display:inline-flex;align-items:center;gap:8px}
+.facts i{width:6px;height:6px;border-radius:50%;background:var(--spectrum)}
+
+/* hero visual */
+.stage{position:relative;margin:70px auto 0;max-width:1080px;height:600px}
+.window{position:absolute;right:0;top:0;width:78%;height:560px;border-radius:20px;background:#fff;box-shadow:0 50px 100px -40px rgba(40,30,90,.45),0 0 0 1px rgba(13,14,24,.06);overflow:hidden}
+.chrome{display:flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-bottom:1px solid var(--line);background:#FAFBFD;font:500 12.5px/1 var(--mono);color:var(--muted)}
+.chrome i{width:11px;height:11px;border-radius:50%;background:#E3E5EE}
+.chrome span{margin-left:12px}
+.window img{width:100%;height:auto}
+.term{position:absolute;left:0;bottom:0;width:56%;border-radius:18px;background:#0D0E18;color:#D6D7E4;box-shadow:0 40px 80px -30px rgba(13,14,24,.75);overflow:hidden;z-index:3}
+.term .chrome{background:#14151F;border-color:rgba(255,255,255,.06);color:#7F8199}
+.term .chrome i{background:#2A2C3B}
+.term pre{margin:0;padding:18px 20px 22px;font-size:12.5px;line-height:1.62;white-space:pre-wrap;word-break:break-word}
+.c-prompt{color:#7F8199}.c-cmd{color:#fff}
+.c-crit{color:#FF6B7F;font-weight:600}.c-high{color:#FFA25F;font-weight:600}.c-med{color:#FFD27A;font-weight:600}
+.c-cat{color:#B4A9FF}.c-loc{color:#8FD3FF}.c-dim{color:#6E7088}.c-head{color:#fff;font-weight:600}.c-ev{color:#9A9CB3}
+.c-add{color:#7CF0B5}.c-del{color:#FF8A9A}
+
+/* sections */
+section{padding:130px 0 0}
+.section-head{display:flex;flex-direction:column;gap:18px;margin-bottom:56px}
+.section-head.center{align-items:center;text-align:center}
+.section-head.center .lead{text-align:center}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:110px}
+.stat{padding:28px 26px;border-radius:var(--radius);background:rgba(255,255,255,.66);box-shadow:inset 0 0 0 1px var(--line)}
+.stat b{display:block;font-size:46px;letter-spacing:-.05em;line-height:1;color:var(--ink);font-weight:600}
+.stat:first-child b{background:var(--spectrum);-webkit-background-clip:text;background-clip:text;color:transparent}
+.stat span{display:block;margin-top:12px;font-size:15px;line-height:1.45}
+
+/* bento */
+.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
+.card{position:relative;border-radius:var(--radius);background:var(--card);box-shadow:inset 0 0 0 1px var(--line);padding:30px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.card p{font-size:15.5px}
+.card .viz{margin-top:auto;padding-top:22px}
+.span-2{grid-column:span 2}.span-3{grid-column:span 3}.span-4{grid-column:span 4}
+.card.glow{color:rgba(255,255,255,.86)}
+.card.glow h3{color:#fff}
+.glow-1{background:radial-gradient(120% 120% at 0% 0%,#8C7DFF 0%,#6B5BF5 35%,#D64CA8 75%,#FF8A55 110%)}
+.glow-2{background:radial-gradient(130% 120% at 100% 0%,#FFB070 0%,#FF6A6A 30%,#E2459B 60%,#5F5BEF 110%)}
+.chiplist{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:500 13px/1 var(--mono);padding:8px 11px;border-radius:9px;background:#F3F4F9;color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--line)}
+.glow .chip{background:rgba(255,255,255,.16);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+.sev{display:inline-flex;align-items:center;gap:6px;font:600 11px/1 var(--mono);letter-spacing:.06em;padding:6px 9px;border-radius:7px;color:#fff}
+.sev.crit{background:var(--crit)}.sev.high{background:var(--high)}.sev.med{background:var(--med);color:#3A2A00}.sev.info{background:var(--info)}
+.issue-list{display:flex;flex-direction:column;gap:9px;font:500 13px/1.4 var(--mono);color:var(--ink-2)}
+.issue-list div{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:11px;background:#F6F7FB}
+.issue-list em{font-style:normal;color:var(--muted);margin-left:auto;white-space:nowrap}
+.bars{display:flex;flex-direction:column;gap:14px;font-size:14px}
+.bar-row{display:grid;grid-template-columns:120px 1fr 70px;gap:12px;align-items:center}
+.bar{height:14px;border-radius:999px;background:#ECEDF4;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:999px;background:#C9CBDA;width:0;transition:width 1.4s cubic-bezier(.2,.7,.2,1)}
+.bar.brief i{background:var(--spectrum)}
+.in .bar i{width:var(--w)}
+.bar-row b{font:600 13px/1 var(--mono);color:var(--ink);text-align:right}
+.mini-code{margin:0;padding:16px 18px;border-radius:14px;background:#0D0E18;color:#D6D7E4;font-size:13px;line-height:1.65;overflow:auto}
+.glow .mini-code{background:rgba(13,14,24,.55)}
+
+/* graph viz */
+.graph line{stroke:#D3D5E3;stroke-width:1.5}
+.graph .hot{stroke:var(--crit);stroke-width:2;stroke-dasharray:5 5;animation:flow 1.2s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-20}}
+.graph text{font:500 11px var(--mono);fill:var(--ink-2)}
+
+/* prism */
+.prism-wrap{border-radius:28px;background:#0D0E18;padding:40px 20px 34px;overflow:hidden}
+.prism-wrap svg{width:100%;height:auto}
+.beam{stroke-dasharray:6 10;animation:flow 1.4s linear infinite}
+.ray{stroke-dasharray:900;stroke-dashoffset:900;transition:stroke-dashoffset 1.6s cubic-bezier(.3,.6,.2,1)}
+.in .ray{stroke-dashoffset:0}
+.ray:nth-of-type(2){transition-delay:.1s}.ray:nth-of-type(3){transition-delay:.2s}.ray:nth-of-type(4){transition-delay:.3s}.ray:nth-of-type(5){transition-delay:.4s}
+.prism-label{font:500 15px Geist,system-ui;fill:#fff}
+.prism-sub{font:400 12.5px var(--mono);fill:#8A8CA5}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+.step{padding:28px;border-radius:var(--radius);background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;gap:10px}
+.step .n{font:600 13px/1 var(--mono);color:var(--violet)}
+.step p{font-size:15.5px}
+.step code{font-size:13.5px;color:var(--ink);background:#F1F2F8;padding:2px 6px;border-radius:6px}
+
+/* outputs */
+.tabs{display:flex;gap:6px;padding:6px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);width:max-content;max-width:100%;overflow-x:auto;margin:0 auto 22px}
+.tab{border:0;background:transparent;font:500 14.5px/1 Geist,system-ui;color:var(--body);padding:11px 16px;border-radius:10px;cursor:pointer;white-space:nowrap}
+.tab[aria-selected=true]{background:var(--ink);color:#fff}
+.panel{border-radius:24px;background:#fff;box-shadow:0 40px 80px -50px rgba(40,30,90,.45),inset 0 0 0 1px var(--line);overflow:hidden}
+.panel[hidden]{display:none}
+.panel-body{max-height:640px;overflow:auto}
+.panel-body>img{width:100%;height:auto}
+.panel pre{margin:0;padding:26px 28px;font-size:13px;line-height:1.65;color:#D6D7E4;background:#0D0E18;white-space:pre-wrap;word-break:break-word}
+.panel-foot{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:16px 22px;border-top:1px solid var(--line);font-size:14px;color:var(--muted);flex-wrap:wrap}
+.panel-foot a{color:var(--violet);font-weight:500;text-decoration:none}
+.gh{padding:30px 34px;color:#1F2328;font:400 14.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
+.gh h4{font-size:21px;margin:0 0 6px;font-weight:600}
+.gh h5{font-size:16px;margin:22px 0 10px;font-weight:600}
+.gh .meta{color:#59636E}
+.gh code{font:12.5px var(--mono);background:rgba(129,139,152,.12);padding:2px 5px;border-radius:6px}
+.gh table{border-collapse:collapse;width:100%;font-size:13.5px}
+.gh th,.gh td{border:1px solid #D1D9E0;padding:7px 11px;text-align:left;vertical-align:top}
+.gh th{background:#F6F8FA;font-weight:600}
+.gh td:first-child,.gh th:first-child{text-align:right;width:36px}
+.gh td:nth-child(2){white-space:nowrap}
+
+/* languages */
+.langs{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+.lang{font:500 17px/1 Geist,system-ui;color:var(--ink);padding:16px 20px;border-radius:16px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:10px}
+.lang i{width:9px;height:9px;border-radius:3px}
+.frameworks{margin-top:26px;text-align:center;font-size:15px;color:var(--muted);max-width:860px;margin-left:auto;margin-right:auto}
+
+/* ci */
+.split{display:grid;grid-template-columns:1fr 1.15fr;gap:48px;align-items:center}
+.checklist{display:flex;flex-direction:column;gap:16px;margin-top:30px;padding:0;list-style:none}
+.checklist li{display:flex;gap:14px;font-size:16px}
+.checklist li::before{content:"";flex:none;width:22px;height:22px;margin-top:2px;border-radius:7px;background:var(--spectrum) ,#fff;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Crect width='22' height='22' rx='7'/%3E%3C/svg%3E")}
+.checklist code,.faq code{font-size:14px;color:var(--ink);background:#E9EBF4;padding:2px 6px;border-radius:6px}
+.code-card{border-radius:22px;background:#0D0E18;box-shadow:0 40px 80px -40px rgba(13,14,24,.6);overflow:hidden}
+.code-card pre{margin:0;padding:22px 24px;font-size:12.8px;line-height:1.7;color:#D6D7E4;overflow:auto;max-height:520px}
+.y-k{color:#B4A9FF}.y-s{color:#FFC48C}.y-c{color:#6E7088}
+
+/* faq */
+.faq{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.faq details{background:#fff;border-radius:18px;box-shadow:inset 0 0 0 1px var(--line);padding:0 24px}
+.faq summary{cursor:pointer;list-style:none;padding:22px 0;font:500 17.5px/1.35 Geist,system-ui;color:var(--ink);display:flex;justify-content:space-between;gap:20px}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font-weight:400;font-size:24px;line-height:.9;color:var(--muted);transition:transform .2s}
+.faq details[open] summary::after{transform:rotate(45deg)}
+.faq details p{padding:0 0 22px;font-size:16px}
+
+/* final cta + footer */
+.final{margin-top:130px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:24px}
+.final h2{font-size:clamp(40px,6vw,76px);letter-spacing:-.05em}
+footer{padding:120px 0 40px}
+.land{position:relative;border-radius:34px;overflow:hidden;background:linear-gradient(180deg,#EEF2F9 0%,#F4F0F4 34%,#F9E5E4 52%,#F6D3DC 62%);min-height:760px;box-shadow:0 60px 120px -60px rgba(60,40,120,.5),0 0 0 1px rgba(13,14,24,.05)}
+.land-art{position:absolute;left:0;right:0;bottom:0;height:62%;z-index:0}
+.land-art svg{width:100%;height:100%}
+.land::before{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.35;pointer-events:none;z-index:1}
+.land-art.grain::after{opacity:.8;-webkit-mask:linear-gradient(180deg,transparent 0%,#000 38%);mask:linear-gradient(180deg,transparent 0%,#000 38%)}
+.land-top{position:relative;z-index:3;display:grid;grid-template-columns:1.4fr repeat(4,1fr);gap:28px;padding:64px 64px 0}
+.land-top .about{display:flex;flex-direction:column;gap:18px;max-width:340px}
+.land-top .about p{font-size:15px;color:var(--ink-2)}
+.land-top h4{margin:0 0 18px;font:500 15px/1 Geist,system-ui;color:var(--ink)}
+.land-top ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}
+.land-top ul a{text-decoration:none;font-size:15px;color:var(--ink-2);opacity:.85}
+.land-top ul a:hover{opacity:1;text-decoration:underline}
+.socials{display:flex;gap:8px}
+.socials a{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(13,14,24,.18);color:var(--ink);background:rgba(255,255,255,.35)}
+.socials svg{width:17px;height:17px}
+.land-bottom{position:relative;z-index:3;margin:56px 64px 0;padding-top:18px;border-top:1px solid rgba(13,14,24,.14);display:flex;justify-content:space-between;gap:16px;font-size:13.5px;color:var(--ink-2);flex-wrap:wrap}
+.land-bottom a{text-underline-offset:3px}
+.land-word{position:absolute;z-index:3;left:0;right:0;bottom:34px;display:flex;justify-content:center;pointer-events:none}
+.land-word img{width:min(78%,880px);opacity:.92;filter:drop-shadow(0 10px 30px rgba(80,20,60,.25))}
+
+/* reveal */
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .8s ease,transform .8s ease}
+.reveal.in{opacity:1;transform:none}
+
+@media (prefers-reduced-motion:reduce){
+  .blob,.beam,.graph .hot{animation:none}
+  .reveal{opacity:1;transform:none;transition:none}
+  .ray{stroke-dashoffset:0;transition:none}
+  .bar i{transition:none}
+  html{scroll-behavior:auto}
+}
+@media (max-width:1000px){
+  .nav-links{display:none}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .bento{grid-template-columns:1fr 1fr}
+  .span-2,.span-3,.span-4{grid-column:span 2}
+  .steps{grid-template-columns:1fr}
+  .split{grid-template-columns:1fr}
+  .land-top{grid-template-columns:1fr 1fr;padding:44px 32px 0}
+  .land-top .about{grid-column:span 2}
+  .land-bottom{margin:44px 32px 0}
+  .land{min-height:980px}
+  .land-art{height:46%}
+  .stage{height:auto}
+  .window{position:relative;width:100%;height:440px}
+  .term{position:relative;width:auto;margin:-120px 18px 0}
+}
+@media (max-width:600px){
+  body{font-size:16px}
+  .wrap{padding:0 18px}
+  .hero{padding-top:120px}
+  .cta{width:100%}
+  .install{width:100%;height:auto;padding:12px 8px 12px 16px;font-size:12.5px;line-height:1.5;align-items:flex-start}
+  .install code{flex:1;min-width:0;word-break:break-all;text-align:left}
+  .pill{font-size:12.5px;white-space:nowrap;padding:6px 12px 6px 6px}
+  .pill b{font-size:10px}
+  .facts{gap:6px 16px;font-size:13.5px}
+  .hero h1{font-size:44px}
+  .stats{grid-template-columns:1fr}
+  .bento{grid-template-columns:1fr}
+  .span-2,.span-3,.span-4{grid-column:span 1}
+  .bar-row{grid-template-columns:92px 1fr 56px}
+  .window{height:300px}
+  .term{margin:-80px 0 0}
+  .term pre{font-size:11.5px}
+  .land-top{grid-template-columns:1fr 1fr;padding:36px 24px 0}
+  .land-bottom{margin:36px 24px 0}
+  .land{min-height:1060px}
+  section{padding-top:96px}
+}
+</style>
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="refract home"><img src="assets/brand/mark.svg" alt=""><img src="assets/brand/wordmark.svg" alt="refract"></a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#features">Features</a><a href="#how">How it works</a><a href="#outputs">Outputs</a><a href="#ci">CI</a><a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-ink" href="https://github.com/kirananto/refract"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="top">
+<section class="hero" style="padding-top:150px">
+  <div class="hero-bg grain" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+  <div class="wrap">
+    <div class="hero-copy">
+      <a class="pill" href="https://github.com/kirananto/refract"><b>OPEN SOURCE</b> One binary · zero dependencies · MIT</a>
+      <h1>See what a pull request <span class="spectrum-text">really touches.</span></h1>
+      <p class="lead">refract splits a git diff into its spectrum: risk, blast radius, broken callers, leaked secrets. Reviewers get the picture at a glance. AI reviewers get the facts in a sixth of the tokens.</p>
+      <div class="cta">
+        <div class="install"><span class="dollar">$</span><code id="install-cmd">cargo install --locked --git https://github.com/kirananto/refract</code><button class="copy" data-copy="cargo install --locked --git https://github.com/kirananto/refract" aria-label="Copy install command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg></button></div>
+        <a class="btn btn-ghost" style="height:52px" href="https://github.com/kirananto/refract#readme">Read the docs →</a>
+      </div>
+      <div class="facts"><span><i></i>No network, no AI</span><span><i></i>Same refs, byte-identical output</span><span><i></i>9 languages</span><span><i></i>~¼ s per PR</span></div>
+    </div>
+    <div class="stage reveal" aria-label="Example output">
+      <div class="window">
+        <div class="chrome"><i></i><i></i><i></i><span>refract --format svg · main → feature</span></div>
+        <img src="assets/sample.svg" alt="refract's SVG impact map: changed files on the left, the unchanged files that depend on them on the right, with numbered issues" loading="eager">
+      </div>
+      <div class="term">
+        <div class="chrome"><i></i><i></i><i></i><span>~/shop · zsh</span></div>
+<pre><span class="c-prompt">$</span> <span class="c-cmd">refract --format agent</span>
+<span class="c-head">REFRACT BRIEF main..feature risk=CRITICAL</span>
+7 files +25/-8 | 7 unchanged dependents | no test files changed
+
+<span class="c-head">ISSUES</span><span class="c-dim"> (most severe first; check each in the code)</span>
+<span class="c-dim">#1</span> <span class="c-crit">CRITICAL</span> <span class="c-cat">breaking-change</span> <span class="c-loc">app/utils.py:1</span> format_name removed but 1 caller not updated: app/api.py:5
+<span class="c-dim">#2</span> <span class="c-crit">CRITICAL</span> <span class="c-cat">secret</span> <span class="c-loc">src/config.ts:1</span> AWS access key ID committed
+<span class="c-dim">#5</span> <span class="c-high">HIGH</span> <span class="c-cat">breaking-change</span> <span class="c-loc">src/lib/pricing.ts:1</span> calculatePrice signature changed (base) → (base, currency) but 5 callers not updated: src/jobs/report.ts:4, src/routes/orders.ts:8, src/services/checkout.ts:5, +2 more
+<span class="c-dim">#6</span> <span class="c-high">HIGH</span> <span class="c-cat">unauth-route</span> <span class="c-loc">src/routes/admin.ts:6</span> New route DELETE /admin/users/:id has no auth/guard/middleware nearby
+<span class="c-dim">#7</span> <span class="c-high">HIGH</span> <span class="c-cat">dangerous-sink</span> <span class="c-loc">src/routes/admin.ts:7</span> SQL built by string interpolation (injection risk)
+<span class="c-dim">… 4 more issues · FILES · DIFF (risky hunks only)</span></pre>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat reveal"><b>−83%</b><span>tokens versus the raw <code>git diff</code>, measured on 16 real merges</span></div>
+      <div class="stat reveal"><b>~0.25 s</b><span>per pull request on real monorepos with thousands of files</span></div>
+      <div class="stat reveal"><b>9</b><span>languages, with tsconfig aliases, monorepo packages, Go modules and PSR-4</span></div>
+      <div class="stat reveal"><b>0</b><span>dependencies. Rust <code>std</code> and the <code>git</code> you already have</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">What you get</span>
+      <h2>The diff tells you what changed.<br>refract tells you what it <span class="spectrum-text">breaks.</span></h2>
+    </div>
+    <div class="bento">
+      <article class="card span-4 reveal">
+        <h3>A verdict before the first comment</h3>
+        <p>One risk level for the whole PR, then numbered issues from most to least severe, each with the file, the line and the evidence.</p>
+        <div class="viz issue-list">
+          <div><span class="sev crit">CRITICAL</span>format_name removed, 1 caller not updated <em>app/utils.py:1</em></div>
+          <div><span class="sev crit">CRITICAL</span>AWS access key ID committed <em>src/config.ts:1</em></div>
+          <div><span class="sev high">HIGH</span>New route DELETE /admin/users/:id has no auth <em>src/routes/admin.ts:6</em></div>
+          <div><span class="sev med">MEDIUM</span>New npm package left-padx: slopsquatting check <em>package.json:6</em></div>
+        </div>
+      </article>
+      <article class="card span-2 glow glow-1 grain reveal">
+        <h3>Blast radius</h3>
+        <p>A repo-wide import graph finds every file that depends on the change, and the callers a new signature leaves behind.</p>
+        <div class="viz">
+          <svg class="graph" viewBox="0 0 260 150" aria-hidden="true">
+            <line x1="60" y1="75" x2="200" y2="22"/><line x1="60" y1="75" x2="210" y2="60"/><line class="hot" x1="60" y1="75" x2="205" y2="100"/><line class="hot" x1="60" y1="75" x2="190" y2="134"/>
+            <rect x="14" y="58" width="92" height="34" rx="9" fill="#fff"/><text x="26" y="79">pricing.ts</text>
+            <g fill="rgba(255,255,255,.88)"><rect x="168" y="8" width="88" height="26" rx="8"/><rect x="176" y="47" width="80" height="26" rx="8"/><rect x="168" y="87" width="88" height="26" rx="8" stroke="#F2435A" stroke-width="2"/><rect x="150" y="121" width="106" height="26" rx="8" stroke="#F2435A" stroke-width="2"/></g>
+            <text x="180" y="25">cart.ts</text><text x="188" y="64">report.ts</text><text x="180" y="104">orders.ts ✕</text><text x="162" y="138">checkout.ts ✕</text>
+          </svg>
+        </div>
+      </article>
+      <article class="card span-3 reveal">
+        <h3>Built for AI reviewers</h3>
+        <p><code>--format agent</code> replaces the diff with a brief: risky hunks verbatim, the rest in one line each, callers already resolved. <code>--budget 1500</code> fits any context window and says what it cut.</p>
+        <div class="viz bars">
+          <div class="bar-row"><span>git diff</span><div class="bar"><i style="--w:100%"></i></div><b>57,412</b></div>
+          <div class="bar-row"><span>refract brief</span><div class="bar brief"><i style="--w:16.9%"></i></div><b>9,678</b></div>
+          <small style="color:var(--muted);font-size:13px">Tokens across 16 merge commits from two production monorepos.</small>
+        </div>
+      </article>
+      <article class="card span-3 reveal">
+        <h3>Security that reads the whole route</h3>
+        <p>Unauthenticated routes in 20 frameworks, secrets in 17 provider formats plus JWTs, database URLs and committed key files, and dangerous sinks: <code>eval</code>, SQL built by interpolation, shell execution.</p>
+        <div class="viz chiplist">
+          <span class="chip">unauth-route</span><span class="chip">secret</span><span class="chip">dangerous-sink</span><span class="chip">new-dependency</span><span class="chip">breaking-change</span><span class="chip">destructive-migration</span><span class="chip">circular-import</span><span class="chip">untested-blast-radius</span>
+        </div>
+      </article>
+      <article class="card span-2 reveal">
+        <h3>Breaking changes, with call sites</h3>
+        <p>Removed or re-signed exports name the callers that were not updated and quote the line. Moves and re-exports are understood, not flagged.</p>
+      </article>
+      <article class="card span-2 reveal">
+        <h3>Test hints</h3>
+        <p>For every changed function: the tests that use it, whether this PR updated them, and the functions no test touches.</p>
+      </article>
+      <article class="card span-2 glow glow-2 grain reveal">
+        <h3>Policy a PR can't dodge</h3>
+        <p>Accept findings inline or in <code style="color:#fff">.refract</code>, which is read from the base branch.</p>
+<pre class="mini-code viz"><span class="y-c"># .refract</span>
+ignore generated/**
+allow secret docs/examples/**</pre>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="section-head center">
+      <span class="eyebrow">How it works</span>
+      <h2>One beam in. The whole spectrum out.</h2>
+      <p class="lead">No servers, no models, no API keys. refract reads git, parses what it needs, and projects the result. The same refs always give byte-identical output.</p>
+    </div>
+    <div class="prism-wrap grain reveal">
+      <svg viewBox="0 0 1100 420" role="img" aria-label="A git diff enters a prism and splits into five outputs: risk verdict, blast radius, broken callers, secrets and routes, and test hints">
+        <defs>
+          <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity=".04"/></linearGradient>
+          <linearGradient id="inray" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".3" stop-color="#fff"/></linearGradient>
+          <filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
+        </defs>
+        <text x="36" y="196" class="prism-label">git diff</text>
+        <text x="36" y="218" class="prism-sub">main...feature</text>
+        <line x1="36" y1="240" x2="408" y2="228" stroke="url(#inray)" stroke-width="3"/>
+        <line class="beam" x1="160" y1="236" x2="408" y2="228" stroke="#fff" stroke-width="3" opacity=".5"/>
+        <g>
+          <path d="M470 70 L585 330 L355 330 Z" fill="url(#glass)" stroke="rgba(255,255,255,.55)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M408 228 L520 214" stroke="#fff" stroke-width="3" opacity=".8"/>
+        </g>
+        <g stroke-width="3.5" stroke-linecap="round" fill="none">
+          <path class="ray" d="M520 214 C 640 170, 720 92, 820 70" stroke="#8C7DFF"/>
+          <path class="ray" d="M520 214 C 650 190, 730 150, 820 140" stroke="#5B9CFF"/>
+          <path class="ray" d="M520 214 C 660 214, 740 210, 820 210" stroke="#EE4C9A"/>
+          <path class="ray" d="M520 214 C 650 236, 730 270, 820 280" stroke="#FF8A3D"/>
+          <path class="ray" d="M520 214 C 640 258, 720 330, 820 350" stroke="#FFC15E"/>
+        </g>
+        <g filter="url(#soft)" opacity=".55" stroke-width="10" fill="none">
+          <path d="M520 214 C 640 170, 720 92, 820 70" stroke="#8C7DFF"/><path d="M520 214 C 660 214, 740 210, 820 210" stroke="#EE4C9A"/><path d="M520 214 C 640 258, 720 330, 820 350" stroke="#FFC15E"/>
+        </g>
+        <g>
+          <circle cx="834" cy="70" r="6" fill="#8C7DFF"/><text x="852" y="66" class="prism-label">Risk verdict</text><text x="852" y="87" class="prism-sub">CRITICAL · 9 issues</text>
+          <circle cx="834" cy="140" r="6" fill="#5B9CFF"/><text x="852" y="136" class="prism-label">Blast radius</text><text x="852" y="157" class="prism-sub">7 dependents reached</text>
+          <circle cx="834" cy="210" r="6" fill="#EE4C9A"/><text x="852" y="206" class="prism-label">Broken callers</text><text x="852" y="227" class="prism-sub">5 not updated</text>
+          <circle cx="834" cy="280" r="6" fill="#FF8A3D"/><text x="852" y="276" class="prism-label">Secrets &amp; routes</text><text x="852" y="297" class="prism-sub">masked evidence</text>
+          <circle cx="834" cy="350" r="6" fill="#FFC15E"/><text x="852" y="346" class="prism-label">Test hints</text><text x="852" y="367" class="prism-sub">tests: pricing.test.ts</text>
+        </g>
+      </svg>
+    </div>
+    <div class="steps">
+      <div class="step reveal"><span class="n">01 · DIFF</span><h3>Read git, nothing else</h3><p>The merge base, renames and zero-context hunks come straight from the <code>git</code> CLI, so it works on any host and any CI.</p></div>
+      <div class="step reveal"><span class="n">02 · GRAPH</span><h3>Follow the imports lazily</h3><p><code>git grep</code> finds files that could import a changed module, and only those are parsed, in parallel, until no new importer joins.</p></div>
+      <div class="step reveal"><span class="n">03 · PROJECT</span><h3>Render for whoever reads</h3><p>Findings and the graph become a brief, a PR comment, an animated SVG, an HTML report or SARIF.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="outputs">
+  <div class="wrap">
+    <div class="section-head center">
+      <span class="eyebrow">Outputs</span>
+      <h2>Same facts, five shapes.</h2>
+      <p class="lead">Every sample below is real refract output from its own test fixture: a 7-file PR with a removed function, a re-signed one and an unguarded admin route.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Output formats">
+      <button class="tab" role="tab" aria-selected="true" aria-controls="p-svg" id="t-svg">Impact map · svg</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-agent" id="t-agent" tabindex="-1">Agent brief · agent</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-md" id="t-md" tabindex="-1">PR comment · github-md</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-sarif" id="t-sarif" tabindex="-1">Code scanning · sarif</button>
+    </div>
+    <div class="panel" role="tabpanel" id="p-svg" aria-labelledby="t-svg">
+      <div class="panel-body"><img src="assets/sample.svg" alt="refract impact map for the sample PR" loading="lazy"></div>
+      <div class="panel-foot"><span>Script-free and animated with CSS only, so GitHub renders it inline. Light and dark aware.</span><a href="demo/report.html">Open the interactive HTML report →</a></div>
+    </div>
+    <div class="panel" role="tabpanel" id="p-agent" aria-labelledby="t-agent" hidden>
+      <div class="panel-body"><pre><span class="c-head">REFRACT BRIEF main..feature risk=CRITICAL</span>
+7 files +25/-8 | 7 unchanged dependents | no test files changed
+<span class="c-dim">key: A/M/D/R file status; symbols +added ~changed !signature-changed -removed; #n = issue</span>
+<span class="c-dim">size: ~864 tokens; the full diff is ~638 tokens</span>
+
+<span class="c-head">ISSUES</span><span class="c-dim"> (most severe first; check each in the code)</span>
+<span class="c-dim">#1</span> <span class="c-crit">CRITICAL</span> <span class="c-cat">breaking-change</span> <span class="c-loc">app/utils.py:1</span> format_name removed but 1 caller not updated: app/api.py:5
+<span class="c-ev">  &gt; return {&quot;name&quot;: format_name(user.first, user.last)}</span>
+<span class="c-dim">#2</span> <span class="c-crit">CRITICAL</span> <span class="c-cat">secret</span> <span class="c-loc">src/config.ts:1</span> AWS access key ID committed
+<span class="c-ev">  &gt; export const AWS_ACCESS_KEY_ID = &#x27;AKIA…&#x27;;</span>
+<span class="c-dim">#3</span> <span class="c-high">HIGH</span> <span class="c-cat">secret</span> <span class="c-loc">src/config.ts:4</span> High-entropy value assigned to a secret-like name
+<span class="c-ev">  &gt; export const stripeSecret = &#x27;sk_9…&#x27;;</span>
+<span class="c-dim">#4</span> <span class="c-high">HIGH</span> <span class="c-cat">untested-blast-radius</span> <span class="c-loc">src/lib/pricing.ts</span> Change reaches 8 downstream files but the PR changes no tests
+<span class="c-dim">#5</span> <span class="c-high">HIGH</span> <span class="c-cat">breaking-change</span> <span class="c-loc">src/lib/pricing.ts:1</span> calculatePrice signature changed (base) → (base, currency) but 5 callers not updated: src/jobs/report.ts:4, src/routes/orders.ts:8, src/services/checkout.ts:5, +2 more
+<span class="c-ev">  &gt; return values.map(calculatePrice);</span>
+<span class="c-dim">#6</span> <span class="c-high">HIGH</span> <span class="c-cat">unauth-route</span> <span class="c-loc">src/routes/admin.ts:6</span> New route DELETE /admin/users/:id has no auth/guard/middleware nearby
+<span class="c-dim">#7</span> <span class="c-high">HIGH</span> <span class="c-cat">dangerous-sink</span> <span class="c-loc">src/routes/admin.ts:7</span> SQL built by string interpolation (injection risk)
+<span class="c-dim">#8</span> <span class="c-high">HIGH</span> <span class="c-cat">circular-import</span> <span class="c-loc">src/services/cart.ts</span> New circular import: src/services/cart.ts → src/services/discount.ts → src/services/cart.ts
+<span class="c-dim">#9</span> <span class="c-med">MEDIUM</span> <span class="c-cat">new-dependency</span> <span class="c-loc">package.json:6</span> New npm package left-padx: confirm it exists, is the intended package (slopsquatting) and is maintained
+<span class="c-ev">  &gt; left-padx ^0.0.1</span>
+
+<span class="c-head">FILES</span>
+M app/utils.py [core] -format_name | 1 dependent | #1
+M package.json [config] +2/-1 lines | #9
+A src/config.ts [config] +AWS_ACCESS_KEY_ID +RELEASE_TOKEN_SHA +REQUEST_NAMESPACE_TOKEN +stripeSecret | #2 #3
+M src/lib/pricing.ts [core] !calculatePrice(base)-&gt;(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5
+A src/routes/admin.ts [api] +adminRouter | #6 #7
+M src/services/cart.ts [core] ~cartTotal | 2 dependents | #8
+A src/services/discount.ts [core] +discount | 2 dependents
+
+<span class="c-head">DIFF</span><span class="c-dim"> (risky files only, no context lines)</span>
+<span class="c-dim">@@ app/utils.py:1</span>
+<span class="c-del">-def format_name(first, last):</span>
+<span class="c-del">-    return f&quot;{first} {last}&quot;</span>
+<span class="c-dim">… 2 more lines in app/utils.py</span>
+<span class="c-dim">@@ src/config.ts:1</span>
+<span class="c-add">+export const AWS_ACCESS_KEY_ID = &#x27;AKIA…&#x27;;</span>
+<span class="c-add">+export const REQUEST_NAMESPACE_TOKEN = &#x27;550e8400-e29b-41d4-a716-446655440000&#x27;;</span>
+<span class="c-add">+export const RELEASE_TOKEN_SHA = &#x27;e83c5163316f89bfbde7d9ab23ca2e25604af290&#x27;;</span>
+<span class="c-add">+export const stripeSecret = &#x27;sk_9…&#x27;;</span>
+<span class="c-dim">@@ src/lib/pricing.ts:1</span>
+<span class="c-del">-export function calculatePrice(base: number): number {</span>
+<span class="c-del">-  return Math.round(base * 1.2);</span>
+<span class="c-add">+export function calculatePrice(base: number, currency: string): number {</span>
+<span class="c-add">+  const rate = currency === &#x27;EUR&#x27; ? 1.19 : 1.2;</span>
+<span class="c-add">+  return Math.round(base * rate);</span>
+<span class="c-dim">@@ src/routes/admin.ts:1</span>
+<span class="c-add">+import { Router } from &#x27;express&#x27;;</span>
+<span class="c-add">+import { db } from &#x27;../db&#x27;;</span>
+<span class="c-add">+export const adminRouter = Router();</span>
+<span class="c-add">+adminRouter.delete(&#x27;/admin/users/:id&#x27;, async (req, res) =&gt; {</span>
+<span class="c-add">+  await db.query(`DELETE FROM users WHERE id = ${req.params.id}`);</span>
+<span class="c-add">+  res.sendStatus(204);</span>
+<span class="c-add">+});</span>
+<span class="c-dim">… 2 more lines in src/routes/admin.ts</span>
+<span class="c-dim">@@ src/services/cart.ts:2</span>
+<span class="c-add">+import { discount } from &#x27;./discount&#x27;;</span>
+<span class="c-dim">@@ src/services/cart.ts:5</span>
+<span class="c-del">-  return items.reduce((s, i) =&gt; s + calculatePrice(i), 0);</span>
+<span class="c-add">+  return items.reduce((s, i) =&gt; s + calculatePrice(i, &#x27;USD&#x27;), 0) - discount(items);</span>
+
+<span class="c-head">NOT SHOWN</span><span class="c-dim"> (summarized above; read with `git diff main...feature -- &lt;path&gt;`): package.json +2/-1, src/services/discount.ts +5/-0</span></pre></div>
+      <div class="panel-foot"><span>~864 tokens for this tiny fixture. On real PRs the brief is about a sixth of the diff.</span><code style="font-size:13px">refract --format agent --budget 1500</code></div>
+    </div>
+    <div class="panel" role="tabpanel" id="p-md" aria-labelledby="t-md" hidden>
+      <div class="panel-body gh"><h4>🔴 CRITICAL · 2 breaking changes · 2 leaked secrets · 1 unprotected route · 1 dangerous call</h4>
+<p class="meta"><code>main</code> → <code>feature</code> · 7 files changed (+25 −8) · 7 other files depend on them · ⚠️ no tests changed</p>
+<h5>Issues (2 critical · 6 high · 1 medium)</h5>
+<table><thead><tr><th>#</th><th>Severity</th><th>Where</th><th>What</th></tr></thead><tbody><tr><td>1</td><td>🔴 Critical</td><td><code>app/utils.py:1</code></td><td><code>format_name</code> removed but 1 caller not updated: <code>app/api.py:5</code></td></tr><tr><td>2</td><td>🔴 Critical</td><td><code>src/config.ts:1</code></td><td>AWS access key ID committed</td></tr><tr><td>3</td><td>🟠 High</td><td><code>src/config.ts:4</code></td><td>High-entropy value assigned to a secret-like name</td></tr><tr><td>4</td><td>🟠 High</td><td><code>src/lib/pricing.ts</code></td><td>Change reaches 8 downstream files but the PR changes no tests</td></tr><tr><td>5</td><td>🟠 High</td><td><code>src/lib/pricing.ts:1</code></td><td><code>calculatePrice</code> signature changed (base) → (base, currency) but 5 callers not updated: <code>src/jobs/report.ts:4</code>, <code>src/routes/orders.ts:8</code>, <code>src/services/checkout.ts:5</code>, +2 more</td></tr><tr><td>6</td><td>🟠 High</td><td><code>src/routes/admin.ts:6</code></td><td>New route <code>DELETE /admin/users/:id</code> has no auth/guard/middleware nearby</td></tr><tr><td>7</td><td>🟠 High</td><td><code>src/routes/admin.ts:7</code></td><td>SQL built by string interpolation (injection risk)</td></tr><tr><td>8</td><td>🟠 High</td><td><code>src/services/cart.ts</code></td><td>New circular import: src/services/cart.ts → src/services/discount.ts → src/services/cart.ts</td></tr><tr><td>9</td><td>🟡 Medium</td><td><code>package.json:6</code></td><td>New npm package <code>left-padx</code>: confirm it exists, is the intended package (slopsquatting) and is maintained</td></tr></tbody></table></div>
+      <div class="panel-foot"><span>Followed by a Mermaid impact map and the file list. Posted by the workflow on every PR.</span><code style="font-size:13px">refract --format github-md</code></div>
+    </div>
+    <div class="panel" role="tabpanel" id="p-sarif" aria-labelledby="t-sarif" hidden>
+      <div class="panel-body"><pre><span class="y-c"># .github/workflows/refract.yml (excerpt)</span>
+<span class="y-k">permissions</span>:<span class="y-s"></span>
+  <span class="y-k">security-events</span>:<span class="y-s"> write</span>
+<span class="y-k">steps</span>:<span class="y-s"></span>
+  - <span class="y-k">run</span>:<span class="y-s"> refract --base &quot;origin/${{ github.base_ref }}&quot; --head HEAD --format sarif --out refract.sarif</span>
+  - <span class="y-k">uses</span>:<span class="y-s"> github/codeql-action/upload-sarif@v3</span>
+    <span class="y-k">with</span>:<span class="y-s"></span>
+      <span class="y-k">sarif_file</span>:<span class="y-s"> refract.sarif</span>
+      <span class="y-k">category</span>:<span class="y-s"> refract</span></pre></div>
+      <div class="panel-foot"><span>SARIF 2.1.0 with stable fingerprints. Findings become annotations on the changed lines; accepted ones upload as suppressed.</span><code style="font-size:13px">refract --format sarif</code></div>
+    </div>
+  </div>
+</section>
+
+<section id="languages">
+  <div class="wrap">
+    <div class="section-head center">
+      <span class="eyebrow">Languages</span>
+      <h2>Polyglot by default.</h2>
+      <p class="lead">A lexical parser per language reads imports, exported symbols and routes, and resolves them the way your build does.</p>
+    </div>
+    <div class="langs reveal">
+      <span class="lang"><i style="background:#3178C6"></i>TypeScript / JavaScript</span><span class="lang"><i style="background:#3572A5"></i>Python</span><span class="lang"><i style="background:#DEA584"></i>Rust</span><span class="lang"><i style="background:#00ADD8"></i>Go</span><span class="lang"><i style="background:#B07219"></i>Java</span><span class="lang"><i style="background:#A97BFF"></i>Kotlin</span><span class="lang"><i style="background:#178600"></i>C#</span><span class="lang"><i style="background:#4F5D95"></i>PHP</span><span class="lang"><i style="background:#CC342D"></i>Ruby</span>
+    </div>
+    <p class="frameworks">Routes in Express, Fastify, Next.js, NestJS, Flask, FastAPI, actix, axum, gin, chi, net/http, Spring, JAX-RS, Ktor, Javalin, ASP.NET, Laravel, Symfony, Rails and Sinatra. Imports through tsconfig <code>paths</code>, workspace packages, Go modules, Java packages, C# namespaces, Composer PSR-4 and Zeitwerk autoloading.</p>
+  </div>
+</section>
+
+<section id="ci">
+  <div class="wrap split">
+    <div>
+      <span class="eyebrow">Set up in 60 seconds</span>
+      <h2 style="margin-top:18px">Every PR, projected. Every Critical, gated.</h2>
+      <ul class="checklist">
+        <li><span><code>refract init --ci</code> writes the GitHub workflow and an Agent Skill for Claude Code, Copilot and Cursor.</span></li>
+        <li><span>The workflow comments the projection on every pull request and edits it as the PR changes.</span></li>
+        <li><span><code>--fail-on critical</code> fails the check. Make it stricter with one repository variable.</span></li>
+        <li><span>Exit codes you can trust: 0 clean, 1 gated, 2 refract itself failed.</span></li>
+      </ul>
+    </div>
+    <div class="code-card reveal">
+      <div class="chrome" style="background:#14151F;border-color:rgba(255,255,255,.06);color:#7F8199"><i style="background:#2A2C3B"></i><i style="background:#2A2C3B"></i><i style="background:#2A2C3B"></i><span>.github/workflows/refract.yml</span></div>
+<pre><span class="y-k">name</span>:<span class="y-s"> refract</span>
+
+<span class="y-k">on</span>:<span class="y-s"></span>
+  <span class="y-k">pull_request</span>:<span class="y-s"></span>
+    <span class="y-k">types</span>:<span class="y-s"> [opened, synchronize, reopened]</span>
+
+<span class="y-k">permissions</span>:<span class="y-s"></span>
+  <span class="y-k">contents</span>:<span class="y-s"> read</span>
+  <span class="y-k">pull-requests</span>:<span class="y-s"> write</span>
+
+<span class="y-k">jobs</span>:<span class="y-s"></span>
+  <span class="y-k">projection</span>:<span class="y-s"></span>
+    <span class="y-k">runs-on</span>:<span class="y-s"> ubuntu-latest</span>
+    <span class="y-k">steps</span>:<span class="y-s"></span>
+      - <span class="y-k">uses</span>:<span class="y-s"> actions/checkout@v4</span>
+        <span class="y-k">with</span>:<span class="y-s"></span>
+          <span class="y-k">fetch-depth</span>:<span class="y-s"> 0</span>
+          <span class="y-k">ref</span>:<span class="y-s"> ${{ github.event.pull_request.head.sha }}</span>
+
+<span class="y-c">      # Set the repository variable REFRACT_GIT_URL to the git URL you install refract from.</span>
+      - <span class="y-k">name</span>:<span class="y-s"> Install refract</span>
+        <span class="y-k">env</span>:<span class="y-s"></span>
+          <span class="y-k">REFRACT_GIT_URL</span>:<span class="y-s"> ${{ vars.REFRACT_GIT_URL }}</span>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          cargo install --locked --git &quot;$REFRACT_GIT_URL&quot; refract
+
+      - <span class="y-k">name</span>:<span class="y-s"> Project the PR</span>
+        <span class="y-k">env</span>:<span class="y-s"></span>
+          <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
+        <span class="y-k">run</span>:<span class="y-s"> refract --base &quot;origin/$BASE_REF&quot; --head HEAD --format github-md --out refract.md</span>
+
+<span class="y-c">      # Pull requests from forks get a read-only token, so this step fails for them.</span>
+      - <span class="y-k">name</span>:<span class="y-s"> Comment on the PR</span>
+        <span class="y-k">env</span>:<span class="y-s"></span>
+          <span class="y-k">GH_TOKEN</span>:<span class="y-s"> ${{ github.token }}</span>
+          <span class="y-k">PR</span>:<span class="y-s"> ${{ github.event.pull_request.number }}</span>
+        <span class="y-k">run</span>:<span class="y-s"> gh pr comment &quot;$PR&quot; --body-file refract.md --edit-last || gh pr comment &quot;$PR&quot; --body-file refract.md</span>
+
+<span class="y-c">      # Fails the check when an issue reaches the threshold. Set the REFRACT_FAIL_ON</span>
+<span class="y-c">      # repository variable to high or medium to be stricter, or delete this step.</span>
+      - <span class="y-k">name</span>:<span class="y-s"> Gate on severity</span>
+        <span class="y-k">env</span>:<span class="y-s"></span>
+          <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
+          <span class="y-k">FAIL_ON</span>:<span class="y-s"> ${{ vars.REFRACT_FAIL_ON || &#x27;critical&#x27; }}</span>
+        <span class="y-k">run</span>:<span class="y-s"> refract --base &quot;origin/$BASE_REF&quot; --head HEAD --format agent --out /dev/null --fail-on &quot;$FAIL_ON&quot;</span></pre>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="section-head center"><span class="eyebrow">Questions</span><h2>Straight answers.</h2></div>
+    <div class="faq">
+      <details><summary>Does my code leave the machine?</summary><p>No. refract makes no network calls and runs no model. It reads your repository through the <code>git</code> CLI and writes a file. Secrets it finds are masked in every output.</p></details>
+      <details><summary>Is this an AI code reviewer?</summary><p>No, and that is the point. It produces deterministic facts: what changed, what depends on it, what broke. Humans read the picture; AI reviewers read the brief instead of the full diff and spend their tokens on judgment.</p></details>
+      <details><summary>How accurate is the import graph?</summary><p>The parser is lexical, not a compiler: it reads declarations and imports line by line. A "caller" is a file that imports the changed module and names the symbol. It follows tsconfig aliases, workspace packages, Go modules, Java packages, PSR-4 and Zeitwerk, and the README lists its limits plainly.</p></details>
+      <details><summary>What if a finding is intentional?</summary><p>Add <code>// refract-ignore: secret -- reason</code> on the line, or an <code>allow</code> rule in <code>.refract</code>. Policy is read from the base branch, so a PR cannot silence itself, and accepted findings stay visible under "accepted".</p></details>
+      <details><summary>How fast is it on a big monorepo?</summary><p>About a quarter of a second per pull request on two production monorepos with thousands of files. It never builds the full graph: it greps for files that could import what changed and parses only those.</p></details>
+    </div>
+  </div>
+</section>
+
+<div class="wrap final">
+  <img src="assets/brand/mark.svg" alt="" width="72" height="72" style="border-radius:18px;box-shadow:0 20px 40px -16px rgba(238,76,154,.6)">
+  <h2>Review the change,<br><span class="spectrum-text">not the diff.</span></h2>
+  <div class="install"><span class="dollar">$</span><code>cargo install --locked --git https://github.com/kirananto/refract</code><button class="copy" data-copy="cargo install --locked --git https://github.com/kirananto/refract" aria-label="Copy install command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg></button></div>
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="land">
+      <div class="land-art grain" aria-hidden="true"><svg viewBox="0 0 1440 600" preserveAspectRatio="xMidYMax slice">
+<defs>
+<filter id="hb" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="11"/></filter>
+<filter id="hs" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
+<linearGradient id="h1" x1="0" x2="1"><stop offset="0" stop-color="#B49BFF"/><stop offset=".35" stop-color="#7E78F4"/><stop offset=".7" stop-color="#5D72F0"/><stop offset="1" stop-color="#8C78F2"/></linearGradient>
+<linearGradient id="h2" x1="0" x2="1"><stop offset="0" stop-color="#F24FB2"/><stop offset=".4" stop-color="#B45CE6"/><stop offset=".75" stop-color="#6A70F0"/><stop offset="1" stop-color="#9B63E6"/></linearGradient>
+<linearGradient id="h3" x1="0" x2="1"><stop offset="0" stop-color="#EA4E7E"/><stop offset=".45" stop-color="#C7B55E"/><stop offset=".7" stop-color="#9C7A86"/><stop offset="1" stop-color="#7D6BE4"/></linearGradient>
+<linearGradient id="h4" x1="0" x2="1"><stop offset="0" stop-color="#FF3A35"/><stop offset=".4" stop-color="#FF5A3C"/><stop offset=".7" stop-color="#E24A6B"/><stop offset="1" stop-color="#B34AAE"/></linearGradient>
+<linearGradient id="h5" x1="0" x2="1"><stop offset="0" stop-color="#B9302E"/><stop offset=".35" stop-color="#FF6B3D"/><stop offset=".7" stop-color="#E2453F"/><stop offset="1" stop-color="#8E2F55"/></linearGradient>
+</defs>
+<g filter="url(#hb)">
+<path d="M-40 330C180 300 320 175 520 162C700 150 820 268 1000 250C1160 232 1300 196 1480 228V640H-40Z" fill="url(#h1)"/>
+<path d="M-40 380C160 350 300 330 470 360C640 390 760 326 940 338C1120 350 1280 308 1480 330V640H-40Z" fill="url(#h2)"/>
+<path d="M-40 468C220 428 420 398 640 418C860 438 1000 470 1200 450C1320 440 1400 428 1480 438V640H-40Z" fill="url(#h3)"/>
+<path d="M-40 520C200 480 420 468 640 498C860 528 1080 488 1260 498C1360 504 1420 498 1480 503V640H-40Z" fill="url(#h4)"/>
+<path d="M-40 565C260 532 520 562 760 546C1000 530 1240 562 1480 540V640H-40Z" fill="url(#h5)"/>
+</g>
+<path d="M120 452C320 420 480 404 660 420C820 434 920 452 1060 452" fill="none" stroke="#FFF6C8" stroke-width="5" opacity=".55" filter="url(#hs)"/>
+<path d="M60 512C260 486 430 478 620 500" fill="none" stroke="#FFE3D0" stroke-width="4" opacity=".45" filter="url(#hs)"/>
+</svg></div>
+      <div class="land-top">
+        <div class="about">
+          <a class="brand" href="#top" aria-label="refract home"><img src="assets/brand/mark.svg" alt="" style="width:34px;height:34px"><img src="assets/brand/wordmark.svg" alt="refract" style="height:20px"></a>
+          <p>See what a pull request really touches, and give AI reviewers the facts in a fraction of the tokens.</p>
+          <div class="socials"><a href="https://github.com/kirananto/refract" aria-label="GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></a><a href="https://github.com/kirananto/refract/issues" aria-label="Issues"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></a><a href="https://github.com/kirananto/refract/stargazers" aria-label="Star"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></a></div>
+        </div>
+        <div><h4>Product</h4><ul><li><a href="#features">Features</a></li><li><a href="#outputs">Outputs</a></li><li><a href="#languages">Languages</a></li><li><a href="#ci">GitHub Action</a></li><li><a href="demo/report.html">Live report</a></li></ul></div>
+        <div><h4>Docs</h4><ul><li><a href="https://github.com/kirananto/refract#readme">README</a></li><li><a href="https://github.com/kirananto/refract#usage">CLI usage</a></li><li><a href="https://github.com/kirananto/refract#what-it-checks">What it checks</a></li><li><a href="https://github.com/kirananto/refract#accepting-findings">Accepting findings</a></li><li><a href="https://github.com/kirananto/refract#limits">Limits</a></li></ul></div>
+        <div><h4>Project</h4><ul><li><a href="https://github.com/kirananto/refract">Source</a></li><li><a href="https://github.com/kirananto/refract/issues">Issues</a></li><li><a href="https://github.com/kirananto/refract/commits">Changelog</a></li><li><a href="brand/">Brand kit</a></li></ul></div>
+        <div><h4>Principles</h4><ul><li><a href="#faq">Offline</a></li><li><a href="#how">Deterministic</a></li><li><a href="#faq">No AI inside</a></li><li><a href="https://github.com/kirananto/refract/blob/HEAD/Cargo.toml">MIT licensed</a></li></ul></div>
+      </div>
+      <div class="land-bottom"><span>© 2026 refract contributors. MIT licensed.</span><span>Built with Rust <code>std</code> and nothing else.</span></div>
+      <div class="land-word"><img src="assets/brand/wordmark-light.svg" alt=""></div>
+    </div>
+  </div>
+</footer>
+
+<script>
+// Sticky nav shadow
+const nav=document.getElementById('nav');
+const onScroll=()=>nav.classList.toggle('scrolled',scrollY>8);onScroll();addEventListener('scroll',onScroll,{passive:true});
+// Copy buttons
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(b.dataset.copy);b.classList.add('done');b.setAttribute('aria-label','Copied');setTimeout(()=>{b.classList.remove('done');b.setAttribute('aria-label','Copy install command')},1600)}catch(e){}
+}));
+// Reveal on scroll
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.15});
+document.querySelectorAll('.reveal,.prism-wrap').forEach(el=>io.observe(el));
+// Tabs (roving tabindex, arrow keys)
+const tabs=[...document.querySelectorAll('.tab')];
+function select(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
+tabs.forEach((t,i)=>{t.addEventListener('click',()=>select(t));t.addEventListener('keydown',e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){const n=tabs[(i+d+tabs.length)%tabs.length];select(n);n.focus()}})});
+</script>
+</body>
+</html>
