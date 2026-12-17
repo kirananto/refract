@@ -9,23 +9,24 @@
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
   --ink:#0D0E18; --ink-2:#2B2D3D; --body:#4A4D63; --muted:#7A7D93; --line:rgba(13,14,24,.09);
   --paper:#F3F5FA; --violet:#6D5BFF; --magenta:#EE4C9A; --ember:#FF8A3D;
   --spectrum:linear-gradient(90deg,#6D5BFF 0%,#EE4C9A 55%,#FF8A3D 100%);
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --display:"Inter Tight",Inter,system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--body);font:400 16.5px/1.6 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--paper);color:var(--body);font:400 15.5px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
 a{color:inherit}
 img{display:block;max-width:100%}
 code,pre{font-family:var(--mono)}
 :focus-visible{outline:2px solid var(--violet);outline-offset:3px;border-radius:6px}
 .wrap{max-width:1120px;margin:0 auto;padding:0 28px}
-h1,h2,h3{color:var(--ink);font-weight:600;letter-spacing:-.035em;margin:0}
+h1,h2,h3{color:var(--ink);font-family:var(--display);font-weight:600;letter-spacing:-.03em;margin:0}
 h2{font-size:34px;line-height:1.1}
 h3{font-size:17px;letter-spacing:-.015em}
 p{margin:0}
@@ -36,7 +37,7 @@ nav{display:flex;align-items:center;gap:12px;height:72px}
 nav a{text-decoration:none}
 nav .back{margin-left:auto;font-size:15px;color:var(--ink-2)}
 .hero{border-radius:32px;overflow:hidden;padding:72px 64px;min-height:420px;display:grid;grid-template-columns:1.2fr 1fr;gap:40px;align-items:center;background:radial-gradient(120% 140% at 0% 0%,#EDEAFF 0%,#F6EEF6 40%,#FDE6E1 75%,#FBD9E4 100%)}
-.hero h1{font-size:64px;line-height:1;letter-spacing:-.05em}
+.hero h1{font-size:56px;line-height:1.02;letter-spacing:-.04em}
 .hero p{margin-top:20px;font-size:18.5px;max-width:520px}
 .hero .big{justify-self:center;width:min(100%,300px);border-radius:72px;box-shadow:0 50px 90px -30px rgba(238,76,154,.55)}
 section{padding-top:96px}
@@ -109,7 +110,7 @@ footer{margin:110px 0 48px;padding-top:22px;border-top:1px solid var(--line);dis
           <g stroke="#E3E5F0" stroke-width="1"><path d="M0 60H480M0 140H480M0 220H480M140 0V260M220 0V260M380 0V260"/></g>
           <path d="M140 220V140" stroke="#0D0E18" stroke-width="40" stroke-linecap="round"/>
           <path d="M140 140 220 60H340" stroke="url(#a)" stroke-width="40" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-          <g font-family="Geist Mono, monospace" font-size="12" fill="#7A7D93"><text x="178" y="214">stem · the diff</text><text x="214" y="118">45° · the surface</text><text x="232" y="24">arm · the spectrum</text></g>
+          <g font-family="JetBrains Mono, monospace" font-size="12" fill="#7A7D93"><text x="178" y="214">stem · the diff</text><text x="214" y="118">45° · the surface</text><text x="232" y="24">arm · the spectrum</text></g>
         </svg>
         <p style="font-size:15px">Built on an 8-unit grid. The stroke is an eighth of the tile, the corner radius a quarter. Round caps and joins keep it friendly at every size.</p>
       </div>
@@ -182,12 +183,12 @@ footer{margin:110px 0 48px;padding-top:22px;border-top:1px solid var(--line);dis
   </section>
 
   <section>
-    <div class="head"><span class="eyebrow">Type</span><h2>Geist, set tight.</h2><p>Geist for everything people read, Geist Mono for everything a machine prints. Both are open source (SIL OFL). Headlines are weight 600 with −3.5% to −5% tracking.</p></div>
+    <div class="head"><span class="eyebrow">Type</span><h2>Inter Tight, set crisp.</h2><p>Inter Tight for headlines, Inter for everything people read, JetBrains Mono for everything a machine prints. All open source (SIL OFL). Headlines are weight 600 with −3% to −4% tracking; body copy stays dark (#3A3D4C) and never below 13px.</p></div>
     <div class="type">
-      <div class="row"><small>Display · 600 · −5%</small><span style="font-size:56px;font-weight:600;letter-spacing:-.05em;line-height:1;color:var(--ink)">Review the change.</span></div>
-      <div class="row"><small>Heading · 600 · −3.5%</small><span style="font-size:30px;font-weight:600;letter-spacing:-.035em;color:var(--ink)">The diff tells you what changed.</span></div>
-      <div class="row"><small>Body · 400 · 17/1.6</small><span style="font-size:17px">refract splits a git diff into its spectrum: risk, blast radius, broken callers, leaked secrets.</span></div>
-      <div class="row"><small>Mono · 500</small><span style="font:500 15px var(--mono);color:var(--ink)">#1 <span style="color:#F2435A">CRITICAL</span> breaking-change app/utils.py:1</span></div>
+      <div class="row"><small>Display · Inter Tight 600 · −4%</small><span style="font-family:var(--display);font-size:52px;font-weight:600;letter-spacing:-.04em;line-height:1;color:var(--ink)">Review the change.</span></div>
+      <div class="row"><small>Heading · Inter Tight 600 · −3%</small><span style="font-family:var(--display);font-size:30px;font-weight:600;letter-spacing:-.03em;color:var(--ink)">The diff tells you what changed.</span></div>
+      <div class="row"><small>Body · Inter 400 · 15.5/1.6</small><span style="font-size:15.5px">refract splits a git diff into its spectrum: risk, blast radius, broken callers, leaked secrets.</span></div>
+      <div class="row"><small>Code · JetBrains Mono 500</small><span style="font:500 15px var(--mono);color:var(--ink)">#1 <span style="color:#F2435A">CRITICAL</span> breaking-change app/utils.py:1</span></div>
     </div>
   </section>
 

@@ -13,21 +13,22 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
-  --ink:#0D0E18; --ink-2:#2B2D3D; --body:#4A4D63; --muted:#7A7D93; --line:rgba(13,14,24,.09);
+  --ink:#0B0C14; --ink-2:#23252F; --body:#3A3D4C; --muted:#6B6E80; --line:rgba(13,14,24,.11);
   --paper:#F3F5FA; --card:#FFFFFF;
   --violet:#6D5BFF; --magenta:#EE4C9A; --ember:#FF8A3D; --sun:#FFC15E; --sky:#5B7CFA;
   --crit:#F2435A; --high:#FF8A3D; --med:#F5B83D; --info:#6D5BFF;
   --spectrum:linear-gradient(90deg,#6D5BFF 0%,#EE4C9A 55%,#FF8A3D 100%);
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  --radius:22px; --max:1180px;
-  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --radius:14px; --max:1140px;
+  --display:"Inter Tight",Inter,system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--paper);color:var(--body);font:400 17px/1.6 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{margin:0;background:var(--paper);color:var(--body);font:400 15.5px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;text-rendering:optimizeLegibility;font-feature-settings:"cv05","ss03"}
 a{color:inherit}
 img,svg{display:block;max-width:100%}
 code,pre,kbd{font-family:var(--mono)}
@@ -36,12 +37,12 @@ code,pre,kbd{font-family:var(--mono)}
 .wrap{max-width:var(--max);margin:0 auto;padding:0 28px}
 .grain{position:relative;isolation:isolate}
 .grain::after{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.55;pointer-events:none;border-radius:inherit;z-index:2}
-.eyebrow{font:500 13px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--violet)}
-h1,h2,h3{color:var(--ink);font-weight:600;letter-spacing:-.035em;margin:0}
-h2{font-size:clamp(34px,4.4vw,54px);line-height:1.04}
-h3{font-size:20px;letter-spacing:-.02em;line-height:1.25}
+.eyebrow{font:600 11.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--violet)}
+h1,h2,h3{color:var(--ink);font-family:var(--display);font-weight:600;letter-spacing:-.03em;margin:0}
+h2{font-size:clamp(28px,3.3vw,42px);line-height:1.08}
+h3{font-size:16.5px;letter-spacing:-.015em;line-height:1.3}
 p{margin:0}
-.lead{font-size:19px;color:var(--body);max-width:640px}
+.lead{font-size:16.5px;color:var(--body);max-width:600px}
 .spectrum-text{background:var(--spectrum);-webkit-background-clip:text;background-clip:text;color:transparent}
 
 /* nav */
@@ -51,12 +52,12 @@ p{margin:0}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none}
 .brand img:first-child{width:30px;height:30px}
 .brand img:last-child{height:17px;width:auto}
-.nav-links{display:flex;gap:26px;margin-left:auto;font-size:15px}
+.nav-links{display:flex;gap:24px;margin-left:auto;font-size:14px;font-weight:500}
 .nav .btn{flex:none}
 @media (max-width:1000px){.nav .btn{margin-left:auto}}
 .nav-links a{text-decoration:none;color:var(--ink-2);opacity:.8}
 .nav-links a:hover{opacity:1}
-.btn{display:inline-flex;align-items:center;gap:9px;height:44px;padding:0 18px;border-radius:12px;font:500 15px/1 Geist,system-ui;text-decoration:none;border:0;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s}
+.btn{display:inline-flex;align-items:center;gap:9px;height:38px;padding:0 15px;border-radius:9px;font:500 14px/1 Inter,system-ui;text-decoration:none;border:0;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s}
 .btn:hover{transform:translateY(-1px)}
 .btn-ink{background:var(--ink);color:#fff;box-shadow:0 8px 24px -10px rgba(13,14,24,.6)}
 .btn-ghost{background:rgba(255,255,255,.7);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
@@ -64,37 +65,46 @@ p{margin:0}
 .btn svg{width:18px;height:18px}
 
 /* hero */
-.hero{position:relative;margin-top:-68px;padding:150px 0 0;overflow:hidden}
-.hero-bg{position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#EEF2FA 0%,#F3F1F8 40%,#F8ECEF 70%,#F3F5FA 100%)}
+.hero{position:relative;margin-top:-68px;padding:150px 0 0;overflow:hidden;overflow:clip}
+.hero-bg::before{content:"";position:absolute;inset:0;z-index:1;background-image:linear-gradient(rgba(13,14,24,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(13,14,24,.055) 1px,transparent 1px);background-size:44px 44px;-webkit-mask:radial-gradient(ellipse 70% 60% at 50% 30%,#000 30%,transparent 75%);mask:radial-gradient(ellipse 70% 60% at 50% 30%,#000 30%,transparent 75%)}
+.hero-bg{position:absolute;inset:0;z-index:-1;overflow:hidden;background:linear-gradient(180deg,#EEF2FA 0%,#F3F1F8 40%,#F8ECEF 70%,#F3F5FA 100%)}
 .blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.7;animation:drift 22s ease-in-out infinite alternate}
 .b1{width:520px;height:420px;background:#B6AAFF;left:-120px;top:240px}
 .b2{width:560px;height:440px;background:#FFB0CF;right:-140px;top:120px;animation-delay:-6s}
 .b3{width:620px;height:360px;background:#FFD2A6;left:30%;top:520px;animation-delay:-12s;opacity:.55}
 @keyframes drift{0%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,-30px) scale(1.08)}100%{transform:translate(-30px,20px) scale(.96)}}
 .hero-copy{text-align:center;display:flex;flex-direction:column;align-items:center;gap:26px}
-.pill{display:inline-flex;align-items:center;gap:10px;padding:7px 14px 7px 8px;border-radius:999px;background:rgba(255,255,255,.75);box-shadow:inset 0 0 0 1px var(--line);font-size:14px;color:var(--ink-2);text-decoration:none}
+.pill{display:inline-flex;align-items:center;gap:10px;font-size:13px;font-weight:500;padding:6px 12px 6px 6px;border-radius:999px;background:rgba(255,255,255,.75);box-shadow:inset 0 0 0 1px var(--line);font-size:14px;color:var(--ink-2);text-decoration:none}
 .pill b{font:600 11px/1 var(--mono);letter-spacing:.06em;color:#fff;background:var(--spectrum);padding:5px 8px;border-radius:999px}
-.hero h1{font-size:clamp(46px,7.4vw,92px);line-height:.98;letter-spacing:-.05em;max-width:980px}
-.hero .lead{font-size:clamp(17px,1.6vw,20px);text-align:center;max-width:690px}
+.hero h1{font-size:clamp(38px,5.4vw,68px);line-height:1.02;letter-spacing:-.04em;max-width:860px}
+.hero .lead{font-size:17px;text-align:center;max-width:620px}
 .cta{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
-.install{display:flex;align-items:center;gap:12px;height:52px;padding:0 8px 0 18px;border-radius:14px;background:var(--ink);color:#E9E9F2;font:500 14.5px/1 var(--mono);box-shadow:0 18px 40px -18px rgba(13,14,24,.7)}
-.install .dollar{color:#8A8CA5}
-.copy{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:10px;border:0;background:rgba(255,255,255,.08);color:#C9CADB;cursor:pointer;transition:background .2s}
-.copy:hover{background:rgba(255,255,255,.16)}
-.copy svg{width:17px;height:17px}
-.copy.done{color:#7CF0B5}
-.facts{display:flex;gap:22px;flex-wrap:wrap;justify-content:center;font-size:14.5px;color:var(--muted)}
+.agent{width:100%;max-width:760px;text-align:left;background:#fff;border-radius:14px;box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(13,14,24,.05),0 24px 48px -24px rgba(40,30,90,.35);overflow:hidden}
+.agent-bar{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 16px;border-bottom:1px solid var(--line);background:#FBFBFD}
+.agent-label{display:flex;align-items:center;gap:8px;font:600 12.5px/1 Inter,system-ui;color:var(--ink)}
+.agent-label i{width:8px;height:8px;border-radius:2px;background:var(--spectrum)}
+.agent-list{font:500 12px/1 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.copy-btn{margin-left:auto;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--ink);color:#fff;font:600 13px/1 Inter,system-ui;cursor:pointer;white-space:nowrap;transition:background .2s}
+.copy-btn:hover{background:#262838}
+.copy-btn svg{width:15px;height:15px}
+.copy-btn.done{background:#15803D}
+.agent pre{margin:0;padding:16px 18px 18px;font:400 13px/1.7 var(--mono);color:var(--ink-2);white-space:pre-wrap;word-break:break-word}
+.agent pre b{font-weight:600;color:var(--violet)}
+.agent pre .n{color:var(--muted)}
+.manual{font-size:12.5px;color:var(--muted)}
+.manual code{font-size:12px;color:var(--ink-2);background:rgba(13,14,24,.05);padding:3px 7px;border-radius:6px;user-select:all}
+.facts{display:flex;gap:20px;flex-wrap:wrap;justify-content:center;font-size:13px;color:var(--muted);font-weight:500}
 .facts span{display:inline-flex;align-items:center;gap:8px}
 .facts i{width:6px;height:6px;border-radius:50%;background:var(--spectrum)}
 
 /* hero visual */
 .stage{position:relative;margin:70px auto 0;max-width:1080px;height:600px}
-.window{position:absolute;right:0;top:0;width:78%;height:560px;border-radius:20px;background:#fff;box-shadow:0 50px 100px -40px rgba(40,30,90,.45),0 0 0 1px rgba(13,14,24,.06);overflow:hidden}
+.window{position:absolute;right:0;top:0;width:78%;height:560px;border-radius:14px;background:#fff;box-shadow:0 50px 100px -40px rgba(40,30,90,.45),0 0 0 1px rgba(13,14,24,.06);overflow:hidden}
 .chrome{display:flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-bottom:1px solid var(--line);background:#FAFBFD;font:500 12.5px/1 var(--mono);color:var(--muted)}
 .chrome i{width:11px;height:11px;border-radius:50%;background:#E3E5EE}
 .chrome span{margin-left:12px}
 .window img{width:100%;height:auto}
-.term{position:absolute;left:0;bottom:0;width:56%;border-radius:18px;background:#0D0E18;color:#D6D7E4;box-shadow:0 40px 80px -30px rgba(13,14,24,.75);overflow:hidden;z-index:3}
+.term{position:absolute;left:0;bottom:0;width:56%;border-radius:12px;background:#0D0E18;color:#D6D7E4;box-shadow:0 40px 80px -30px rgba(13,14,24,.75);overflow:hidden;z-index:3}
 .term .chrome{background:#14151F;border-color:rgba(255,255,255,.06);color:#7F8199}
 .term .chrome i{background:#2A2C3B}
 .term pre{margin:0;padding:18px 20px 22px;font-size:12.5px;line-height:1.62;white-space:pre-wrap;word-break:break-word}
@@ -104,22 +114,22 @@ p{margin:0}
 .c-add{color:#7CF0B5}.c-del{color:#FF8A9A}
 
 /* sections */
-section{padding:130px 0 0}
-.section-head{display:flex;flex-direction:column;gap:18px;margin-bottom:56px}
+section{padding:104px 0 0}
+.section-head{display:flex;flex-direction:column;gap:14px;margin-bottom:40px}
 .section-head.center{align-items:center;text-align:center}
 .section-head.center .lead{text-align:center}
 
 /* stats */
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:110px}
-.stat{padding:28px 26px;border-radius:var(--radius);background:rgba(255,255,255,.66);box-shadow:inset 0 0 0 1px var(--line)}
-.stat b{display:block;font-size:46px;letter-spacing:-.05em;line-height:1;color:var(--ink);font-weight:600}
+.stat{padding:22px 22px;border-radius:var(--radius);background:rgba(255,255,255,.66);box-shadow:inset 0 0 0 1px var(--line)}
+.stat b{display:block;font-family:var(--display);font-size:36px;letter-spacing:-.04em;font-variant-numeric:tabular-nums;line-height:1;color:var(--ink);font-weight:600}
 .stat:first-child b{background:var(--spectrum);-webkit-background-clip:text;background-clip:text;color:transparent}
-.stat span{display:block;margin-top:12px;font-size:15px;line-height:1.45}
+.stat span{display:block;margin-top:10px;font-size:13.5px;line-height:1.45}
 
 /* bento */
 .bento{display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
-.card{position:relative;border-radius:var(--radius);background:var(--card);box-shadow:inset 0 0 0 1px var(--line);padding:30px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
-.card p{font-size:15.5px}
+.card{position:relative;border-radius:var(--radius);background:var(--card);box-shadow:inset 0 0 0 1px var(--line);padding:24px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.card p{font-size:14.5px}
 .card .viz{margin-top:auto;padding-top:22px}
 .span-2{grid-column:span 2}.span-3{grid-column:span 3}.span-4{grid-column:span 4}
 .card.glow{color:rgba(255,255,255,.86)}
@@ -151,25 +161,25 @@ section{padding:130px 0 0}
 .graph text{font:500 11px var(--mono);fill:var(--ink-2)}
 
 /* prism */
-.prism-wrap{border-radius:28px;background:#0D0E18;padding:40px 20px 34px;overflow:hidden}
+.prism-wrap{border-radius:18px;background:#0D0E18;padding:40px 20px 34px;overflow:hidden}
 .prism-wrap svg{width:100%;height:auto}
 .beam{stroke-dasharray:6 10;animation:flow 1.4s linear infinite}
 .ray{stroke-dasharray:900;stroke-dashoffset:900;transition:stroke-dashoffset 1.6s cubic-bezier(.3,.6,.2,1)}
 .in .ray{stroke-dashoffset:0}
 .ray:nth-of-type(2){transition-delay:.1s}.ray:nth-of-type(3){transition-delay:.2s}.ray:nth-of-type(4){transition-delay:.3s}.ray:nth-of-type(5){transition-delay:.4s}
-.prism-label{font:500 15px Geist,system-ui;fill:#fff}
+.prism-label{font:600 15px "Inter Tight",Inter,system-ui;fill:#fff}
 .prism-sub{font:400 12.5px var(--mono);fill:#8A8CA5}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
-.step{padding:28px;border-radius:var(--radius);background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;gap:10px}
+.step{padding:24px;border-radius:var(--radius);background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;gap:10px}
 .step .n{font:600 13px/1 var(--mono);color:var(--violet)}
-.step p{font-size:15.5px}
+.step p{font-size:14.5px}
 .step code{font-size:13.5px;color:var(--ink);background:#F1F2F8;padding:2px 6px;border-radius:6px}
 
 /* outputs */
 .tabs{display:flex;gap:6px;padding:6px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);width:max-content;max-width:100%;overflow-x:auto;margin:0 auto 22px}
-.tab{border:0;background:transparent;font:500 14.5px/1 Geist,system-ui;color:var(--body);padding:11px 16px;border-radius:10px;cursor:pointer;white-space:nowrap}
+.tab{border:0;background:transparent;font:500 13.5px/1 Inter,system-ui;color:var(--body);padding:11px 16px;border-radius:10px;cursor:pointer;white-space:nowrap}
 .tab[aria-selected=true]{background:var(--ink);color:#fff}
-.panel{border-radius:24px;background:#fff;box-shadow:0 40px 80px -50px rgba(40,30,90,.45),inset 0 0 0 1px var(--line);overflow:hidden}
+.panel{border-radius:16px;background:#fff;box-shadow:0 40px 80px -50px rgba(40,30,90,.45),inset 0 0 0 1px var(--line);overflow:hidden}
 .panel[hidden]{display:none}
 .panel-body{max-height:640px;overflow:auto}
 .panel-body>img{width:100%;height:auto}
@@ -189,34 +199,34 @@ section{padding:130px 0 0}
 
 /* languages */
 .langs{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
-.lang{font:500 17px/1 Geist,system-ui;color:var(--ink);padding:16px 20px;border-radius:16px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:10px}
+.lang{font:500 14.5px/1 Inter,system-ui;color:var(--ink);padding:12px 16px;border-radius:10px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:10px}
 .lang i{width:9px;height:9px;border-radius:3px}
 .frameworks{margin-top:26px;text-align:center;font-size:15px;color:var(--muted);max-width:860px;margin-left:auto;margin-right:auto}
 
 /* ci */
 .split{display:grid;grid-template-columns:1fr 1.15fr;gap:48px;align-items:center}
 .checklist{display:flex;flex-direction:column;gap:16px;margin-top:30px;padding:0;list-style:none}
-.checklist li{display:flex;gap:14px;font-size:16px}
+.checklist li{display:flex;gap:12px;font-size:15px}
 .checklist li::before{content:"";flex:none;width:22px;height:22px;margin-top:2px;border-radius:7px;background:var(--spectrum) ,#fff;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Crect width='22' height='22' rx='7'/%3E%3C/svg%3E")}
 .checklist code,.faq code{font-size:14px;color:var(--ink);background:#E9EBF4;padding:2px 6px;border-radius:6px}
-.code-card{border-radius:22px;background:#0D0E18;box-shadow:0 40px 80px -40px rgba(13,14,24,.6);overflow:hidden}
+.code-card{border-radius:14px;background:#0D0E18;box-shadow:0 40px 80px -40px rgba(13,14,24,.6);overflow:hidden}
 .code-card pre{margin:0;padding:22px 24px;font-size:12.8px;line-height:1.7;color:#D6D7E4;overflow:auto;max-height:520px}
 .y-k{color:#B4A9FF}.y-s{color:#FFC48C}.y-c{color:#6E7088}
 
 /* faq */
 .faq{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
-.faq details{background:#fff;border-radius:18px;box-shadow:inset 0 0 0 1px var(--line);padding:0 24px}
-.faq summary{cursor:pointer;list-style:none;padding:22px 0;font:500 17.5px/1.35 Geist,system-ui;color:var(--ink);display:flex;justify-content:space-between;gap:20px}
+.faq details{background:#fff;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);padding:0 24px}
+.faq summary{cursor:pointer;list-style:none;padding:18px 0;font:600 15.5px/1.35 Inter,system-ui;color:var(--ink);display:flex;justify-content:space-between;gap:20px}
 .faq summary::-webkit-details-marker{display:none}
 .faq summary::after{content:"+";font-weight:400;font-size:24px;line-height:.9;color:var(--muted);transition:transform .2s}
 .faq details[open] summary::after{transform:rotate(45deg)}
-.faq details p{padding:0 0 22px;font-size:16px}
+.faq details p{padding:0 0 18px;font-size:15px}
 
 /* final cta + footer */
 .final{margin-top:130px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:24px}
-.final h2{font-size:clamp(40px,6vw,76px);letter-spacing:-.05em}
+.final h2{font-size:clamp(34px,4.6vw,58px);letter-spacing:-.04em}
 footer{padding:120px 0 40px}
-.land{position:relative;border-radius:34px;overflow:hidden;background:linear-gradient(180deg,#EEF2F9 0%,#F4F0F4 34%,#F9E5E4 52%,#F6D3DC 62%);min-height:760px;box-shadow:0 60px 120px -60px rgba(60,40,120,.5),0 0 0 1px rgba(13,14,24,.05)}
+.land{position:relative;border-radius:24px;overflow:hidden;overflow:clip;background:linear-gradient(180deg,#EEF2F9 0%,#F4F0F4 34%,#F9E5E4 52%,#F6D3DC 62%);min-height:760px;box-shadow:0 60px 120px -60px rgba(60,40,120,.5),0 0 0 1px rgba(13,14,24,.05)}
 .land-art{position:absolute;left:0;right:0;bottom:0;height:62%;z-index:0}
 .land-art svg{width:100%;height:100%}
 .land::before{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.35;pointer-events:none;z-index:1}
@@ -224,7 +234,7 @@ footer{padding:120px 0 40px}
 .land-top{position:relative;z-index:3;display:grid;grid-template-columns:1.4fr repeat(4,1fr);gap:28px;padding:64px 64px 0}
 .land-top .about{display:flex;flex-direction:column;gap:18px;max-width:340px}
 .land-top .about p{font-size:15px;color:var(--ink-2)}
-.land-top h4{margin:0 0 18px;font:500 15px/1 Geist,system-ui;color:var(--ink)}
+.land-top h4{margin:0 0 18px;font:500 15px/1 Inter,system-ui;color:var(--ink)}
 .land-top ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}
 .land-top ul a{text-decoration:none;font-size:15px;color:var(--ink-2);opacity:.85}
 .land-top ul a:hover{opacity:1;text-decoration:underline}
@@ -264,16 +274,16 @@ footer{padding:120px 0 40px}
   .term{position:relative;width:auto;margin:-120px 18px 0}
 }
 @media (max-width:600px){
-  body{font-size:16px}
+  body{font-size:15px}
+  .hero .lead{font-size:15.5px}
   .wrap{padding:0 18px}
   .hero{padding-top:120px}
-  .cta{width:100%}
-  .install{width:100%;height:auto;padding:12px 8px 12px 16px;font-size:12.5px;line-height:1.5;align-items:flex-start}
-  .install code{flex:1;min-width:0;word-break:break-all;text-align:left}
+  .agent-list{display:none}
+  .agent pre{font-size:12px;padding:14px}
   .pill{font-size:12.5px;white-space:nowrap;padding:6px 12px 6px 6px}
   .pill b{font-size:10px}
   .facts{gap:6px 16px;font-size:13.5px}
-  .hero h1{font-size:44px}
+  .hero h1{font-size:40px}
   .stats{grid-template-columns:1fr}
   .bento{grid-template-columns:1fr}
   .span-2,.span-3,.span-4{grid-column:span 1}
@@ -308,10 +318,16 @@ footer{padding:120px 0 40px}
       <a class="pill" href="https://github.com/kirananto/refract"><b>OPEN SOURCE</b> One binary · zero dependencies · MIT</a>
       <h1>See what a pull request <span class="spectrum-text">really touches.</span></h1>
       <p class="lead">refract splits a git diff into its spectrum: risk, blast radius, broken callers, leaked secrets. Reviewers get the picture at a glance. AI reviewers get the facts in a sixth of the tokens.</p>
-      <div class="cta">
-        <div class="install"><span class="dollar">$</span><code id="install-cmd">cargo install --locked --git https://github.com/kirananto/refract</code><button class="copy" data-copy="cargo install --locked --git https://github.com/kirananto/refract" aria-label="Copy install command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg></button></div>
-        <a class="btn btn-ghost" style="height:52px" href="https://github.com/kirananto/refract#readme">Read the docs →</a>
+      <div class="agent">
+        <div class="agent-bar"><span class="agent-label"><i></i>Paste into your coding agent</span><span class="agent-list">Claude Code · Cursor · Copilot · Codex · Windsurf</span><button class="copy-btn" data-copy-target="prompt-text" aria-label="Copy the setup prompt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg><span>Copy prompt</span></button></div>
+<pre id="prompt-text">Set up refract (https://github.com/kirananto/refract) for pull request reviews in this repo.
+<span class="n">1.</span> If <b>refract --version</b> fails, install it: <b>cargo install --locked --git https://github.com/kirananto/refract</b>
+<span class="n">2.</span> Run <b>refract init</b> in the repo root.
+<span class="n">3.</span> For every PR you review or open, run <b>refract --format agent</b> and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
+<span class="n">4.</span> Lead your review with its Critical and High issues, and check each one in the code.
+<span class="n">5.</span> When you create or edit a PR, put the output of <b>refract --format github-md</b> in the description.</pre>
       </div>
+      <p class="manual">Prefer the terminal? <code>cargo install --locked --git https://github.com/kirananto/refract</code> then <code>refract init</code> · <a href="https://github.com/kirananto/refract#readme">docs</a></p>
       <div class="facts"><span><i></i>No network, no AI</span><span><i></i>Same refs, byte-identical output</span><span><i></i>9 languages</span><span><i></i>~¼ s per PR</span></div>
     </div>
     <div class="stage reveal" aria-label="Example output">
@@ -653,7 +669,7 @@ A src/services/discount.ts [core] +discount | 2 dependents
 <div class="wrap final">
   <img src="assets/brand/mark.svg" alt="" width="72" height="72" style="border-radius:18px;box-shadow:0 20px 40px -16px rgba(238,76,154,.6)">
   <h2>Review the change,<br><span class="spectrum-text">not the diff.</span></h2>
-  <div class="install"><span class="dollar">$</span><code>cargo install --locked --git https://github.com/kirananto/refract</code><button class="copy" data-copy="cargo install --locked --git https://github.com/kirananto/refract" aria-label="Copy install command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg></button></div>
+  <div class="cta"><button class="btn btn-ink copy-btn" style="height:42px;margin:0" data-copy-target="prompt-text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg><span>Copy the agent prompt</span></button><a class="btn btn-ghost" style="height:42px" href="https://github.com/kirananto/refract">View on GitHub →</a></div>
 </div>
 </main>
 
@@ -702,8 +718,17 @@ A src/services/discount.ts [core] +discount | 2 dependents
 const nav=document.getElementById('nav');
 const onScroll=()=>nav.classList.toggle('scrolled',scrollY>8);onScroll();addEventListener('scroll',onScroll,{passive:true});
 // Copy buttons
-document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{
-  try{await navigator.clipboard.writeText(b.dataset.copy);b.classList.add('done');b.setAttribute('aria-label','Copied');setTimeout(()=>{b.classList.remove('done');b.setAttribute('aria-label','Copy install command')},1600)}catch(e){}
+// Clipboard API first; then the older execCommand path; failing both, select the text.
+async function copyText(text){
+  try{await navigator.clipboard.writeText(text);return true}catch(e){}
+  const t=document.createElement('textarea');t.value=text;t.setAttribute('readonly','');t.style.cssText='position:fixed;opacity:0;top:0';document.body.appendChild(t);t.select();
+  let ok=false;try{ok=document.execCommand('copy')}catch(e){}
+  t.remove();return ok;
+}
+document.querySelectorAll('.copy-btn').forEach(b=>b.addEventListener('click',async()=>{
+  const label=b.querySelector('span'),was=label.textContent,src=document.getElementById(b.dataset.copyTarget);
+  if(await copyText(src.textContent)){b.classList.add('done');label.textContent='Copied';setTimeout(()=>{b.classList.remove('done');label.textContent=was},1800)}
+  else{const r=document.createRange();r.selectNodeContents(src);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);label.textContent='Press ⌘C';setTimeout(()=>{label.textContent=was},2400)}
 }));
 // Reveal on scroll
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.15});

@@ -252,6 +252,12 @@ fn svg_tells_the_story_and_is_script_free() {
     assert!(svg.contains(">NOT UPDATED<") && svg.contains("uses format_name"));
     assert!(svg.contains(">now (base, currency)<"), "signature change in words");
     assert!(svg.contains("ISSUES · 9"));
+    // Header numbers, severity breakdown, language badges, and the issues as a table.
+    assert!(svg.contains(">FILES CHANGED<") && svg.contains(">DEPENDENTS<") && svg.contains(">none changed<"), "header stats");
+    assert!(svg.contains(">BY SEVERITY<") && svg.contains(">2 critical<") && svg.contains(">6 high<") && svg.contains(">1 medium<"));
+    assert!(svg.contains(">PY</text>") && svg.contains(">TS</text>") && svg.contains(">JSON</text>"), "language badges");
+    assert!(svg.contains(">SEVERITY<") && svg.contains(">WHERE<") && svg.contains(">WHAT<"));
+    assert!(!svg.contains("http://") || svg.matches("http://").count() == 1, "only the xmlns URL; no external resources");
     assert!(svg.contains("@keyframes flow") && svg.contains("stroke-dashoffset") && svg.contains("class=\"link broken\""));
     assert!(svg.contains("@keyframes ping") && svg.contains("class=\"ring\""));
     assert!(svg.contains("prefers-color-scheme:dark") && svg.contains("prefers-reduced-motion"));
