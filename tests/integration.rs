@@ -994,7 +994,7 @@ fn print_sample() {
     print!("{}", run("github-md"));
     if let Ok(dir) = std::env::var("REFRACT_SAMPLE_DIR") {
         let dir = PathBuf::from(dir);
-        for (fmt, file) in [("github-md", "sample.md"), ("svg", "sample.svg"), ("agent", "sample.brief.txt"), ("html", "sample.html"), ("sarif", "sample.sarif")] {
+        for (fmt, file) in [("github-md", "sample.md"), ("svg", "sample.svg"), ("agent", "sample.brief.txt"), ("html", "sample.html"), ("sarif", "sample.sarif"), ("json", "sample.json")] {
             fs::write(dir.join(file), run(fmt)).unwrap();
         }
         for (args, file) in [(&["init", "--ci"][..], "workflow.yml"), (&["init", "--ci", "--sarif"], "workflow-sarif.yml")] {
@@ -1847,4 +1847,28 @@ fn translation_key_references_are_not_secrets() {
     r.commit("strings");
     let b = last_commit_brief(&r);
     assert!(!b.contains(" secret "), "{b}");
+}
+
+/// `--format json`: the same facts for a tool to read.
+#[test]
+fn json_holds_files_symbols_dependents_and_findings() {
+    let r = feature_repo("json");
+    let s = r.ok(&["--base", "main", "--head", "feature", "--format", "json"]);
+    assert!(is_json(&s), "not valid JSON:\n{s}");
+    assert!(s.starts_with("{\n  \"refract\": \"") && s.contains("\"level\": \"critical\""), "{s}");
+    assert!(s.contains("\"path\": \"src/lib/pricing.ts\",\n      \"status\": \"modified\",\n      \"layer\": \"Core Logic\""), "{s}");
+    assert!(s.contains("{ \"name\": \"calculatePrice\", \"kind\": \"fn\", \"change\": \"signature-changed\""), "{s}");
+    assert!(s.contains("\"dependents\": [\"") && s.contains("\"reached\": [\""), "{s}");
+    assert!(s.contains("{ \"n\": 1, \"severity\": \"critical\", \"rule\": \""), "{s}");
+    assert!(s.contains("\"rule\": \"secret\", \"file\": \"src/config.ts\", \"line\": 1"), "{s}");
+    assert!(!s.contains("AKIAZ4X7Q2LM9RT3VWPA"), "secret values never appear");
+    assert_eq!(s, r.ok(&["--base", "main", "--head", "feature", "--format", "json"]), "deterministic");
+
+    let quiet = Repo::new("json-empty");
+    quiet.write("notes.md", "a\n");
+    quiet.commit("base");
+    quiet.write("notes.md", "a\nb\n");
+    quiet.commit("more");
+    let e = quiet.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "json"]);
+    assert!(is_json(&e) && e.contains("\"findings\": [],") && e.contains("\"accepted\": []\n}"), "{e}");
 }

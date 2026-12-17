@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod github_md;
 pub mod html;
+pub mod json;
 pub mod sarif;
 pub mod svg;
 
@@ -21,6 +22,7 @@ pub enum Format {
     Agent,
     Html,
     Sarif,
+    Json,
 }
 
 impl Format {
@@ -31,7 +33,8 @@ impl Format {
             "agent" => Ok(Format::Agent),
             "html" => Ok(Format::Html),
             "sarif" => Ok(Format::Sarif),
-            _ => Err(format!("unknown format `{s}`; use github-md, svg, agent, html or sarif")),
+            "json" => Ok(Format::Json),
+            _ => Err(format!("unknown format `{s}`; use github-md, svg, agent, html, sarif or json")),
         }
     }
 }
@@ -44,6 +47,7 @@ pub fn render(format: Format, r: &Report, budget: Option<usize>) -> String {
         Format::Agent => agent::render(r, budget),
         Format::Html => html::render(r),
         Format::Sarif => sarif::render(r),
+        Format::Json => json::render(r),
     }
 }
 

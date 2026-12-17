@@ -2,7 +2,12 @@
 
 What changed in each release of refract. Newest first.
 
-## 0.1.0 (not tagged yet)
+## Unreleased
+
+- `--format json`: the files, symbols, dependents and findings in a documented shape, for
+  workflows and tools to read.
+
+## 0.1.0 (2026-12-17)
 
 The first release.
 

@@ -5,7 +5,7 @@
 
 # refract
 
-**See what a pull request breaks before you merge it, and give AI reviewers the facts in a fraction of the tokens.**
+**Review the change, not the diff: what a pull request touches, what depends on it, and the facts for AI reviewers with 89% fewer tokens.**
 
 <p align="center">
   <a href="https://kirananto.github.io/refract/">Website</a> ·
@@ -28,6 +28,7 @@ tsconfig `paths` aliases, monorepo package names and their `exports` maps), and 
 | `svg` | An animated, script-free impact picture that GitHub renders (light/dark aware) |
 | `html` | A self-contained page with pan/zoom and clickable issues |
 | `sarif` | SARIF 2.1.0 for GitHub code scanning: findings as annotations on the changed lines |
+| `json` | The same facts for a workflow or tool to read: files, symbols, dependents, findings |
 
 Output is deterministic: no AI, no network, same refs → byte-identical output.
 
@@ -175,7 +176,7 @@ From a checkout, use `cargo install --path .`.
 ## Usage
 
 ```
-refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html|sarif] [--out <path>] [--fail-on <severity>] [--budget <tokens>]
+refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html|sarif|json] [--out <path>] [--fail-on <severity>] [--budget <tokens>]
 refract init [--ci[=github|gitlab|bitbucket] [--sarif]] [--hook]
 refract backtest [--last <n>] [--since <date>] [--sample <n>] [--head <ref>] [--out <path>]
 refract --version | --help
@@ -214,6 +215,60 @@ with `permissions: security-events: write`:
     sarif_file: refract.sarif
     category: refract
 ```
+
+### JSON
+
+`--format json` prints the facts behind every other format, for a workflow or a tool to read
+instead of scraping the Markdown. Keys are only ever added, never renamed or removed.
+For the test fixture (shortened where marked):
+
+```jsonc
+{
+  "refract": "0.1.0",
+  "base": "main",
+  "head": "feature",
+  "level": "critical",
+  "tests_changed": false,
+  "diff_bytes": 2555,
+  "files": [
+    // … 3 files
+    {
+      "path": "src/lib/pricing.ts",
+      "status": "modified",
+      "layer": "Core Logic",
+      "added": 3,
+      "removed": 2,
+      "symbols": [
+        { "name": "calculatePrice", "kind": "fn", "change": "signature-changed", "line": 1, "old": "export function calculatePrice(base: number): number", "new": "export function calculatePrice(base: number, currency: string): number" }
+      ],
+      "dependents": ["src/app.ts", "src/jobs/report.ts", "src/routes/orders.ts", "src/services/cart.ts", "src/services/checkout.ts", "src/services/discount.ts", "src/services/invoice.ts", "tests/pricing.test.ts"],
+      "tests": ["tests/pricing.test.ts"],
+      "untested": []
+    },
+    // … 3 files
+  ],
+  "reached": ["app/api.py", "src/app.ts", "src/jobs/report.ts", "src/routes/orders.ts", "src/services/checkout.ts", "src/services/invoice.ts", "tests/pricing.test.ts"],
+  "vendored": {},
+  "findings": [
+    // … 1 finding
+    { "n": 2, "severity": "critical", "rule": "secret", "file": "src/config.ts", "line": 1, "message": "AWS access key ID committed", "evidence": "export const AWS_ACCESS_KEY_ID = 'AKIA…';" },
+    // … 3 findings
+    { "n": 6, "severity": "high", "rule": "unauth-route", "file": "src/routes/admin.ts", "line": 6, "message": "New route DELETE /admin/users/:id has no auth/guard/middleware nearby", "evidence": "adminRouter.delete('/admin/users/:id', async (req, res) => {" }
+    // … 3 findings
+  ],
+  "accepted": []
+}
+```
+
+- `level` is the severity of the worst finding (`low` when there is none), the same value
+  `--fail-on` compares against.
+- `status` is `added`, `modified`, `deleted` or `renamed`; a symbol's `change` is `added`,
+  `modified`, `signature-changed` or `deleted`. `old` and `new` are present on a signature change,
+  `moved` and `renamed` when the symbol went to another file or name.
+- `dependents` are the files that import a changed file, directly or through others; `reached`
+  is every unchanged file among them.
+- `findings` are numbered as in the other formats. `accepted` holds the ones a `refract-ignore`
+  comment or `.refract` accepted, each with its `reason`. Secrets are masked.
 
 Code scanning needs a public repository or GitHub Advanced Security, which is why the upload is
 opt-in.
