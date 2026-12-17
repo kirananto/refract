@@ -56,6 +56,8 @@ pub struct Route {
     pub method: String,
     pub path: String,
     pub line: usize,
+    /// Rails: the `controller#action` that serves it (`admin/orders#refund`), else empty.
+    pub handler: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -221,7 +223,7 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
         };
         for s in &symbols {
             if VERBS.iter().any(|v| v.to_ascii_uppercase() == s.name) {
-                routes.push(Route { method: s.name.clone(), path: url.clone(), line: s.line });
+                routes.push(Route { method: s.name.clone(), path: url.clone(), line: s.line, handler: String::new() });
             }
         }
     }
@@ -1376,7 +1378,7 @@ fn find_routes(lines: &[&str]) -> Vec<Route> {
             } else {
                 verb_in(&args[end + 2..]).unwrap_or_else(|| "ANY".to_string())
             };
-            out.push(Route { method, path: line[start..start + end].to_string(), line: i + 1 });
+            out.push(Route { method, path: line[start..start + end].to_string(), line: i + 1, handler: String::new() });
         }
     }
     out
@@ -1426,7 +1428,7 @@ fn jvm_routes(lines: &[&str]) -> Vec<Route> {
             VERBS.iter().find_map(|v| t.strip_prefix(v)?.strip_prefix("(\"/").map(|_| (v.to_ascii_uppercase(), quoted(t).unwrap_or_default())))
         };
         if let Some((method, path)) = route {
-            out.push(Route { method, path: join(&prefix, &path), line: i + 1 });
+            out.push(Route { method, path: join(&prefix, &path), line: i + 1, handler: String::new() });
         }
     }
     out
@@ -1468,7 +1470,7 @@ fn cs_routes(lines: &[&str]) -> Vec<Route> {
                 path.trim_start_matches('~').to_string()
             };
             let path = format!("/{}", path.trim_start_matches('/').trim_end_matches('/'));
-            out.push(Route { method, path, line: i + 1 });
+            out.push(Route { method, path, line: i + 1, handler: String::new() });
         }
     }
     out
@@ -1492,7 +1494,7 @@ fn php_routes(lines: &[&str]) -> Vec<Route> {
             let args = if word == "match" { args.split_once(']').map_or("", |(_, r)| r.trim_start_matches([',', ' '])) } else { args };
             let Some(q) = args.chars().next().filter(|c| matches!(c, '\'' | '"')) else { continue };
             let Some(end) = args[1..].find(q) else { continue };
-            out.push(Route { method, path: format!("/{}", args[1..1 + end].trim_start_matches('/')), line: i + 1 });
+            out.push(Route { method, path: format!("/{}", args[1..1 + end].trim_start_matches('/')), line: i + 1, handler: String::new() });
         }
     }
     out
@@ -1500,8 +1502,22 @@ fn php_routes(lines: &[&str]) -> Vec<Route> {
 
 /// Rails `config/routes.rb` (`get 'x', to: 'c#a'`, inside `namespace :admin do`/`scope 'v1' do`)
 /// and Sinatra (`post '/x' do`). `resources` expands to many routes and is not listed.
+/// A `do` block of a Rails routes file.
+enum RbBlock {
+    /// `namespace :admin do` adds a URL segment and a controller module; `scope '/v1' do` only
+    /// the segment; `scope module: :api do` only the module.
+    Scope { path: String, module: String },
+    /// `resources :photos do`: the URL of the collection (`photos`), of one member
+    /// (`photos/:id`) and the prefix of what is nested in one (`photos/:photo_id`).
+    Resource { controller: String, collection: String, member: String, nested: String },
+    Member,
+    Collection,
+}
+
+/// Rails `config/routes.rb` (and Sinatra-style `get '/x' do`): verb routes, `resources` and
+/// `resource` with `only:`/`except:`, `member do`/`collection do`, nesting, `namespace`, `scope`.
 fn rb_routes(lines: &[&str]) -> Vec<Route> {
-    let mut prefixes: Vec<(usize, String)> = Vec::new();
+    let mut stack: Vec<(usize, RbBlock)> = Vec::new();
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         let t = line.trim();
@@ -1509,31 +1525,123 @@ fn rb_routes(lines: &[&str]) -> Vec<Route> {
             continue;
         }
         let ind = indent(line);
-        while prefixes.last().is_some_and(|(p, _)| *p >= ind) {
-            prefixes.pop();
+        while stack.last().is_some_and(|(p, _)| *p >= ind) {
+            stack.pop();
         }
+        let opens = t.ends_with(" do") || t.contains(" do |");
         let word = ident(t);
         let rest = t[word.len()..].trim_start().trim_start_matches('(').trim_start();
         let first_string = |s: &str| {
             let q = s.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
             s[1..].find(q).map(|e| s[1..1 + e].to_string())
         };
-        if matches!(word, "namespace" | "scope") && (t.ends_with(" do") || t.contains(" do |")) {
-            let seg = rest.strip_prefix(':').map(|r| ident(r).to_string()).or_else(|| first_string(rest)).unwrap_or_default();
-            prefixes.push((ind, seg));
-            continue;
-        }
-        let method = match word {
-            "match" => "ANY".to_string(),
-            w if VERBS.contains(&w) => w.to_ascii_uppercase(),
-            _ => continue,
+        // `key: 'value'` or `key: :value`.
+        let option = |key: &str| {
+            let v = rest.split(key).nth(1)?.trim_start();
+            first_string(v).or_else(|| v.strip_prefix(':').map(|r| ident(r).to_string()))
         };
-        let Some(path) = first_string(rest) else { continue };
-        let mut segs: Vec<&str> = prefixes.iter().map(|(_, p)| p.trim_matches('/')).filter(|p| !p.is_empty()).collect();
-        segs.push(path.trim_matches('/'));
-        out.push(Route { method, path: format!("/{}", segs.join("/")).trim_end_matches('/').to_string().replace("//", "/"), line: i + 1 });
+        // `on: :member` on the line itself stands for an enclosing `member do`.
+        let on = option("on: ").map(|o| o == "member");
+        // URL segments, controller modules and the enclosing resource's controller.
+        let (mut segs, mut modules, mut controller) = (Vec::new(), Vec::new(), None);
+        for (k, (_, b)) in stack.iter().enumerate() {
+            match b {
+                RbBlock::Scope { path, module } => {
+                    segs.push(path.clone());
+                    modules.push(module.clone());
+                }
+                RbBlock::Resource { controller: c, collection, member, nested } => {
+                    let inner = match stack.get(k + 1) {
+                        Some((_, RbBlock::Member)) => Some(true),
+                        Some((_, RbBlock::Collection)) => Some(false),
+                        Some(_) => None,
+                        None => on,
+                    };
+                    segs.push(match inner {
+                        Some(true) => member.clone(),
+                        Some(false) => collection.clone(),
+                        None => nested.clone(),
+                    });
+                    controller = Some(c.clone());
+                }
+                RbBlock::Member | RbBlock::Collection => {}
+            }
+        }
+        let url = |tail: &str| {
+            let parts: Vec<&str> = segs.iter().map(|p| p.trim_matches('/')).chain([tail.trim_matches('/')]).filter(|p| !p.is_empty()).collect();
+            format!("/{}", parts.join("/")).replace("//", "/")
+        };
+        let handler = |controller: &str, action: &str| {
+            let parts: Vec<&str> = modules.iter().map(String::as_str).chain([controller]).filter(|p| !p.is_empty()).collect();
+            format!("{}#{action}", parts.join("/"))
+        };
+        match word {
+            "namespace" | "scope" if opens => {
+                let seg = rest.strip_prefix(':').map(|r| ident(r).to_string()).or_else(|| first_string(rest)).unwrap_or_default();
+                let module = if word == "namespace" { seg.clone() } else { option("module: ").unwrap_or_default() };
+                stack.push((ind, RbBlock::Scope { path: seg, module }));
+            }
+            "member" if opens => stack.push((ind, RbBlock::Member)),
+            "collection" if opens => stack.push((ind, RbBlock::Collection)),
+            "resources" | "resource" => {
+                let plural = word == "resources";
+                let list = |key: &str| -> Option<Vec<&str>> {
+                    let v = rest.split(key).nth(1)?.trim_start();
+                    let v = v.strip_prefix("%i").or_else(|| v.strip_prefix("%w")).unwrap_or(v);
+                    let end = if v.starts_with('[') { v.find(']') } else { v.find(',') }.unwrap_or(v.len());
+                    Some(v[..end].split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty() && *w != "do").collect())
+                };
+                let (only, except) = (list("only: "), list("except: "));
+                let names: Vec<&str> = rest.split(',').map(str::trim).map_while(|p| p.strip_prefix(':')).map(ident).collect();
+                for name in &names {
+                    // `resource :profile` is served by ProfilesController.
+                    let ctrl = option("controller: ").unwrap_or_else(|| if plural { name.to_string() } else { rb_plural(name) });
+                    let actions: [(&str, &str, &str); 7] = if plural {
+                        [("index", "GET", ""), ("create", "POST", ""), ("new", "GET", "new"), ("edit", "GET", ":id/edit"), ("show", "GET", ":id"), ("update", "PATCH", ":id"), ("destroy", "DELETE", ":id")]
+                    } else {
+                        [("show", "GET", ""), ("create", "POST", ""), ("new", "GET", "new"), ("edit", "GET", "edit"), ("update", "PATCH", ""), ("destroy", "DELETE", ""), ("", "", "")]
+                    };
+                    for (action, method, tail) in actions {
+                        let kept = only.as_ref().is_none_or(|o| o.contains(&action)) && !except.as_ref().is_some_and(|e| e.contains(&action));
+                        if !action.is_empty() && kept {
+                            out.push(Route { method: method.to_string(), path: url(&format!("{name}/{tail}")), line: i + 1, handler: handler(&ctrl, action) });
+                        }
+                    }
+                    if opens && names.len() == 1 {
+                        let one = name.strip_suffix("ies").map(|s| format!("{s}y")).unwrap_or_else(|| name.strip_suffix('s').unwrap_or(name).to_string());
+                        let (member, nested) = if plural { (format!("{name}/:id"), format!("{name}/:{one}_id")) } else { (name.to_string(), name.to_string()) };
+                        stack.push((ind, RbBlock::Resource { controller: ctrl, collection: name.to_string(), member, nested }));
+                    }
+                }
+            }
+            _ => {
+                let method = match word {
+                    "match" => "ANY".to_string(),
+                    w if VERBS.contains(&w) => w.to_ascii_uppercase(),
+                    _ => continue,
+                };
+                // `get 'photos/:id'`, or inside a resource `get :preview`.
+                let Some(path) = first_string(rest).or_else(|| rest.strip_prefix(':').filter(|_| controller.is_some()).map(|r| ident(r).to_string())) else { continue };
+                let target = ["to: ", "=> "].iter().find_map(|k| first_string(rest.split(k).nth(1)?.trim_start())).filter(|t| t.contains('#'));
+                let handler = match (target, &controller) {
+                    (Some(t), _) => t.split_once('#').map(|(c, a)| handler(c, a)).unwrap_or_default(),
+                    (None, Some(c)) => handler(c, ident(path.rsplit('/').next().unwrap_or(""))),
+                    (None, None) => String::new(),
+                };
+                out.push(Route { method, path: url(&path), line: i + 1, handler });
+            }
+        }
     }
     out
+}
+
+/// `profile` → `profiles`, `category` → `categories`.
+fn rb_plural(name: &str) -> String {
+    match name.strip_suffix('y') {
+        Some(stem) if !stem.ends_with(['a', 'e', 'i', 'o', 'u']) => format!("{stem}ies"),
+        _ if name.ends_with('s') => name.to_string(),
+        _ => format!("{name}s"),
+    }
 }
 
 fn receiver(before: &str) -> &str {
@@ -1579,7 +1687,7 @@ mod tests {
         assert_eq!(names(&p), vec!["load", "handler", "Props", "Widget"]);
         assert_eq!(p.symbols[0].sig, "export async function load(id: string, opts: Opts): Promise<X>");
         assert_eq!(p.symbols[1].kind, "fn");
-        assert_eq!(p.routes, vec![Route { method: "POST".into(), path: "/users/:id".into(), line: 11 }]);
+        assert_eq!(p.routes, vec![Route { method: "POST".into(), path: "/users/:id".into(), line: 11, handler: String::new() }]);
     }
 
     #[test]
@@ -1610,7 +1718,7 @@ mod tests {
         let p = parse(Lang::Go, "api/server.go", src);
         assert_eq!(p.imports, vec!["example.com/shop/internal/db", "fmt"]);
         assert_eq!(names(&p), vec!["Server", "Server.Routes"]);
-        assert_eq!(p.routes, vec![Route { method: "ANY".into(), path: "/orders".into(), line: 13 }]);
+        assert_eq!(p.routes, vec![Route { method: "ANY".into(), path: "/orders".into(), line: 13, handler: String::new() }]);
     }
 
     #[test]
@@ -1641,7 +1749,7 @@ mod tests {
         assert_eq!(names(&p), vec!["slugify", "second", "MAX", "Money", "Money.plus", "orders"]);
         assert_eq!(p.symbols[0].sig, "fun slugify(s: String, sep: Char = \"\"): String");
         assert_eq!(short_params(&p.symbols[0].sig), "(s, sep)");
-        assert_eq!(p.routes, vec![Route { method: "GET".into(), path: "/orders".into(), line: 19 }]);
+        assert_eq!(p.routes, vec![Route { method: "GET".into(), path: "/orders".into(), line: 19, handler: String::new() }]);
     }
 
     #[test]
@@ -1662,7 +1770,7 @@ mod tests {
         let routes: Vec<(&str, &str)> = p.routes.iter().map(|r| (r.method.as_str(), r.path.as_str())).collect();
         assert_eq!(routes, vec![("POST", "/api/Orders/{id}/refund"), ("GET", "/api/Orders")]);
         let minimal = parse(Lang::Cs, "Program.cs", "var app = builder.Build();\napp.MapPost(\"/orders\", Create).RequireAuthorization();\n");
-        assert_eq!(minimal.routes, vec![Route { method: "POST".into(), path: "/orders".into(), line: 2 }]);
+        assert_eq!(minimal.routes, vec![Route { method: "POST".into(), path: "/orders".into(), line: 2, handler: String::new() }]);
     }
 
     #[test]
@@ -1677,7 +1785,7 @@ mod tests {
         assert_eq!(p.symbols[1].sig, "public function refund(Request $request, int &$id = 0): JsonResponse");
         assert_eq!(short_params(&p.symbols[1].sig), "(request, id)");
         let routes = parse(Lang::Php, "routes/web.php", "<?php\nRoute::get('/orders', [OrderController::class, 'index']);\nRoute::match(['get', 'post'], 'refund/{id}', $h);\nRoute::resource('photos', P::class);\n").routes;
-        assert_eq!(routes, vec![Route { method: "GET".into(), path: "/orders".into(), line: 2 }, Route { method: "ANY".into(), path: "/refund/{id}".into(), line: 3 }]);
+        assert_eq!(routes, vec![Route { method: "GET".into(), path: "/orders".into(), line: 2, handler: String::new() }, Route { method: "ANY".into(), path: "/refund/{id}".into(), line: 3, handler: String::new() }]);
     }
 
     #[test]
@@ -1723,7 +1831,19 @@ mod tests {
         assert_eq!(p.symbols[4].sig, "def round(x)");
         let routes = parse(Lang::Rb, "config/routes.rb", "Rails.application.routes.draw do\n  get 'health', to: 'health#show'\n  namespace :admin do\n    post 'orders/:id/refund', to: 'orders#refund'\n  end\n  scope '/v1' do\n    delete '/cache' => 'cache#clear'\n  end\n  resources :photos\nend\n").routes;
         let got: Vec<(&str, &str, usize)> = routes.iter().map(|r| (r.method.as_str(), r.path.as_str(), r.line)).collect();
-        assert_eq!(got, vec![("GET", "/health", 2), ("POST", "/admin/orders/:id/refund", 4), ("DELETE", "/v1/cache", 7)]);
+        assert_eq!(got[..3], [("GET", "/health", 2), ("POST", "/admin/orders/:id/refund", 4), ("DELETE", "/v1/cache", 7)]);
+        assert_eq!(routes[1].handler, "admin/orders#refund");
+        let photos: Vec<String> = routes[3..].iter().map(|r| format!("{} {} {}", r.method, r.path, r.handler)).collect();
+        assert_eq!(
+            photos,
+            ["GET /photos photos#index", "POST /photos photos#create", "GET /photos/new photos#new", "GET /photos/:id/edit photos#edit", "GET /photos/:id photos#show", "PATCH /photos/:id photos#update", "DELETE /photos/:id photos#destroy"]
+        );
+        let nested = parse(Lang::Rb, "config/routes.rb", "resources :posts, only: [:show] do\n  resources :comments, only: :create\n  member do\n    post :publish\n  end\n  get :stats, on: :collection\nend\nresource :profile, only: %i[show update]\n").routes;
+        let got: Vec<String> = nested.iter().map(|r| format!("{} {} {}", r.method, r.path, r.handler)).collect();
+        assert_eq!(
+            got,
+            ["GET /posts/:id posts#show", "POST /posts/:post_id/comments comments#create", "POST /posts/:id/publish posts#publish", "GET /posts/stats posts#stats", "GET /profile profiles#show", "PATCH /profile profiles#update"]
+        );
     }
 
     #[test]

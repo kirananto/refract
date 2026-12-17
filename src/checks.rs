@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::git::Status;
 use crate::graph::{Graph, Layer};
-use crate::parser::{params_change, Change, Lang};
+use crate::parser::{params_change, Change, Lang, Route};
 use crate::report::{FileChange, HIGH_BLAST};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -184,6 +184,8 @@ fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, guards: &[Str
     let has_auth = |s: &str| has_auth(s, guards);
     let Some(head) = &f.head else { return };
     let lines: Vec<&str> = head.lines().collect();
+    // Unguarded Rails routes: (line, the first route, the actions).
+    let mut open: Vec<(usize, String, Vec<String>)> = Vec::new();
     for r in &f.head_parsed.routes {
         if f.base_parsed.routes.iter().any(|b| b.method == r.method && b.path == r.path) {
             continue;
@@ -212,20 +214,18 @@ fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, guards: &[Str
                 && has_auth(&low)
         });
         // Rails: authentication lives in the controller the route names.
-        let rails = rails_target(&lines, i).and_then(|(ctrl, action)| {
+        let rails = rails_target(r).and_then(|(ctrl, action)| {
             let text = extra.get(&ctrl)?;
             let app = extra.get(RAILS_APP_CONTROLLER).filter(|_| text.contains("< ApplicationController"));
-            Some(rails_guarded(text, app.map(String::as_str), &action, guards))
+            Some((rails_guarded(text, app.map(String::as_str), &action, guards), action))
         });
-        if let Some(guarded) = rails {
+        if let Some((guarded, action)) = rails {
             if !guarded && !router_guard {
-                add(
-                    Severity::High,
-                    "unauth-route",
-                    r.line,
-                    format!("New route `{} {}` has no authentication before_action in its controller", r.method, r.path),
-                    clip(lines[i]),
-                );
+                // `resources :photos` declares up to seven routes on one line: one finding.
+                match open.last_mut().filter(|(line, _, _)| *line == r.line) {
+                    Some((_, _, actions)) => actions.push(action),
+                    None => open.push((r.line, format!("{} {}", r.method, r.path), vec![action])),
+                }
             }
             continue;
         }
@@ -241,36 +241,21 @@ fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, guards: &[Str
             );
         }
     }
+    for (line, first, actions) in open {
+        let message = match actions.len() {
+            1 => format!("New route `{first}` has no authentication before_action in its controller"),
+            n => format!("{n} new routes on this line ({}) have no authentication before_action in their controller", actions.join(", ")),
+        };
+        add(Severity::High, "unauth-route", line, message, clip(lines[line - 1]));
+    }
 }
 
 pub const RAILS_APP_CONTROLLER: &str = "app/controllers/application_controller.rb";
 
-/// For a Rails route (`post 'x', to: 'orders#refund'` or `'x' => 'orders#refund'`, possibly
-/// inside `namespace :admin do`): the controller file and the action.
-pub fn rails_target(lines: &[&str], i: usize) -> Option<(String, String)> {
-    let l = lines[i];
-    let at = ["to: ", "=> "].iter().find_map(|k| l.find(k).map(|p| p + k.len()))?;
-    let rest = &l[at..];
-    let q = rest.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
-    let target = &rest[1..1 + rest[1..].find(q)?];
-    let (ctrl, action) = target.split_once('#')?;
-    // Enclosing `namespace :x do` blocks, innermost last.
-    let mut ns = Vec::new();
-    let mut ind = l.len() - l.trim_start().len();
-    for above in lines[..i].iter().rev() {
-        let t = above.trim_start();
-        let d = above.len() - t.len();
-        if t.is_empty() || d >= ind {
-            continue;
-        }
-        ind = d;
-        if let Some(r) = t.strip_prefix("namespace :") {
-            ns.push(r.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or(""));
-        }
-    }
-    ns.reverse();
-    ns.push(ctrl);
-    Some((format!("app/controllers/{}_controller.rb", ns.join("/")), action.to_string()))
+/// For a Rails route: the controller file and the action that serve it.
+pub fn rails_target(r: &Route) -> Option<(String, String)> {
+    let (ctrl, action) = r.handler.split_once('#')?;
+    Some((format!("app/controllers/{ctrl}_controller.rb"), action.to_string()))
 }
 
 /// Whether `action` runs behind an authentication `before_action` of the controller (or of

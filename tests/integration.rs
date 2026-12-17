@@ -1101,3 +1101,39 @@ fn destructured_parameters_name_the_changed_properties() {
     assert!(b.contains("Card props changed (removed subtitle; added caption) but 1 caller not updated: src/Page.tsx:2"), "{b}");
     assert!(b.contains("add signature changed (a, b) → (a, b, c) but 1 caller not updated"), "ordinary parameters keep both lists: {b}");
 }
+
+/// Rails `resources`: the seven routes (or those `only:`/`except:` keep), `member do` and
+/// `collection do` routes, nesting, and authentication looked up per action in the controller.
+#[test]
+fn rails_resources_expand_to_routes_and_check_the_controller() {
+    let r = Repo::new("rails-resources");
+    r.write("config/routes.rb", "Rails.application.routes.draw do\nend\n");
+    r.write("app/controllers/application_controller.rb", "class ApplicationController < ActionController::Base\nend\n");
+    r.write(
+        "app/controllers/photos_controller.rb",
+        "class PhotosController < ApplicationController\n  before_action :authenticate_user!, except: [:index, :show, :search]\n\n  def index; end\n  def show; end\n  def search; end\n  def publish; end\nend\n",
+    );
+    r.write(
+        "app/controllers/comments_controller.rb",
+        "class CommentsController < ApplicationController\n  before_action :authenticate_user!\nend\n",
+    );
+    r.write("app/controllers/admin/reports_controller.rb", "class Admin::ReportsController < ApplicationController\nend\n");
+    r.write("app/controllers/profiles_controller.rb", "class ProfilesController < ApplicationController\n  before_action :require_login\nend\n");
+    r.commit("base");
+    r.write(
+        "config/routes.rb",
+        "Rails.application.routes.draw do\n  resources :photos do\n    member do\n      post :publish\n    end\n    collection do\n      get :search\n    end\n    resources :comments, only: [:create, :destroy]\n  end\n  namespace :admin do\n    resources :reports, only: :index\n  end\n  resource :profile, except: %i[new edit destroy]\nend\n",
+    );
+    r.commit("routes");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(
+        issue(&b, "unauth-route", "config/routes.rb:2 2 new routes on this line (index, show) have no authentication before_action in their controller"),
+        "only the excepted actions of the seven: {b}"
+    );
+    assert!(issue(&b, "unauth-route", "config/routes.rb:7 New route GET /photos/search has no authentication"), "collection route: {b}");
+    assert!(!b.contains("/photos/:id/publish"), "the member route is behind before_action: {b}");
+    assert!(!b.contains("config/routes.rb:9"), "nested comments are guarded: {b}");
+    assert!(issue(&b, "unauth-route", "config/routes.rb:12 New route GET /admin/reports has no authentication"), "namespaced controller: {b}");
+    assert!(!b.contains("config/routes.rb:14"), "the singular resource uses ProfilesController, which is guarded: {b}");
+    assert_eq!(b.matches(" unauth-route ").count(), 3, "{b}");
+}

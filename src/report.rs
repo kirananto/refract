@@ -157,9 +157,8 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
     // Rails routes are guarded in their controllers: read the ones new routes name.
     let mut wanted: BTreeSet<String> = BTreeSet::new();
     for f in files.iter().filter(|f| f.path.ends_with("routes.rb")) {
-        let lines: Vec<&str> = f.head.as_deref().unwrap_or("").lines().collect();
         for r in &f.head_parsed.routes {
-            if let Some((ctrl, _)) = checks::rails_target(&lines, r.line - 1) {
+            if let Some((ctrl, _)) = checks::rails_target(r) {
                 wanted.insert(ctrl);
                 wanted.insert(checks::RAILS_APP_CONTROLLER.to_string());
             }

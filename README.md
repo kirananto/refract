@@ -288,8 +288,9 @@ install refract from.
 - PHP classes resolve through composer.json PSR-4 roots, or else by matching the namespace's
   trailing segments to directories. `require`/`include` paths are not followed.
 - Ruby files link through `require_relative`, `require` from `lib/`, and Rails/Zeitwerk autoloading
-  (a file naming `PriceCalculator` depends on `price_calculator.rb`). Rails `resources` routes are
-  not listed.
+  (a file naming `PriceCalculator` depends on `price_calculator.rb`). Rails `resources` and
+  `resource` expand to their routes (honoring `only:`/`except:`, `member do`, `collection do`,
+  nesting and `namespace`); `shallow:`, `concerns` and a custom `path:` are not followed.
 - Java/Kotlin packages are matched to directories (`com/shop/api`), the usual layout. Same-package
   classes count as dependencies when the file names them.
 
