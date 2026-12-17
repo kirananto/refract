@@ -201,13 +201,14 @@ section.white + section{padding-top:96px}
 .fine{margin-top:22px;font-size:13.5px;color:var(--muted)}
 
 /* ci */
-.split{display:grid;grid-template-columns:1fr 1.15fr;gap:56px;align-items:start}
+.split{display:grid;grid-template-columns:1.4fr 1fr;gap:56px;align-items:start}
+.split .sticky{position:sticky;top:112px}
 .checks{margin:28px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:14px}
 .checks li{position:relative;padding-left:28px;font-size:15.5px}
 .checks li::before{content:"";position:absolute;left:2px;top:7px;width:12px;height:7px;border-left:2px solid var(--ink);border-bottom:2px solid var(--ink);transform:rotate(-45deg)}
 .code{border-radius:8px;background:var(--code);overflow:hidden}
 .code .file{padding:11px 18px;font:400 13px var(--mono);color:#A3A6B2;border-bottom:1px solid rgba(255,255,255,.08)}
-.code pre{margin:0;padding:18px 20px;font-size:12.8px;line-height:1.7;color:#D8D9DE;overflow:auto;max-height:520px}
+.code pre{margin:0;padding:20px 22px;font-size:12.5px;line-height:1.65;color:#D8D9DE;white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* faq */
 .faq-grid{display:grid;grid-template-columns:1fr 1.9fr;gap:64px;align-items:start}
@@ -256,6 +257,8 @@ footer{padding:112px 0 0}
   .tokens,.split{grid-template-columns:1fr;gap:40px}
   .hero-top,.faq-grid{grid-template-columns:1fr;gap:24px}
   .faq-grid .head{position:static}
+  .split .sticky{position:static}
+  .split .code{order:2}
   .langs{grid-template-columns:1fr 1fr}
   .final .tile{padding:44px}
   .bento{grid-template-columns:1fr 1fr}
@@ -603,15 +606,6 @@ A src/services/discount.ts [core] +discount | 2 dependents
 
 <section id="ci">
   <div class="wrap split">
-    <div>
-      <h2>Gate every PR in 60 seconds.</h2>
-      <ul class="checks">
-        <li><code>refract init --ci</code> writes the GitHub workflow and an Agent Skill for Claude Code, Copilot and Cursor.</li>
-        <li>The workflow comments on every pull request and edits that comment as the PR changes.</li>
-        <li><code>--fail-on critical</code> fails the check. Make it stricter with 1 repository variable.</li>
-        <li>Exit codes: 0 clean, 1 gated, 2 refract itself failed.</li>
-      </ul>
-    </div>
     <div class="code">
       <div class="file">.github/workflows/refract.yml</div>
 <pre><span class="y-k">name</span>:<span class="y-s"> refract</span>
@@ -633,7 +627,6 @@ A src/services/discount.ts [core] +discount | 2 dependents
           <span class="y-k">fetch-depth</span>:<span class="y-s"> 0</span>
           <span class="y-k">ref</span>:<span class="y-s"> ${{ github.event.pull_request.head.sha }}</span>
 
-<span class="y-c">      # Set the repository variable REFRACT_GIT_URL to the git URL you install refract from.</span>
       - <span class="y-k">name</span>:<span class="y-s"> Install refract</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
           <span class="y-k">REFRACT_GIT_URL</span>:<span class="y-s"> ${{ vars.REFRACT_GIT_URL }}</span>
@@ -643,22 +636,34 @@ A src/services/discount.ts [core] +discount | 2 dependents
       - <span class="y-k">name</span>:<span class="y-s"> Project the PR</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
           <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
-        <span class="y-k">run</span>:<span class="y-s"> refract --base &quot;origin/$BASE_REF&quot; --head HEAD --format github-md --out refract.md</span>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          refract --base &quot;origin/$BASE_REF&quot; --head HEAD \
+            --format github-md --out refract.md
 
-<span class="y-c">      # Pull requests from forks get a read-only token, so this step fails for them.</span>
       - <span class="y-k">name</span>:<span class="y-s"> Comment on the PR</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
           <span class="y-k">GH_TOKEN</span>:<span class="y-s"> ${{ github.token }}</span>
           <span class="y-k">PR</span>:<span class="y-s"> ${{ github.event.pull_request.number }}</span>
-        <span class="y-k">run</span>:<span class="y-s"> gh pr comment &quot;$PR&quot; --body-file refract.md --edit-last || gh pr comment &quot;$PR&quot; --body-file refract.md</span>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          gh pr comment &quot;$PR&quot; --body-file refract.md --edit-last \
+            || gh pr comment &quot;$PR&quot; --body-file refract.md
 
-<span class="y-c">      # Fails the check when an issue reaches the threshold. Set the REFRACT_FAIL_ON</span>
-<span class="y-c">      # repository variable to high or medium to be stricter, or delete this step.</span>
       - <span class="y-k">name</span>:<span class="y-s"> Gate on severity</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
           <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
           <span class="y-k">FAIL_ON</span>:<span class="y-s"> ${{ vars.REFRACT_FAIL_ON || &#x27;critical&#x27; }}</span>
-        <span class="y-k">run</span>:<span class="y-s"> refract --base &quot;origin/$BASE_REF&quot; --head HEAD --format agent --out /dev/null --fail-on &quot;$FAIL_ON&quot;</span></pre>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          refract --base &quot;origin/$BASE_REF&quot; --head HEAD \
+            --format agent --out /dev/null --fail-on &quot;$FAIL_ON&quot;</pre>
+    </div>
+    <div class="sticky">
+      <h2>Gate every PR in 60 seconds.</h2>
+      <ul class="checks">
+        <li><code>refract init --ci</code> writes the GitHub workflow and an Agent Skill for Claude Code, Copilot and Cursor.</li>
+        <li>The workflow comments on every pull request and edits that comment as the PR changes.</li>
+        <li><code>--fail-on critical</code> fails the check. Make it stricter with 1 repository variable.</li>
+        <li>Exit codes: 0 clean, 1 gated, 2 refract itself failed.</li>
+      </ul>
     </div>
   </div>
 </section>
