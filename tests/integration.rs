@@ -420,6 +420,23 @@ fn provider_tokens_jwts_and_database_urls_are_secrets() {
 }
 
 #[test]
+fn vendored_and_generated_files_do_not_seed_the_graph() {
+    let r = Repo::new("vendored");
+    r.write("src/app.ts", "export const app = 1;\n");
+    r.commit("base");
+    // Vendoring a package with an internal cycle: not this repo's code, not this PR's cycle.
+    r.write("node_modules/pkg/a.js", "import { b } from './b';\nexport const a = () => b();\n");
+    r.write("node_modules/pkg/b.js", "import { a } from './a';\nexport const b = () => a();\n");
+    r.write("dist/main.js", "import { a } from '../node_modules/pkg/a';\nexport const m = a;\n");
+    r.write("src/app.ts", "export const app = 2;\n");
+    r.commit("vendor");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(!b.contains("circular-import"), "{b}");
+    assert!(b.contains("0 unchanged dependents"), "{b}");
+    assert!(!b.lines().any(|l| l.contains("node_modules/pkg/a.js") && l.contains("dependent")), "{b}");
+}
+
+#[test]
 fn committed_secret_files_are_flagged_by_name() {
     let r = Repo::new("secret-files");
     r.write("README.md", "app\n");

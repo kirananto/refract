@@ -98,7 +98,11 @@ impl Graph {
             }
         }
         g.paths = paths.into_iter().filter(|p| Lang::of(p).is_some() && !skipped(p)).collect();
-        g.paths.extend(changed.keys().filter(|p| Lang::of(p).is_some()).cloned());
+        // Vendored and generated files (node_modules, dist, …) never join the graph, even when the
+        // PR changes them: they are not this repo's modules, and a vendored package can bring
+        // thousands of files named `0.js`, `1.js` whose names match every file in a search.
+        let changed: BTreeMap<&String, &String> = changed.iter().filter(|(p, _)| !skipped(p)).collect();
+        g.paths.extend(changed.keys().filter(|p| Lang::of(p).is_some()).map(|p| (*p).clone()));
         for p in &g.paths {
             if Lang::of(p) == Some(Lang::Php) {
                 let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
@@ -119,8 +123,8 @@ impl Graph {
         let mut frontier: Vec<String> = Vec::new();
         for (p, text) in changed {
             if let Some(lang) = Lang::of(p) {
-                g.nodes.insert(p.clone(), Node { parsed: parser::parse(lang, p, text), content: text.clone() });
-                frontier.push(p.clone());
+                g.nodes.insert(p.to_string(), Node { parsed: parser::parse(lang, p, text), content: text.to_string() });
+                frontier.push(p.to_string());
             }
         }
         let mut reached: BTreeSet<String> = frontier.iter().cloned().collect();
