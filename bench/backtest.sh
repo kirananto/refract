@@ -1,10 +1,10 @@
 #!/bin/sh
 # Reruns the published backtest. For each repository below it clones the history (no files are
-# checked out, nothing from the repository is run), scores the changes that landed on the
-# default branch between 2025-09-01 and the recorded commit (the newest 2,000 of them where
-# there are more), and writes
+# checked out, nothing from the repository is run), takes the changes that landed on the
+# default branch between 2025-09-01 and the recorded commit, scores every one that was later
+# reverted and one in ten of the others (which then count ten times), and writes
 #   bench/results/<name>.txt   the summary `refract backtest` prints
-#   bench/results/<name>.tsv   one line per change
+#   bench/results/<name>.tsv   one line per change scored
 #   bench/results/<name>.log   how long it took
 # `python3 bench/summary.py` then pools them into bench/results/SUMMARY.md.
 #
@@ -28,7 +28,7 @@ while read -r name url history head; do
       *) git clone -q --single-branch --no-checkout --no-tags --shallow-since=2025-09-01 "$url" "$dir" ;;
     esac
   fi
-  (cd "$dir" && "$refract" backtest --head "$head" --since 2025-09-01T00:00:00Z --last 2000 --out "$out/$name.tsv" >"$out/$name.txt" 2>"$out/$name.log")
+  (cd "$dir" && "$refract" backtest --head "$head" --since 2025-09-01T00:00:00Z --sample 10 --out "$out/$name.tsv" >"$out/$name.txt" 2>"$out/$name.log")
   echo "$name: $(head -1 "$out/$name.txt")"
 done <<'REPOS'
 django https://github.com/django/django.git since 7045038d1c888baf7efa694770e04b04fbfbce6b

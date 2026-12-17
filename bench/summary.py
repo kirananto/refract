@@ -31,20 +31,25 @@ def times(top, bottom):
     return f"{(a / n) / (b / m):.1f}x"
 
 
+def count(rows):
+    """(reverted, changes): a sampled change counts for all the changes it stands for."""
+    return (sum(r["reverted"] for r in rows), sum(r["weight"] for r in rows))
+
+
 def by_level(rows):
-    return {l: (sum(r["reverted"] for r in rows if r["level"] == l), sum(1 for r in rows if r["level"] == l)) for l in LEVELS}
+    return {l: count([r for r in rows if r["level"] == l]) for l in LEVELS}
 
 
 def by_size(rows):
     """The same group sizes as the levels, filled with the largest changes first."""
-    ranked = sorted(rows, key=lambda r: (-r["lines"], r["sha"]))
-    groups, start = {}, 0
-    for level in LEVELS:
-        of = sum(1 for r in rows if r["level"] == level)
-        group = ranked[start:start + of]
-        start += of
-        groups[level] = (sum(r["reverted"] for r in group), of)
-    return groups
+    sizes = [by_level(rows)[l][1] for l in LEVELS]
+    groups, g = [[0, 0] for _ in LEVELS], 0
+    for r in sorted(rows, key=lambda r: (-r["lines"], r["sha"])):
+        while g + 1 < len(groups) and groups[g][1] >= sizes[g]:
+            g += 1
+        groups[g][0] += r["reverted"]
+        groups[g][1] += r["weight"]
+    return {l: tuple(groups[i]) for i, l in enumerate(LEVELS)}
 
 
 def add(a, b):
@@ -58,7 +63,7 @@ def main():
             rows = list(csv.DictReader(f, delimiter="\t"))
         for r in rows:
             r["reverted"] = int(r["reverted"])
-            for k in ("lines", "files", "reach", "diff_bytes", "brief_bytes", "tests_changed", "docs_only"):
+            for k in ("lines", "files", "reach", "diff_bytes", "brief_bytes", "tests_changed", "docs_only", "weight"):
                 r[k] = int(r[k])
             r["findings"] = [f.split(":")[0] for f in r["findings"].split(",") if f]
             r["layers"] = [l for l in r["layers"].split(",") if l]
@@ -68,8 +73,9 @@ def main():
 
     out = ["# Backtest results", ""]
     out.append("Written by `bench/summary.py` from the tables `bench/backtest.sh` produces. A change")
-    out.append("counts as reverted when a later commit in the window reverts it. Cells are")
-    out.append("`reverted/changes (rate)`.")
+    out.append("counts as reverted when a later commit in the window reverts it. Every reverted change was")
+    out.append("scored and one in ten of the others, each of which counts ten times, so the change counts")
+    out.append("are estimates and the reverted counts are exact. Cells are `reverted/changes (rate)`.")
     out.append("")
 
     out += ["## By refract's risk level", "", "| Repository | Changes | Reverted | Critical | High | Medium | Low | Critical+High against Low |", "| --- | --: | --: | --: | --: | --: | --: | --: |"]
@@ -81,11 +87,11 @@ def main():
         for l in LEVELS:
             pooled[l] = add(pooled[l], lv[l])
             pooled_size[l] = add(pooled_size[l], sz[l])
-        total = (sum(r["reverted"] for r in rows), len(rows))
+        total = count(rows)
         out.append(f"| {name} | {total[1]} | {total[0]} ({rate(*total)}) | " + " | ".join(cell(*lv[l]) for l in LEVELS) + f" | {times(add(lv['CRITICAL'], lv['HIGH']), lv['LOW'])} |")
         size_lines.append(f"| {name} | " + " | ".join(cell(*sz[l]) for l in LEVELS) + f" | {times(add(sz['CRITICAL'], sz['HIGH']), sz['LOW'])} |")
     everything = [r for rows in repos.values() for r in rows]
-    total = (sum(r["reverted"] for r in everything), len(everything))
+    total = count(everything)
     out.append(f"| **All** | {total[1]} | {total[0]} ({rate(*total)}) | " + " | ".join(cell(*pooled[l]) for l in LEVELS) + f" | **{times(add(pooled['CRITICAL'], pooled['HIGH']), pooled['LOW'])}** |")
 
     out += ["", "## By lines changed alone", "", "The baseline: in each repository the same group sizes as above, filled with the largest", "changes first. A risk level has to separate reverted changes better than this.", "", "| Repository | Group 1 (largest) | Group 2 | Group 3 | Group 4 (smallest) | Groups 1+2 against 4 |", "| --- | --: | --: | --: | --: | --: |"]
@@ -108,25 +114,27 @@ def main():
     for name, keep in facts:
         has = [r for r in everything if keep(r)]
         rest = [r for r in everything if not keep(r)]
-        a, b = (sum(r["reverted"] for r in has), len(has)), (sum(r["reverted"] for r in rest), len(rest))
+        a, b = count(has), count(rest)
         if a[1]:
             out.append(f"| {name} | {a[1]} | {a[0]} ({rate(*a)}) | {times(a, b)} |")
 
-    out += ["", "## Brief against diff", "", "Tokens are bytes divided by four.", "", "| Repository | Diff tokens | Brief tokens | Brief against diff | Median diff | Median brief |", "| --- | --: | --: | --: | --: | --: |"]
+    out += ["", "## Brief against diff", "", "Over the one-in-ten sample. Tokens are bytes divided by four.", "", "| Repository | Changes | Diff tokens | Brief tokens | Brief against diff | Median diff | Median brief |", "| --- | --: | --: | --: | --: | --: | --: |"]
 
     def median(values):
         values = sorted(values)
         return values[len(values) // 2] if values else 0
 
     def sizes(rows):
+        rows = [r for r in rows if r["weight"] > 1 or not r["reverted"]]  # the one-in-ten sample
         diff, brief = sum(r["diff_bytes"] for r in rows) // 4, sum(r["brief_bytes"] for r in rows) // 4
-        return f"{diff:,} | {brief:,} | {100 * (brief / max(diff, 1) - 1):+.0f}% | {median(r['diff_bytes'] for r in rows) // 4:,} | {median(r['brief_bytes'] for r in rows) // 4:,}"
+        return f"{len(rows):,} | {diff:,} | {brief:,} | {100 * (brief / max(diff, 1) - 1):+.0f}% | {median(r['diff_bytes'] for r in rows) // 4:,} | {median(r['brief_bytes'] for r in rows) // 4:,}"
 
     for name, rows in repos.items():
         out.append(f"| {name} | {sizes(rows)} |")
     out.append(f"| **All** | {sizes(everything)} |")
-    larger = sum(1 for r in everything if r["brief_bytes"] > r["diff_bytes"])
-    out += ["", f"The brief was larger than the diff on {larger:,} of {len(everything):,} changes ({100 * larger / len(everything):.0f}%)."]
+    sample = [r for r in everything if r["weight"] > 1 or not r["reverted"]]
+    larger = sum(1 for r in sample if r["brief_bytes"] > r["diff_bytes"])
+    out += ["", f"The brief was larger than the diff on {larger:,} of {len(sample):,} changes ({100 * larger / len(sample):.0f}%)."]
 
     # bench/timing.sh: one run at a time, every 20th change.
     timing = RESULTS / "timing.tsv"
@@ -148,7 +156,7 @@ def main():
     logs = [(name, re.search(r"scored (\d+) changes in ([\d.]+) s", (RESULTS / f"{name}.log").read_text())) for name in repos if (RESULTS / f"{name}.log").exists()]
     logs = [(name, m) for name, m in logs if m]
     if logs:
-        out += ["", "## Time for the backtest itself", "", "All cores scoring at once.", "", "| Repository | Changes | Seconds | Per change |", "| --- | --: | --: | --: |"]
+        out += ["", "## Time for the backtest itself", "", "All cores scoring at once.", "", "| Repository | Changes scored | Seconds | Per change |", "| --- | --: | --: | --: |"]
         for name, m in logs:
             out.append(f"| {name} | {int(m.group(1)):,} | {float(m.group(2)):,.0f} | {1000 * float(m.group(2)) / int(m.group(1)):.0f} ms |")
 

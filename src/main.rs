@@ -26,7 +26,7 @@ refract: project a git diff into a risk report, blast radius and diagram
 Usage:
   refract [--base <ref>] [--head <ref>] [--format <fmt>] [--out <path>] [--budget <n>]
   refract init [--ci[=<host>] [--sarif]] [--hook]
-  refract backtest [--last <n>] [--since <date>] [--head <ref>] [--out <path>]
+  refract backtest [--last <n>] [--since <date>] [--sample <n>] [--head <ref>] [--out <path>]
 
 Options:
   --base <ref>     Base to compare against (default: the remote's default
@@ -58,13 +58,16 @@ Commands:
                    Advanced Security)
                    --hook writes a git pre-push hook that stops a push
                    carrying a Critical issue (REFRACT_FAIL_ON sets the level)
-  backtest [--last <n>] [--since <date>] [--head <ref>] [--out <path>]
+  backtest [--last <n>] [--since <date>] [--sample <n>] [--head <ref>] [--out <path>]
                    Score the changes that already landed on a branch (default:
                    the last 300 on HEAD) and show how often each risk level
                    was later reverted, against ranking them by size alone.
                    --since takes what `git log --since` takes; with --last it
                    is the newest <n> changes since then
-                   --out writes one tab-separated line per change
+                   --sample <n> scores every reverted change and every n-th
+                   of the others, counting each of those n times: for a long
+                   history, where reverts are rare and scoring is the slow part
+                   --out writes one tab-separated line per change scored
 ";
 
 fn main() -> ExitCode {
@@ -177,7 +180,7 @@ fn run(args: Vec<String>) -> Result<Gate, String> {
 }
 
 fn backtest(mut it: impl Iterator<Item = String>) -> Result<(), String> {
-    let mut o = backtest::Options { head: "HEAD".to_string(), last: None, since: None };
+    let mut o = backtest::Options { head: "HEAD".to_string(), last: None, since: None, sample: None };
     let mut out = None;
     while let Some(arg) = it.next() {
         let (flag, inline) = match arg.split_once('=') {
@@ -190,6 +193,10 @@ fn backtest(mut it: impl Iterator<Item = String>) -> Result<(), String> {
                 o.last = Some(v.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| format!("--last needs a positive number of changes, not `{v}`"))?);
             }
             "--since" => o.since = Some(value(&flag, inline, &mut it)?),
+            "--sample" => {
+                let v = value(&flag, inline, &mut it)?;
+                o.sample = Some(v.parse::<usize>().ok().filter(|n| *n > 1).ok_or_else(|| format!("--sample needs a number above 1 (score every n-th change), not `{v}`"))?);
+            }
             "--head" => o.head = value(&flag, inline, &mut it)?,
             "--out" => out = Some(value(&flag, inline, &mut it)?),
             other => return Err(format!("unknown backtest argument `{other}` (see --help)")),

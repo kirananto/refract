@@ -1813,7 +1813,7 @@ fn backtest_compares_risk_levels_with_later_reverts() {
     let lines: Vec<&str> = rows.lines().collect();
     assert_eq!(lines.len(), 4, "{rows}");
     assert!(lines[0].starts_with("sha\tdate\tlevel\treverted\tfiles\tlines\t"), "{rows}");
-    assert!(lines[3].contains("\tHIGH\t1\t1\t3\t") && lines[3].ends_with("\tdangerous-sink:1,no-tests:1"), "the reverted change: {rows}");
+    assert!(lines[3].contains("\tHIGH\t1\t1\t3\t") && lines[3].contains("\tdangerous-sink:1,no-tests:1\t") && lines[3].split('\t').rev().nth(1).is_some_and(|sha| sha.len() == 40) && lines[3].ends_with("\t1"), "the reverted change: {rows}");
     assert!(lines[2].contains("\tLOW\t0\t1\t1\t") && lines[2].contains("\t1\t") && lines[2].contains("Docs and assets"), "{rows}");
     // Same history, same output.
     assert_eq!(r.ok(&["backtest"]), out);
@@ -1821,7 +1821,14 @@ fn backtest_compares_risk_levels_with_later_reverts() {
     assert_eq!(r.ok(&["backtest", "--since", "2000-01-01"]), out);
     assert_eq!(r.ok(&["backtest", "--since", "2000-01-01", "--last", "2"]), r.ok(&["backtest", "--last", "2"]));
 
-    for bad in [&["backtest", "--last", "0"][..], &["backtest", "--head", "nope"], &["backtest", "--sample"]] {
+    // Sampling keeps the reverted change and one in two of the others, which then counts twice.
+    let sampled = r.ok(&["backtest", "--sample", "2"]);
+    assert!(sampled.starts_with("BACKTEST HEAD: 3 changes landed "), "{sampled}");
+    assert!(sampled.contains("\nscored: 2 changes, every reverted one and 1 in 2 of the others; each of those counts 2 times below\n"), "{sampled}");
+    let row = |name: &str| sampled.lines().find(|l| l.trim_start().starts_with(name)).map(|l| l.split_whitespace().skip(1).collect::<Vec<_>>().join(" "));
+    assert_eq!((row("HIGH").as_deref(), row("LOW").as_deref()), (Some("1 1 100.0%"), Some("2 0 0.0%")), "{sampled}");
+
+    for bad in [&["backtest", "--last", "0"][..], &["backtest", "--head", "nope"], &["backtest", "--sample"], &["backtest", "--sample", "1"]] {
         assert_eq!(r.refract(bad).status.code(), Some(2), "{bad:?}");
     }
 }
