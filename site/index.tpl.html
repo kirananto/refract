@@ -147,15 +147,25 @@ section{padding:112px 0 0}
 .proof{display:grid;grid-template-columns:3fr 2fr;gap:14px}
 .proof-side{display:grid;gap:14px}
 .proof .tile b{color:var(--ink);font-weight:600}
-.levels{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px;font-variant-numeric:tabular-nums}
-.levels th{font-weight:500;font-size:13px;color:var(--muted);text-align:right;padding:0 0 10px}
-.levels td{padding:13px 0;border-top:1px solid var(--line-2);text-align:right;color:var(--ink)}
-.levels th:first-child,.levels td:first-child{text-align:left}
-.levels td.meter{width:30%;padding-left:20px}
-.levels td.meter span{display:block;height:8px;border-radius:4px;background:var(--line-2);overflow:hidden}
-.levels td.meter i{display:block;height:100%;border-radius:4px;background:#80838F}
-.levels tr.crit td.meter i{background:var(--crit)}.levels tr.high td.meter i{background:var(--high)}.levels tr.med td.meter i{background:var(--med)}
-.sev.low{color:#4A4C57;background:#EDEAE1}
+.bench{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px;font-variant-numeric:tabular-nums}
+.bench th{font-weight:500;font-size:13px;color:var(--muted);text-align:right;padding:0 0 10px;white-space:nowrap}
+.bench td{padding:9px 0;border-top:1px solid var(--line-2);text-align:right;color:var(--ink);white-space:nowrap}
+.bench th:first-child,.bench td:first-child{text-align:left}
+.bench td:first-child{font-weight:500}
+.bench .repo{display:flex;align-items:center;gap:12px}
+.bench .repo .li{width:32px;height:32px;border-radius:8px}
+.bench .repo .li img{width:18px;height:18px}
+.bench .repo b{display:block;font-weight:600;line-height:1.25}
+.bench .repo small{display:block;font-size:12.5px;font-weight:400;line-height:1.3;color:var(--muted)}
+.bench th+th,.bench td+td{padding-left:16px}
+.bench td.flow{color:var(--muted)}
+.bench td.flow b{color:var(--ink);font-weight:500}
+.bench td.meter{width:24%}
+.bench td.meter span{display:block;height:8px;border-radius:4px;background:var(--line-2);overflow:hidden}
+.bench td.meter i{display:block;height:100%;border-radius:4px;background:var(--ink)}
+.proof .big{display:flex;gap:28px;flex-wrap:wrap;margin-top:6px}
+.proof .big div{font-size:14px;color:var(--muted)}
+.proof .big b{display:block;font-size:30px;line-height:1.1;letter-spacing:-.02em}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .proof .fine{margin-top:auto;padding-top:14px}
 section.white{margin-top:112px;padding:96px 0;background:var(--white)}
@@ -321,7 +331,12 @@ footer{padding:112px 0 0}
   .land-art{height:44%}
 }
 @media (max-width:600px){
-  .levels td.meter{display:none}
+  .bench .meter,.bench .flow{display:none}
+  .bench{font-size:14px}
+  .bench th{white-space:normal;vertical-align:bottom}
+  .bench th+th,.bench td+td{padding-left:10px}
+  .bench .repo{gap:10px}
+  .bench .repo .li{width:28px;height:28px}
   .wrap{padding:0 20px}
   .hero{padding-top:56px}
   .hero h1{font-size:38px}
@@ -486,32 +501,36 @@ allow secret docs/examples/**</pre>
 <section id="measured">
   <div class="wrap">
     <div class="head">
-      <h2>Tested on 68,756 public changes, failures included.</h2>
-      <p class="lead"><code>refract backtest</code> scored 15 months of changes to Django, Rails, Home Assistant, Flutter, Grafana, Next.js, Kubernetes and Kafka, and compared each with what was later reverted. The list was fixed before any result was seen.</p>
+      <h2>Measured on 68,756 changes to projects you know.</h2>
+      <p class="lead"><code>refract backtest</code> scored 15 months of changes to 8 public repositories. The list was fixed before any result was seen, and the result that went against us is here too.</p>
     </div>
     <div class="proof">
       <article class="tile">
-        <h3>Did not hold: the level as a forecast</h3>
-        <p>Critical and High changes were reverted <b>1.6 times</b> as often as Low ones. Sorting the same changes by lines changed alone does 2.1. So the level is a label for the most severe finding, and each finding is a place to look.</p>
-        <table class="levels">
-          <thead><tr><th scope="col">Level</th><th scope="col">Changes</th><th scope="col">Reverted</th><th scope="col">Rate</th><th scope="col"><span class="sr">Rate, drawn</span></th></tr></thead>
+        <h3>What an AI reviewer reads, repository by repository</h3>
+        <p>The median change as tokens in the diff and in the brief, the saving over every change scored, and the time 1 run takes.</p>
+        <table class="bench">
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="flow">Median change, tokens</th><th scope="col">Fewer tokens</th><th scope="col" class="meter"><span class="sr">Fewer tokens, drawn</span></th><th scope="col">Median run</th></tr></thead>
           <tbody>
-            <tr class="crit"><td><span class="sev crit">Critical</span></td><td>971</td><td>11</td><td>1.13%</td><td class="meter"><span><i style="width:100%"></i></span></td></tr>
-            <tr class="high"><td><span class="sev high">High</span></td><td>12,210</td><td>100</td><td>0.82%</td><td class="meter"><span><i style="width:72.6%"></i></span></td></tr>
-            <tr class="med"><td><span class="sev med">Medium</span></td><td>2,986</td><td>26</td><td>0.87%</td><td class="meter"><span><i style="width:77%"></i></span></td></tr>
-            <tr><td><span class="sev low">Low</span></td><td>52,524</td><td>274</td><td>0.52%</td><td class="meter"><span><i style="width:46%"></i></span></td></tr>
+            <tr><td><span class="repo"><span class="li" style="--c:#00ADD8"><img src="assets/devicon/go-original.svg" alt="" width="18" height="18" loading="lazy"></span><span><b>Kubernetes</b><small>Go</small></span></span></td><td class="flow">2,073 → <b>240</b></td><td>92%</td><td class="meter"><span><i style="width:92%"></i></span></td><td>2.83&nbsp;s</td></tr>
+            <tr><td><span class="repo"><span class="li" style="--c:#3572A5"><img src="assets/devicon/python-original.svg" alt="" width="18" height="18" loading="lazy"></span><span><b>Home Assistant</b><small>Python</small></span></span></td><td class="flow">966 → <b>193</b></td><td>91%</td><td class="meter"><span><i style="width:91%"></i></span></td><td>0.59&nbsp;s</td></tr>
+            <tr><td><span class="repo"><span class="li" style="--c:#3178C6"><img src="assets/devicon/typescript-original.svg" alt="" width="18" height="18" loading="lazy"></span><span><b>Next.js</b><small>TypeScript</small></span></span></td><td class="flow">2,697 → <b>371</b></td><td>91%</td><td class="meter"><span><i style="width:91%"></i></span></td><td>1.61&nbsp;s</td></tr>
+            <tr><td><span class="repo"><span class="li" style="--c:#0175C2"><img src="assets/devicon/dart-original.svg" alt="" width="18" height="18" loading="lazy"></span><span><b>Flutter</b><small>Dart</small></span></span></td><td class="flow">443 → <b>147</b></td><td>89%</td><td class="meter"><span><i style="width:89%"></i></span></td><td>0.17&nbsp;s</td></tr>
+            <tr><td><span class="repo"><span class="li" style="--c:#00ADD8"><img src="assets/devicon/go-original.svg" alt="" width="18" height="18" loading="lazy"></span><span><b>Grafana</b><small>Go</small></span></span></td><td class="flow">2,063 → <b>329</b></td><td>87%</td><td class="meter"><span><i style="width:87%"></i></span></td><td>1.34&nbsp;s</td></tr>
+            <tr><td><span class="repo"><span class="li" style="--c:#B07219"><img src="assets/devicon/java-original.svg" alt="" width="18" height="18" loading="lazy"></span><span><b>Kafka</b><small>Java</small></span></span></td><td class="flow">2,125 → <b>364</b></td><td>86%</td><td class="meter"><span><i style="width:86%"></i></span></td><td>2.62&nbsp;s</td></tr>
+            <tr><td><span class="repo"><span class="li" style="--c:#3572A5"><img src="assets/devicon/python-original.svg" alt="" width="18" height="18" loading="lazy"></span><span><b>Django</b><small>Python</small></span></span></td><td class="flow">630 → <b>176</b></td><td>77%</td><td class="meter"><span><i style="width:77%"></i></span></td><td>0.17&nbsp;s</td></tr>
+            <tr><td><span class="repo"><span class="li" style="--c:#CC342D"><img src="assets/devicon/ruby-original.svg" alt="" width="18" height="18" loading="lazy"></span><span><b>Rails</b><small>Ruby</small></span></span></td><td class="flow">646 → <b>233</b></td><td>76%</td><td class="meter"><span><i style="width:76%"></i></span></td><td>1.12&nbsp;s</td></tr>
           </tbody>
         </table>
-        <p class="fine">411 of the 68,756 were reverted. Every reverted change was scored and 1 in 10 of the others, so the change counts are estimates. <a href="https://github.com/kirananto/refract/blob/main/bench/results/SUMMARY.md">Every table</a></p>
+        <p class="fine">6,828 changes sized, 770 timed 1 at a time on an 8-core laptop. The brief was larger than the diff on 7% of changes, the small ones. <a href="https://github.com/kirananto/refract/blob/main/bench/results/SUMMARY.md">Every table</a></p>
       </article>
       <div class="proof-side">
         <article class="tile">
-          <h3>Held: the brief</h3>
-          <p><b>89% fewer tokens</b> than the diff over 6,828 changes. It was larger than the diff on 7% of them, the small ones.</p>
+          <h3>Across all 8</h3>
+          <div class="big"><div><b>89%</b>fewer tokens</div><div><b>1.1&nbsp;s</b>median run</div><div><b>5.2&nbsp;s</b>slowest run</div></div>
         </article>
         <article class="tile">
-          <h3>Held: the speed</h3>
-          <p><b>1.1&nbsp;s</b> at the median over 770 runs, 9 in 10 under 3.0&nbsp;s, the slowest 5.2&nbsp;s.</p>
+          <h3>What the level is not</h3>
+          <p>We also tested whether the level predicts which changes get reverted. It does not: Critical and High changes were reverted <b>1.6 times</b> as often as Low ones, and sorting by lines changed alone does 2.1. Treat a finding as a place to look, not as a score.</p>
         </article>
         <article class="tile warm">
           <h3>Run it on your own history</h3>
