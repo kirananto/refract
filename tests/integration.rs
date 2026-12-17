@@ -963,3 +963,44 @@ fn refract_policy_adds_guards_assumes_auth_and_overrides_severity() {
     let b = brief(&r);
     assert!(b.lines().any(|l| l.contains(" HIGH policy-change .refract ") && l.contains("unknown severity severe")), "{b}");
 }
+
+/// Dangerous calls in each newer language's own API: flagged when the command or query is
+/// built from a variable, left alone when it is a literal or a bound parameter.
+#[test]
+fn dangerous_calls_in_java_kotlin_csharp_php_and_ruby() {
+    let r = Repo::new("lang-sinks");
+    for f in ["src/main/java/app/Tools.java", "src/main/kotlin/app/Repo.kt", "Api/Tools.cs", "app/Tools.php", "app/models/tools.rb"] {
+        r.write(f, "\n");
+    }
+    r.commit("base");
+    r.write(
+        "src/main/java/app/Tools.java",
+        "package app;\n\npublic class Tools {\n    void a(String cmd) throws Exception {\n        Runtime.getRuntime().exec(\"sh -c \" + cmd);\n        Runtime.getRuntime().exec(\"uptime\");\n        new ProcessBuilder(\"bash\", \"-c\", cmd).start();\n    }\n}\n",
+    );
+    r.write(
+        "src/main/kotlin/app/Repo.kt",
+        "package app\n\nclass Repo(val db: Db) {\n    fun find(id: String) = db.query(\"select * from users where id = $id\")\n    fun safe(id: String) = db.query(\"select * from users where id = ?\", id)\n}\n",
+    );
+    r.write(
+        "Api/Tools.cs",
+        "namespace Api\n{\n    public class Tools\n    {\n        public void A(string path, string id)\n        {\n            Process.Start($\"convert {path}\");\n            Process.Start(\"notepad.exe\");\n            var cmd = new SqlCommand($\"select * from users where id = {id}\");\n        }\n    }\n}\n",
+    );
+    r.write(
+        "app/Tools.php",
+        "<?php\n\nfunction a($dir, $id, $db) {\n    $out = shell_exec(\"ls \" . $dir);\n    $up = shell_exec('uptime');\n    $rows = $db->query(\"select * from users where id = $id\");\n    $stmt = $db->prepare(\"select * from users where id = ?\");\n}\n",
+    );
+    r.write(
+        "app/models/tools.rb",
+        "class Tools\n  def a(path, name)\n    system(\"convert #{path} out.png\")\n    system(\"uptime\")\n    User.where(\"name = '#{name}'\")\n    User.where(\"name = ?\", name)\n  end\nend\n",
+    );
+    r.commit("sinks");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    for at in [
+        "Tools.java:5", "Tools.java:7", "Repo.kt:4", "Tools.cs:7", "Tools.cs:9", "Tools.php:4", "Tools.php:6", "tools.rb:3", "tools.rb:5",
+    ] {
+        assert!(issue(&b, "dangerous-sink", at), "{at} should be flagged: {b}");
+    }
+    for at in ["Tools.java:6", "Repo.kt:5", "Tools.cs:8", "Tools.php:5", "Tools.php:7", "tools.rb:4", "tools.rb:6"] {
+        assert!(!issue(&b, "dangerous-sink", at), "{at} is a literal or a bound parameter: {b}");
+    }
+}

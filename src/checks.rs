@@ -596,9 +596,7 @@ fn entropy(s: &str) -> f64 {
 }
 
 fn sinks(f: &FileChange, add: &mut Add) {
-    if Lang::of(&f.path).is_none() {
-        return;
-    }
+    let Some(lang) = Lang::of(&f.path) else { return };
     for (n, line) in &f.added {
         let t = line.trim_start();
         if t.starts_with("//") || t.starts_with('#') || t.starts_with('*') {
@@ -609,9 +607,9 @@ fn sinks(f: &FileChange, add: &mut Add) {
             "`eval()` runs arbitrary code"
         } else if line.contains("dangerouslySetInnerHTML") {
             "`dangerouslySetInnerHTML` renders raw HTML (XSS risk)"
-        } else if is_sql(&low) && interpolated(&low) {
+        } else if (is_sql(&low) && (interpolated(&low) || templated(lang, line))) || ruby_where(lang, &low) {
             "SQL built by string interpolation (injection risk)"
-        } else if shell_exec(&low) {
+        } else if shell_exec(&low) || lang_shell_exec(lang, line, &low) {
             "Shell command built dynamically (command injection risk)"
         } else {
             continue;
@@ -648,6 +646,74 @@ fn shell_exec(low: &str) -> bool {
         || low.contains("command::new(\"sh\")")
         || low.contains("command::new(\"bash\")")
         || ((low.contains("exec.command(\"sh\"") || low.contains("exec.command(\"bash\"")) && low.contains("\"-c\""))
+}
+
+/// String templates the generic patterns miss: `$name` inside a double-quoted Kotlin or PHP
+/// string, PHP `"…" . $x` concatenation, C# `$"…{x}"`.
+fn templated(lang: Lang, line: &str) -> bool {
+    match lang {
+        Lang::Kt => dollar_in_string(line),
+        Lang::Php => dollar_in_string(line) || ["\" . $", "' . $", "\".$", "'.$", " . \"", " . '"].iter().any(|p| line.contains(p)),
+        Lang::Cs => line.contains("$\"") || line.contains("$@\""),
+        _ => false,
+    }
+}
+
+/// A `$name` or `${` inside a double-quoted string literal.
+fn dollar_in_string(line: &str) -> bool {
+    let b = line.as_bytes();
+    let mut inside = false;
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 1,
+            b'"' => inside = !inside,
+            b'$' if inside && b.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, b'_' | b'{')) => return true,
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+/// ActiveRecord conditions built by interpolation: `where("name = '#{name}'")`.
+fn ruby_where(lang: Lang, low: &str) -> bool {
+    lang == Lang::Rb && low.contains("#{") && [".where(\"", ".find_by_sql(", ".order(\"", ".having(\"", ".joins(\""].iter().any(|p| low.contains(p))
+}
+
+/// Shell execution in each language's own API, when the command is not a plain literal.
+fn lang_shell_exec(lang: Lang, line: &str, low: &str) -> bool {
+    // The text after `name(`, for each place `name(` is called.
+    let args = |name: &str| -> Vec<&str> { low.match_indices(name).map(|(i, _)| &low[i + name.len()..]).collect() };
+    // Not a single string literal: a variable, a concatenation or a template.
+    let dynamic = |arg: &str| {
+        let a = arg.trim_start();
+        !(a.starts_with('"') || a.starts_with('\'')) || a.contains(" + ") || a.contains("#{") || templated(lang, line)
+    };
+    let shell = |arg: &str| ["\"sh\"", "\"bash\"", "\"/bin/sh\"", "\"/bin/bash\"", "\"cmd\"", "\"cmd.exe\""].iter().any(|s| arg.contains(s));
+    match lang {
+        Lang::Java | Lang::Kt => {
+            args("getruntime().exec(").into_iter().any(dynamic) || args("processbuilder(").into_iter().any(|a| shell(a) && (a.contains("\"-c\"") || a.contains("\"/c\"")))
+        }
+        Lang::Cs => args("process.start(").into_iter().any(|a| dynamic(a) || shell(a)),
+        Lang::Php => {
+            let called = ["shell_exec(", "system(", "passthru(", "popen(", "proc_open(", "exec("];
+            called.iter().any(|n| call(low, n) && args(n).into_iter().any(|a| a.contains('$'))) || backticks(line, "$")
+        }
+        Lang::Rb => {
+            let called = ["system(", "exec(", "spawn(", "io.popen(", "open3.capture2(", "open3.capture3(", "open3.popen3(", "%x("];
+            called.iter().any(|n| args(n).into_iter().any(|a| a.contains("#{"))) || backticks(line, "#{")
+        }
+        _ => false,
+    }
+}
+
+/// A backtick command (PHP, Ruby) that interpolates `marker`.
+fn backticks(line: &str, marker: &str) -> bool {
+    let mut parts = line.split('`');
+    parts.next();
+    // Odd-numbered pieces are inside backticks.
+    parts.step_by(2).any(|inside| inside.contains(marker))
 }
 
 // ---------------------------------------------------------------- supply chain
@@ -935,6 +1001,16 @@ mod tests {
         assert!(!call("model.eval()", "eval("));
         assert!(is_sql("db.query(`delete from users where id = ${id}`)") && interpolated("`delete from users where id = ${id}`"));
         assert!(shell_exec("subprocess.run(cmd, shell=true)"));
+        let sh = |lang, line: &str| lang_shell_exec(lang, line, &line.to_ascii_lowercase());
+        assert!(sh(Lang::Java, "Runtime.getRuntime().exec(\"sh -c \" + cmd);") && sh(Lang::Java, "Runtime.getRuntime().exec(cmd);"));
+        assert!(!sh(Lang::Java, "Runtime.getRuntime().exec(\"ls -la\");"));
+        assert!(sh(Lang::Kt, "ProcessBuilder(\"sh\", \"-c\", cmd).start()") && !sh(Lang::Kt, "ProcessBuilder(\"git\", \"status\").start()"));
+        assert!(sh(Lang::Cs, "Process.Start($\"convert {path}\");") && !sh(Lang::Cs, "Process.Start(\"notepad.exe\");"));
+        assert!(sh(Lang::Php, "$out = shell_exec(\"ls \" . $dir);") && sh(Lang::Php, "$out = `ls $dir`;") && !sh(Lang::Php, "$out = shell_exec('uptime');"));
+        assert!(sh(Lang::Rb, "system(\"convert #{path} out.png\")") && sh(Lang::Rb, "out = `ls #{dir}`") && !sh(Lang::Rb, "system(\"uptime\")"));
+        assert!(templated(Lang::Kt, "db.query(\"select * from t where id = $id\")") && !templated(Lang::Kt, "db.query(\"select * from t where id = ?\", id)"));
+        assert!(templated(Lang::Php, "$db->query(\"select * from t where id = $id\");") && !templated(Lang::Php, "$stmt = $pdo->prepare(\"select * from t where id = ?\");"));
+        assert!(ruby_where(Lang::Rb, "user.where(\"name = '#{name}'\")") && !ruby_where(Lang::Rb, "user.where(\"name = ?\", name)"));
         assert!(has_auth("router.get('/x', requireauth, h)", &[]));
         assert!(!has_auth("const express = require('express')", &[]));
         assert!(!has_auth("router.get('/x', withtenant(h))", &[]) && has_auth("router.get('/x', withtenant(h))", &["withtenant".to_string()]));
