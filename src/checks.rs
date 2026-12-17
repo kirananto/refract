@@ -367,23 +367,62 @@ fn secrets(f: &FileChange, add: &mut Add) {
     if is_lockfile(&f.path) {
         return;
     }
+    let mut found = false;
     for (n, line) in &f.added {
-        if let Some(k) = aws_key(line) {
-            add(Severity::Critical, "secret", *n, "AWS access key ID committed".into(), mask(line, k));
-        } else if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
-            add(Severity::Critical, "secret", *n, "Private key committed".into(), "-----BEGIN … PRIVATE KEY-----".into());
-        } else if let Some((what, severity, t)) = provider_token(line) {
-            add(severity, "secret", *n, format!("{what} committed"), mask(line, t));
-        } else if let Some(t) = jwt(line) {
-            add(Severity::High, "secret", *n, "JSON Web Token committed".into(), mask(line, t));
-        } else if let Some(pw) = url_password(line) {
-            add(Severity::High, "secret", *n, "Connection URL with an embedded password".into(), mask(line, pw));
-        } else if let Some(t) = bearer(line) {
-            add(Severity::High, "secret", *n, "Hardcoded bearer token".into(), mask(line, t));
-        } else if let Some(v) = secret_assignment(line) {
-            add(Severity::High, "secret", *n, "High-entropy value assigned to a secret-like name".into(), mask(line, v));
+        if let Some((severity, message, evidence)) = line_secret(line) {
+            add(severity, "secret", *n, message, evidence);
+            found = true;
         }
     }
+    // A file whose very presence leaks credentials. Binary keystores have no lines to scan,
+    // and a `.env` of innocuous-looking values is still the wrong place for config.
+    if !found && matches!(f.status, Status::Added | Status::Renamed) {
+        if let Some((severity, message)) = secret_file(&f.path) {
+            add(severity, "secret", 0, message.into(), String::new());
+        }
+    }
+}
+
+fn line_secret(line: &str) -> Option<(Severity, String, String)> {
+    if let Some(k) = aws_key(line) {
+        Some((Severity::Critical, "AWS access key ID committed".into(), mask(line, k)))
+    } else if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
+        Some((Severity::Critical, "Private key committed".into(), "-----BEGIN … PRIVATE KEY-----".into()))
+    } else if let Some((what, severity, t)) = provider_token(line) {
+        Some((severity, format!("{what} committed"), mask(line, t)))
+    } else if let Some(t) = jwt(line) {
+        Some((Severity::High, "JSON Web Token committed".into(), mask(line, t)))
+    } else if let Some(pw) = url_password(line) {
+        Some((Severity::High, "Connection URL with an embedded password".into(), mask(line, pw)))
+    } else if let Some(t) = bearer(line) {
+        Some((Severity::High, "Hardcoded bearer token".into(), mask(line, t)))
+    } else {
+        secret_assignment(line).map(|v| (Severity::High, "High-entropy value assigned to a secret-like name".into(), mask(line, v)))
+    }
+}
+
+/// Files that hold credentials by convention, judged by name alone.
+fn secret_file(path: &str) -> Option<(Severity, &'static str)> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let ext = name.rsplit_once('.').map_or("", |(_, e)| e);
+    if ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].contains(&name) {
+        return Some((Severity::Critical, "SSH private key file committed"));
+    }
+    if ["p12", "pfx", "jks", "keystore"].contains(&ext) && name != "debug.keystore" {
+        return Some((Severity::High, "Keystore committed (holds private keys)"));
+    }
+    // `.env.development`, `.env.production`: frameworks commit these with public values;
+    // the content scan still catches a real secret in them.
+    if name == ".env" || (name.starts_with(".env.") && name.ends_with(".local")) {
+        return Some((Severity::High, "Environment file committed (keep it out of git; commit a .env.example)"));
+    }
+    if ext == "tfstate" || name.ends_with(".tfstate.backup") {
+        return Some((Severity::High, "Terraform state committed (holds resource secrets in plain text)"));
+    }
+    if [".netrc", ".git-credentials", ".htpasswd", ".pgpass"].contains(&name) {
+        return Some((Severity::High, "Credentials file committed"));
+    }
+    None
 }
 
 fn mask(line: &str, secret: &str) -> String {

@@ -157,6 +157,10 @@ workflow with `permissions: security-events: write`:
 - Hardcoded secrets: AWS keys, private key headers, provider tokens (GitHub, GitLab, Slack, Stripe live,
   OpenAI, Anthropic, Google, npm, SendGrid), JWTs, database/queue URLs with an embedded password,
   bearer tokens, high-entropy values assigned to secret-like names. UUIDs, git SHAs, placeholders, lockfiles and test fixtures are ignored, and evidence is masked.
+- Secret files, by name, when added and nothing in them was already flagged: SSH private keys (`id_rsa`, `id_ed25519`…),
+  keystores (`*.p12`, `*.pfx`, `*.jks`, `*.keystore`; not Android's public `debug.keystore`), `.env` and `.env*.local`,
+  Terraform state, `.netrc`, `.git-credentials`, `.htpasswd`, `.pgpass`. `.env.production`-style mode files are left
+  to the content scan, since frameworks commit them with public values.
 - Dangerous sinks: `eval(`, `dangerouslySetInnerHTML`, SQL built by interpolation, dynamic shell execution
 - Every new package in `package.json`, `Cargo.toml`, `requirements*.txt` or `go.mod` (slopsquatting review)
 

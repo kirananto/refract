@@ -420,6 +420,31 @@ fn provider_tokens_jwts_and_database_urls_are_secrets() {
 }
 
 #[test]
+fn committed_secret_files_are_flagged_by_name() {
+    let r = Repo::new("secret-files");
+    r.write("README.md", "app\n");
+    r.commit("base");
+    r.write(".env", "NODE_ENV=production\nPORT=3000\n");
+    r.write(".env.example", "PORT=3000\n");
+    r.write("web/.env.production", "VITE_API_URL=https://api.example.com\n");
+    r.write("web/.env.production.local", "VITE_FLAG=1\n");
+    r.write("certs/release.p12", "0\u{0}\u{1}\u{2}binary");
+    r.write("android/app/debug.keystore", "0\u{0}\u{1}binary");
+    r.write("infra/terraform.tfstate", "{\"version\": 4}\n");
+    r.write("deploy/id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----\n");
+    r.commit("files");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "secret", ".env Environment file committed"), "{b}");
+    assert!(issue(&b, "secret", "certs/release.p12 Keystore committed"), "{b}");
+    assert!(issue(&b, "secret", "infra/terraform.tfstate Terraform state committed"), "{b}");
+    assert!(issue(&b, "secret", "deploy/id_ed25519:1 Private key committed"), "{b}");
+    assert!(!b.contains("SSH private key file"), "a key found in the content is not reported twice: {b}");
+    assert!(issue(&b, "secret", "web/.env.production.local Environment file"), "{b}");
+    assert!(!b.contains("secret web/.env.production "), "mode files hold public build config: {b}");
+    assert!(!b.contains("secret .env.example") && !issue(&b, "secret", "debug.keystore"), "templates and the public Android debug key are fine: {b}");
+}
+
+#[test]
 fn sarif_is_valid_and_maps_findings_to_rules_and_lines() {
     let r = feature_repo("sarif");
     let s = r.ok(&["--base", "main", "--head", "feature", "--format", "sarif"]);
