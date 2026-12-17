@@ -196,22 +196,22 @@ section{padding:112px 0 0}
 .final{padding-top:128px;display:flex;flex-direction:column;gap:24px}
 .final h2{font-size:clamp(32px,4vw,48px);letter-spacing:-.03em}
 .cta{display:flex;gap:12px;flex-wrap:wrap}
-footer{padding:112px 0 40px}
-.land{position:relative;border-radius:20px;overflow:hidden;overflow:clip;background:linear-gradient(180deg,#EFF0F4 0%,#F4F0F2 34%,#F9E5E4 52%,#F6D3DC 62%);min-height:720px}
+footer{padding:112px 0 0}
+.land{position:relative;overflow:hidden;overflow:clip;background:linear-gradient(180deg,#EFF0F4 0%,#F4F0F2 34%,#F9E5E4 52%,#F6D3DC 62%);min-height:760px}
 .land-art{position:absolute;left:0;right:0;bottom:0;height:62%;z-index:0}
 .land-art svg{width:100%;height:100%}
 .land::before{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.35;pointer-events:none;z-index:1}
 .land-art::after{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.8;pointer-events:none;-webkit-mask:linear-gradient(180deg,transparent 0%,#000 38%);mask:linear-gradient(180deg,transparent 0%,#000 38%)}
-.land-top{position:relative;z-index:3;display:grid;grid-template-columns:1.5fr repeat(3,1fr);gap:28px;padding:60px 60px 0}
+.land-top{position:relative;z-index:3;display:grid;grid-template-columns:1.5fr repeat(3,1fr);gap:28px;padding:72px 0 0}
 .land-top .about{display:flex;flex-direction:column;gap:16px;max-width:340px}
 .land-top .about p{font-size:15px;color:var(--body)}
 .land-top h4{margin:0 0 16px;font:600 14px/1 var(--sans);color:var(--ink)}
 .land-top ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:11px}
 .land-top ul a{text-decoration:none;font-size:15px;color:var(--body)}
 .land-top ul a:hover{color:var(--ink);text-decoration:underline}
-.land-bottom{position:relative;z-index:3;margin:52px 60px 0;padding-top:18px;border-top:1px solid rgba(16,17,20,.14);display:flex;justify-content:space-between;gap:16px;font-size:14px;color:var(--body);flex-wrap:wrap}
+.land-bottom{position:relative;z-index:3;margin:52px 0 0;padding-top:18px;border-top:1px solid rgba(16,17,20,.14);display:flex;justify-content:space-between;gap:16px;font-size:14px;color:var(--body);flex-wrap:wrap}
 .land-word{position:absolute;z-index:3;left:0;right:0;bottom:34px;display:flex;justify-content:center;pointer-events:none}
-.land-word img{width:min(78%,880px);opacity:.92}
+.land-word img{width:min(80%,1080px);opacity:.92}
 
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media (max-width:900px){
@@ -224,9 +224,9 @@ footer{padding:112px 0 40px}
   .caption{text-align:left}
   .steps{grid-template-columns:1fr;gap:28px}
   .langs{grid-template-columns:1fr 1fr}
-  .land-top{grid-template-columns:1fr 1fr;padding:44px 32px 0}
+  .land-top{grid-template-columns:1fr 1fr;padding:56px 0 0}
   .land-top .about{grid-column:span 2}
-  .land-bottom{margin:44px 32px 0}
+  .land-bottom{margin:44px 0 0}
   .land{min-height:900px}
   .land-art{height:44%}
 }
@@ -248,8 +248,8 @@ footer{padding:112px 0 40px}
   .issues .sev{width:88px}
   .facts{gap:24px}
   section{padding-top:88px}
-  .land-top{padding:36px 24px 0}
-  .land-bottom{margin:36px 24px 0}
+  .land-top{padding:48px 0 0}
+  .land-bottom{margin:36px 0 0}
   .land{min-height:980px}
 }
 </style>
@@ -594,7 +594,6 @@ A src/services/discount.ts [core] +discount | 2 dependents
 </main>
 
 <footer>
-  <div class="wrap">
     <div class="land">
       <div class="land-art" aria-hidden="true"><svg viewBox="0 0 1440 600" preserveAspectRatio="xMidYMax slice">
 <defs>
@@ -616,6 +615,7 @@ A src/services/discount.ts [core] +discount | 2 dependents
 <path d="M120 452C320 420 480 404 660 420C820 434 920 452 1060 452" fill="none" stroke="#FFF6C8" stroke-width="5" opacity=".55" filter="url(#hs)"/>
 <path d="M60 512C260 486 430 478 620 500" fill="none" stroke="#FFE3D0" stroke-width="4" opacity=".45" filter="url(#hs)"/>
 </svg></div>
+      <div class="wrap">
       <div class="land-top">
         <div class="about">
           <a class="brand" href="#top" aria-label="refract home"><img src="assets/brand/mark.svg" alt="" style="width:32px;height:32px"><img src="assets/brand/wordmark.svg" alt="refract" style="height:19px"></a>
@@ -626,9 +626,9 @@ A src/services/discount.ts [core] +discount | 2 dependents
         <div><h4>Project</h4><ul><li><a href="https://github.com/kirananto/refract">Source</a></li><li><a href="https://github.com/kirananto/refract/issues">Issues</a></li><li><a href="https://github.com/kirananto/refract/commits">Changelog</a></li><li><a href="brand/">Brand kit</a></li></ul></div>
       </div>
       <div class="land-bottom"><span>© 2026 refract contributors. MIT licensed.</span><span>Built with Rust <code>std</code> and nothing else.</span></div>
+      </div>
       <div class="land-word"><img src="assets/brand/wordmark-light.svg" alt=""></div>
     </div>
-  </div>
 </footer>
 
 <script>
