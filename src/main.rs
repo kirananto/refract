@@ -24,7 +24,7 @@ refract: project a git diff into a risk report, blast radius and diagram
 
 Usage:
   refract [--base <ref>] [--head <ref>] [--format <fmt>] [--out <path>] [--budget <n>]
-  refract init [--ci]
+  refract init [--ci[=<host>] [--sarif]] [--hook]
 
 Options:
   --base <ref>     Base to compare against
@@ -33,8 +33,9 @@ Options:
                    unstaged and untracked files)
   --format <fmt>   github-md (default) | svg | agent | html | sarif
   --out <path>     Write to a file instead of stdout
-  --budget <n>     With --format agent: fit the brief in about n tokens, cutting
-                   diff lines, evidence, then low-priority lines (it says what)
+  --budget <n>     With --format agent: fit the brief in about n tokens (with a
+                   10% margin, as the size is an estimate), cutting diff lines,
+                   evidence, then low-priority lines (it says what)
   --fail-on <sev>  Exit with status 1 when any issue is at or above <sev>:
                    critical | high | medium | info (output is still written)
   -V, --version    Print the version
@@ -43,9 +44,18 @@ Options:
 Exit status: 0 = done, 1 = issues at or above --fail-on, 2 = error.
 
 Commands:
-  init [--ci]      Write the refract Agent Skill to .agents/skills/refract and
-                   link it into .claude/skills; --ci also writes
-                   .github/workflows/refract.yml
+  init [--ci[=<host>] [--sarif]] [--hook]
+                   Write the refract Agent Skill to .agents/skills/refract and
+                   link it into .claude/skills.
+                   --ci also writes the pull request check for <host>:
+                     github (default)  .github/workflows/refract.yml
+                     gitlab            .gitlab/ci/refract.yml
+                     bitbucket         bitbucket-pipelines.yml
+                   --sarif adds steps to the GitHub workflow that upload the
+                   findings to code scanning (public repositories, or GitHub
+                   Advanced Security)
+                   --hook writes a git pre-push hook that stops a push
+                   carrying a Critical issue (REFRACT_FAIL_ON sets the level)
 ";
 
 fn main() -> ExitCode {
@@ -67,14 +77,22 @@ enum Gate {
 
 fn run(args: Vec<String>) -> Result<Gate, String> {
     if args.first().map(String::as_str) == Some("init") {
-        let mut ci = false;
+        let (mut ci, mut sarif, mut hook) = (None, false, false);
         for a in &args[1..] {
             match a.as_str() {
-                "--ci" => ci = true,
+                "--ci" | "--ci=github" => ci = Some(init::Ci::Github),
+                "--ci=gitlab" => ci = Some(init::Ci::Gitlab),
+                "--ci=bitbucket" => ci = Some(init::Ci::Bitbucket),
+                "--sarif" => sarif = true,
+                "--hook" => hook = true,
+                other if other.starts_with("--ci=") => return Err(format!("unknown CI host `{}` (github, gitlab or bitbucket)", &other[5..])),
                 other => return Err(format!("unknown init argument `{other}` (see --help)")),
             }
         }
-        return emit(&init::run(ci)?).map(|_| Gate::Pass);
+        if sarif && ci != Some(init::Ci::Github) {
+            return Err("--sarif adds steps to the GitHub workflow, so it needs --ci".to_string());
+        }
+        return emit(&init::run(ci, sarif, hook)?).map(|_| Gate::Pass);
     }
 
     let (mut base, mut head, mut out, mut fail_on, mut budget) = (None, None, None, None, None);

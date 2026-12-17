@@ -135,6 +135,10 @@ fn lang_badge(path: &str) -> (String, &'static str) {
         "cs" => "#178600",
         "php" => "#4f5d95",
         "rb" => "#cc342d",
+        "swift" => "#f05138",
+        "dart" => "#0175c2",
+        "scala" | "sc" => "#c22d40",
+        "ex" | "exs" => "#6e4a7e",
         "sql" => "#e38c00",
         _ => "#6e7781",
     };
@@ -222,7 +226,7 @@ pub fn render(r: &Report) -> String {
         card(&mut o, r, c, y, v.links.iter().any(|l| l.from == k));
     }
     if v.hidden_cards > 0 {
-        let _ = writeln!(o, r#"<text class="foot" x="{LX}" y="{}">+{} more changed</text>"#, left_end - 10, plural(v.hidden_cards, "file", "files"));
+        let _ = writeln!(o, r#"<text class="foot" x="{LX}" y="{}">+{}</text>"#, left_end - 10, plural(v.hidden_cards, "more changed file", "more changed files"));
     }
     for (d, &y) in v.dependents.iter().zip(&dep_y) {
         dependent(&mut o, d, y);
@@ -231,7 +235,7 @@ pub fn render(r: &Report) -> String {
         let _ = writeln!(o, r#"<text class="foot" x="{RX}" y="{}">Nothing outside this PR is affected through imports.</text>"#, TOP + 18);
     }
     if v.hidden_dependents > 0 {
-        let _ = writeln!(o, r#"<text class="foot" x="{RX}" y="{}">+{} more</text>"#, right_end - 10, plural(v.hidden_dependents, "file", "files"));
+        let _ = writeln!(o, r#"<text class="foot" x="{RX}" y="{}">+{}</text>"#, right_end - 10, plural(v.hidden_dependents, "more file", "more files"));
     }
 
     issues(&mut o, r, issues_top);
@@ -255,7 +259,9 @@ fn header(o: &mut String, r: &Report, head: &str) {
         PAD as f64 + 14.5,
         PAD + 28
     );
-    let _ = writeln!(o, r#"<text class="ref" x="{}" y="35" text-anchor="end">{} → {}</text>"#, W - PAD, xml(&r.base), xml(&r.head));
+    let vendored: usize = r.vendored.values().sum();
+    let also = if vendored > 0 { format!(" · {} not read", plural(vendored, "vendored file", "vendored files")) } else { String::new() };
+    let _ = writeln!(o, r#"<text class="ref" x="{}" y="35" text-anchor="end">{} → {}{also}</text>"#, W - PAD, xml(&r.base), xml(&r.head));
 
     // Verdict: risk pill and headline.
     let risk = r.risk.name();

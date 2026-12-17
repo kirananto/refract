@@ -11,6 +11,8 @@ use crate::report::Report;
 
 const MAX_CARDS: usize = 12;
 const MAX_DEPS: usize = 10;
+/// GitHub rejects comments over 65,536 characters; the file list stops short of that.
+const MAX_BYTES: usize = 58_000;
 
 pub fn render(r: &Report) -> String {
     let mut o = String::new();
@@ -25,6 +27,9 @@ pub fn render(r: &Report) -> String {
         plural(r.files.len(), "file", "files"),
         depend(r.blast.len(), "other file", "them"),
     );
+    if let Some(v) = super::vendored_note(r) {
+        let _ = writeln!(o, "_Also in this change: {v}._\n");
+    }
     if r.files.is_empty() {
         o.push_str("No changes.\n");
         return o;
@@ -69,9 +74,17 @@ pub fn render(r: &Report) -> String {
 
     let layers: Vec<Layer> = Layer::ALL.into_iter().filter(|l| r.files.iter().any(|f| f.layer == *l)).collect();
     let _ = writeln!(o, "<details>\n<summary><b>All {} changed files by layer</b></summary>\n", r.files.len());
+    let mut listed = 0;
     for layer in layers {
+        if o.len() > MAX_BYTES {
+            break;
+        }
         let _ = writeln!(o, "#### {}\n", layer.name());
         for f in r.files.iter().filter(|f| f.layer == layer) {
+            if o.len() > MAX_BYTES {
+                break;
+            }
+            listed += 1;
             let symbols: Vec<String> = f.deltas.iter().take(8).map(|d| format!("`{}` {}", d.name, change_words(d))).collect();
             let what = if symbols.is_empty() { format!("+{} −{} lines", f.added.len(), f.removed) } else { symbols.join(", ") };
             let deps = if f.impacted.is_empty() { String::new() } else { format!(" · {}", depend(f.impacted.len(), "file", "it")) };
@@ -79,6 +92,9 @@ pub fn render(r: &Report) -> String {
             let _ = writeln!(o, "- `{}` · {} · {what}{deps}{tests}", f.path, status_word(f.status).to_lowercase());
         }
         o.push('\n');
+    }
+    if listed < r.files.len() {
+        let _ = writeln!(o, "_…and {} not listed, to keep this comment within GitHub's size limit._\n", plural(r.files.len() - listed, "more file", "more files"));
     }
     o.push_str("</details>\n\n");
     let _ = writeln!(o, "<sub>refract v{} · deterministic static analysis of the diff</sub>", env!("CARGO_PKG_VERSION"));
@@ -100,7 +116,7 @@ fn mermaid(r: &Report) -> String {
         let _ = writeln!(o, "    c{i}[\"{}\"]", card_label(c));
     }
     if v.hidden_cards > 0 {
-        let _ = writeln!(o, "    cmore[\"+{} more\"]", plural(v.hidden_cards, "file", "files"));
+        let _ = writeln!(o, "    cmore[\"+{}\"]", plural(v.hidden_cards, "more file", "more files"));
     }
     o.push_str("  end\n");
 
@@ -115,7 +131,7 @@ fn mermaid(r: &Report) -> String {
             let _ = writeln!(o, "    d{i}[\"{label}\"]");
         }
         if v.hidden_dependents > 0 {
-            let _ = writeln!(o, "    dmore[\"+{} more\"]", plural(v.hidden_dependents, "file", "files"));
+            let _ = writeln!(o, "    dmore[\"+{}\"]", plural(v.hidden_dependents, "more file", "more files"));
         }
         o.push_str("  end\n");
     }
@@ -180,7 +196,10 @@ fn card_label(c: &Card) -> String {
             Change::Added => format!("+ {}", d.name),
             Change::Modified => format!("~ {}", d.name),
             Change::SignatureChanged => format!("! {}{}", d.name, short_params(&d.new_sig)),
-            Change::Deleted => format!("− {}", d.name),
+            Change::Deleted => match &d.renamed {
+                Some(to) => format!("{} → {to}", d.name),
+                None => format!("− {}", d.name),
+            },
         };
         let _ = write!(s, "<br/>{}", esc(&truncate(&line, 34)));
     }

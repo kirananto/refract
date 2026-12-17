@@ -147,7 +147,6 @@ pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
     // Broken dependents first, then the most connected.
     let mut deps: Vec<(&str, Vec<(usize, Vec<String>, bool)>)> = per_dep.into_iter().collect();
     deps.sort_by_key(|(path, links)| (!links.iter().any(|l| l.2), std::cmp::Reverse(links.len()), *path));
-    let hidden_dependents = deps.len().saturating_sub(max_dependents);
     deps.truncate(max_dependents);
 
     let mut dependents = Vec::new();
@@ -162,12 +161,16 @@ pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
         }
         dependents.push(Dependent { path: path.to_string(), uses, broken });
     }
+    // Everything the change reaches that is not drawn: dependents past the limit, files that
+    // import only through another dependent, and importers of cards past the limit. Drawn plus
+    // hidden always equals the count in the headline.
+    let hidden_dependents = r.blast.len().saturating_sub(dependents.len());
     View { cards, dependents, links, inner, hidden_cards, hidden_dependents }
 }
 
 /// One plain-English line: what the reviewer should worry about.
 pub fn headline(r: &Report) -> String {
-    const PHRASES: [(&str, &str, &str); 9] = [
+    const PHRASES: [(&str, &str, &str); 10] = [
         ("breaking-change", "breaking change", "breaking changes"),
         ("secret", "leaked secret", "leaked secrets"),
         ("unauth-route", "unprotected route", "unprotected routes"),
@@ -176,6 +179,7 @@ pub fn headline(r: &Report) -> String {
         ("circular-import", "import cycle", "import cycles"),
         ("untested-blast-radius", "wide change without tests", "wide changes without tests"),
         ("new-dependency", "new package to vet", "new packages to vet"),
+        ("policy-change", "policy change", "policy changes"),
         ("no-tests", "no test changes", "no test changes"),
     ];
     // Order by the most severe finding in each category.
@@ -197,6 +201,9 @@ pub fn headline(r: &Report) -> String {
 
 /// What happened to a symbol, in words.
 pub fn change_words(d: &SymbolDelta) -> String {
+    if let Some(to) = &d.renamed {
+        return format!("renamed to {to}");
+    }
     let words = match (d.change, &d.moved) {
         (Change::Deleted, Some(to)) => return format!("moved to {to}"),
         (Change::Added, Some(from)) => return format!("moved from {from}"),
@@ -209,6 +216,20 @@ pub fn change_words(d: &SymbolDelta) -> String {
         Some(from) => format!("{words}, moved from {from}"),
         None => words,
     }
+}
+
+/// `60000 vendored or generated files not read (node_modules/ 59800, dist/ 200)`: the changed
+/// files refract counted without opening, or `None` when there are none.
+pub fn vendored_note(r: &Report) -> Option<String> {
+    let total: usize = r.vendored.values().sum();
+    if total == 0 {
+        return None;
+    }
+    let mut dirs: Vec<String> = r.vendored.iter().take(3).map(|(d, n)| format!("{d}/ {n}")).collect();
+    if r.vendored.len() > 3 {
+        dirs.push(format!("+{}", plural(r.vendored.len() - 3, "more directory", "more directories")));
+    }
+    Some(format!("{} not read ({})", plural(total, "vendored or generated file", "vendored or generated files"), dirs.join(", ")))
 }
 
 pub fn status_word(s: Status) -> &'static str {

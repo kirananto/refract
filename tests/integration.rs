@@ -4,6 +4,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+/// A path that discards what is written to it.
+const NULL: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 struct Repo {
     dir: PathBuf,
 }
@@ -213,12 +216,13 @@ fn agent_brief_replaces_the_diff() {
     }
     // The exact caller line, so the agent need not open app/api.py.
     assert!(b.contains("  > return {\"name\": format_name(user.first, user.last)}"), "{b}");
-    assert!(b.contains("M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5"), "{b}");
+    assert!(b.contains("M src/lib/pricing.ts [core] +3/-2 !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5"), "{b}");
     // Risky hunks are verbatim (zero context); the rest is only summarized.
     assert!(b.contains("@@ src/lib/pricing.ts:1\n-export function calculatePrice(base: number): number {\n"), "{b}");
     assert!(b.contains("@@ src/routes/admin.ts:1\n"), "{b}");
-    assert!(!b.contains("@@ src/services/discount.ts") && b.contains("src/services/discount.ts +5/-0"), "{b}");
-    assert!(b.contains("`git diff main...feature -- <path>`"), "{b}");
+    assert!(!b.contains("@@ src/services/discount.ts") && b.contains("A src/services/discount.ts [core] +5/-0 +discount | 2 dependents\n"), "{b}");
+    // Each file's size is on its `FILES` line, so the files without hunks are counted, not named again.
+    assert!(b.ends_with("\nNOT SHOWN (the hunks of 2 other files; read one with `git diff main...feature -- <path>`)\n"), "{b}");
     // Secrets stay masked inside the diff too.
     assert!(!b.contains("sk_9fQ2xL7pVz3Kw8RtYb1MnC4d") && !b.contains("AKIAZ4X7Q2LM9RT3VWPA"), "{b}");
 }
@@ -237,8 +241,27 @@ fn agent_brief_drops_whitespace_only_hunks_and_ui_files() {
     assert!(b.contains("1 whitespace-only hunks dropped"), "{b}");
     assert!(b.contains("+  db.run('c');") && !b.contains("+    db.run('a');"), "{b}");
     // A page component under routes/ is UI, not an endpoint: summarized, not shown.
-    assert!(b.contains("M src/routes/Dashboard.tsx [core] ~Dashboard"), "{b}");
+    assert!(b.contains("M src/routes/Dashboard.tsx [core] +1/-1 ~Dashboard"), "{b}");
     assert!(!b.contains("@@ src/routes/Dashboard.tsx"), "{b}");
+}
+
+/// A file's hunks stop at its line cap: a hunk that was cut leaves no bare `@@` header behind.
+#[test]
+fn agent_brief_stops_a_files_hunks_at_its_cap() {
+    let r = Repo::new("brief-cap");
+    let limits = |v: &str| (0..100).map(|i| format!("export const K{i} = {v};\nexport const F{i} = 0;\n")).collect::<String>();
+    r.write("src/db/limits.ts", &limits("1"));
+    r.commit("base");
+    r.write("src/db/limits.ts", &limits("2"));
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    let lines: Vec<&str> = b.lines().collect();
+    // 100 hunks of two lines; the file's cap is 60 lines.
+    assert_eq!(lines.iter().filter(|l| l.starts_with("@@ ")).count(), 30, "{b}");
+    for (i, l) in lines.iter().enumerate().filter(|(_, l)| l.starts_with("@@ ")) {
+        assert!(lines[i + 1].starts_with('-'), "{l} has no lines under it: {b}");
+    }
+    assert!(b.contains("\n… 140 more lines in src/db/limits.ts\n"), "{b}");
 }
 
 #[test]
@@ -291,8 +314,8 @@ fn working_tree_changes_are_projected() {
     r.write("src/jobs/report.ts", "import { calculatePrice } from '../lib/pricing';\n\nexport function nightlyReport(values: number[]) {\n  return values.map((v) => calculatePrice(v, 'USD'));\n}\n");
     let b = r.ok(&["--base", "main", "--format", "agent"]);
     assert!(b.starts_with("REFRACT BRIEF main..working tree "), "{b}");
-    assert!(b.contains("\nA src/services/refund.ts [core] +refund"), "{b}");
-    assert!(b.contains("\nM src/jobs/report.ts [core] ~nightlyReport"), "{b}");
+    assert!(b.contains("\nA src/services/refund.ts [core] +5/-0 +refund"), "{b}");
+    assert!(b.contains("\nM src/jobs/report.ts [core] +1/-1 ~nightlyReport"), "{b}");
     assert!(b.contains("`git diff main -- <path>`"), "{b}");
 }
 
@@ -352,7 +375,7 @@ fn fail_on_passes_below_the_threshold() {
     r.write("package.json", "{\n  \"dependencies\": {\n    \"express\": \"^4\",\n    \"left-padx\": \"1.0.0\"\n  }\n}\n");
     r.commit("add a package");
     // Only a Medium finding (new dependency).
-    let code = |sev: &str| r.refract(&["--base", "HEAD~1", "--head", "HEAD", "--out", "/dev/null", "--fail-on", sev]).status.code();
+    let code = |sev: &str| r.refract(&["--base", "HEAD~1", "--head", "HEAD", "--out", NULL, "--fail-on", sev]).status.code();
     assert_eq!(code("critical"), Some(0));
     assert_eq!(code("HIGH"), Some(0));
     assert_eq!(code("medium"), Some(1));
@@ -374,7 +397,7 @@ fn inline_comments_accept_the_named_findings() {
     assert!(issue(&b, "secret", "src/keys.ts:3"), "a comment naming another category must not accept it: {b}");
     assert!(b.contains("\nACCEPTED ") && b.contains("- CRITICAL secret src/keys.ts:2 (refract-ignore comment)"), "{b}");
     assert!(b.starts_with("REFRACT BRIEF HEAD~1..HEAD risk=HIGH"), "accepted findings do not count: {b}");
-    let gate = r.refract(&[&args[..], &["--out", "/dev/null", "--fail-on", "critical"]].concat());
+    let gate = r.refract(&[&args[..], &["--out", NULL, "--fail-on", "critical"]].concat());
     assert_eq!(gate.status.code(), Some(0));
     let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
     assert!(md.contains("1 accepted issue (not counted in the risk)") && md.contains("| refract-ignore comment |"), "{md}");
@@ -440,6 +463,19 @@ fn vendored_and_generated_files_do_not_seed_the_graph() {
     assert!(!b.contains("circular-import"), "{b}");
     assert!(b.contains("0 unchanged dependents"), "{b}");
     assert!(!b.lines().any(|l| l.contains("node_modules/pkg/a.js") && l.contains("dependent")), "{b}");
+    // They are counted, never read or listed.
+    assert!(b.contains("\n1 files +1/-1 | ") && b.contains("\nalso: 3 vendored or generated files not read (dist/ 1, node_modules/ 2)\n"), "{b}");
+    assert!(!b.contains("pkg/a.js") && !b.contains("dist/main.js"), "{b}");
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.contains("1 file changed (+1 −1)") && md.contains("_Also in this change: 3 vendored or generated files not read (dist/ 1, node_modules/ 2)._"), "{md}");
+    let svg = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "svg"]);
+    assert!(svg.contains(" · 3 vendored files not read</text>"), "{svg}");
+    // A file that only shares a name with such a directory is ordinary.
+    r.write("scripts/build", "#!/bin/sh\necho build\n");
+    r.write("src/vendor.ts", "export const vendor = 1;\n");
+    r.commit("lookalikes");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("\n2 files +3/-0 | ") && !b.contains("vendored"), "{b}");
 }
 
 #[test]
@@ -599,7 +635,7 @@ fn java_and_kotlin_projects_get_callers_routes_and_blast_radius() {
     assert!(!b.contains("Unrelated.java"), "{b}");
     assert!(issue(&b, "breaking-change", "slugify signature changed (s) → (s, sep)") && b.contains("src/main/kotlin/com/shop/web/Links.kt:5"), "{b}");
     assert!(issue(&b, "unauth-route", "POST /admin/refund") && !b.contains("GET /admin/stats"), "{b}");
-    assert!(b.contains(&format!("M {calc} [core] ~PriceCalculator !PriceCalculator.total(cents)->(cents, currency) | 2 dependents")), "{b}");
+    assert!(b.contains(&format!("M {calc} [core] +1/-1 !PriceCalculator.total(cents)->(cents, currency) | 2 dependents")), "{b}");
 }
 
 /// A monorepo: the app imports a shared lib through a tsconfig `paths` alias (declared in a
@@ -641,10 +677,10 @@ fn test_hints_find_same_package_and_in_file_tests() {
     r.write("src/test/java/com/shop/CalcTest.java", "package com.shop;\n\nclass CalcTest {\n    void twice() {\n        assert Calc.twice(3) == 6;\n    }\n}\n");
     r.commit("feature");
     let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
-    assert!(b.contains("M pricing/pricing.go [core] +Discount ~Total | 1 dependent | tests: pricing_test.go | untested: Discount"), "{b}");
+    assert!(b.contains("M pricing/pricing.go [core] +5/-1 +Discount ~Total | 1 dependent | tests: pricing_test.go | untested: Discount"), "{b}");
     // Untested lists functions and methods, not constants or types.
-    assert!(b.contains("M src/lib.rs [core] +LIMIT ~add +sub | tests: in this file | untested: sub\n"), "{b}");
-    assert!(b.contains("M src/main/java/com/shop/Calc.java [core] ~Calc ~Calc.twice | 1 dependent | tests: CalcTest.java (updated)\n"), "{b}");
+    assert!(b.contains("M src/lib.rs [core] +8/-2 +LIMIT ~add +sub | tests: in this file | untested: sub\n"), "{b}");
+    assert!(b.contains("M src/main/java/com/shop/Calc.java [core] +1/-1 ~Calc.twice | 1 dependent | tests: CalcTest.java (updated)\n"), "{b}");
     let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
     assert!(md.contains("· tested by pricing_test.go · no test uses Discount"), "{md}");
     // In a repo that barely tests, "untested" would be on every line: it is left out.
@@ -655,7 +691,7 @@ fn test_hints_find_same_package_and_in_file_tests() {
     r.write("pricing/pricing.go", "package pricing\n\nfunc Total(c int) int {\n\treturn c * 4\n}\n\nfunc Discount(c int) int {\n\treturn c - 2\n}\n");
     r.commit("change again");
     let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
-    assert!(b.contains("M pricing/pricing.go [core] ~Discount ~Total | 1 dependent | tests: pricing_test.go\n"), "{b}");
+    assert!(b.contains("M pricing/pricing.go [core] +2/-2 ~Discount ~Total | 1 dependent | tests: pricing_test.go\n"), "{b}");
 }
 
 /// An ASP.NET solution: a signature change with callers through `using` and in the same
@@ -792,12 +828,17 @@ fn budget_shrinks_the_brief_and_says_what_was_cut() {
     let issues = |b: &str| b.lines().filter(|l| l.starts_with('#')).count();
     let budgeted = |n: &str| r.ok(&[&args[..], &["--budget", n]].concat());
     assert_eq!(budgeted("100000"), full, "a brief that fits is unchanged");
+    // The size is an estimate, so the brief is kept 10% under the budget.
+    let size = full.len() / 4;
+    assert_eq!(budgeted(&(size * 12 / 10).to_string()), full, "well under the budget");
+    let near = budgeted(&(size * 105 / 100).to_string());
+    assert!(near.len() < full.len() && near.contains("; cut: diff"), "within 10% of the budget is cut: {near}");
 
     let fit = budgeted("600");
     assert!(fit.len() / 4 <= 600 && fit.len() < full.len(), "{} tokens: {fit}", fit.len() / 4);
     assert!(fit.contains("\nbudget: 600 tokens; cut: diff"), "{fit}");
     assert_eq!(issues(&fit), issues(&full), "issues are the last thing cut: {fit}");
-    assert!(fit.contains("NOT SHOWN") && fit.contains("src/lib/pricing.ts +"), "cut hunks are listed for `git diff`: {fit}");
+    assert!(fit.contains("\nNOT SHOWN (every hunk; read a file's with `git diff main...feature -- <path>`)\n"), "says how to read the cut hunks: {fit}");
 
     let tiny = budgeted("50");
     assert!(tiny.contains("budget: 50 tokens (over: this is the shortest brief); cut: diff, evidence, files without issues, issues past #3"), "{tiny}");
@@ -829,8 +870,8 @@ fn moved_symbols_are_moves_and_reexports_keep_them_importable() {
         issue(&b, "breaking-change", "src/lib/format.ts:1 formatPrice moved to src/lib/money.ts but 1 caller not updated: src/invoice.ts:3"),
         "the stale importer is the breakage: {b}"
     );
-    assert!(b.contains("M src/lib/format.ts [core] -formatPrice(moved to src/lib/money.ts)"), "{b}");
-    assert!(b.contains("A src/lib/money.ts [core] !formatPrice(cents)->(cents, currency)(moved from src/lib/format.ts)"), "{b}");
+    assert!(b.contains("M src/lib/format.ts [core] +0/-4 -formatPrice(moved to src/lib/money.ts)"), "{b}");
+    assert!(b.contains("A src/lib/money.ts [core] +3/-0 !formatPrice(cents)->(cents, currency)(moved from src/lib/format.ts)"), "{b}");
     assert!(issue(&b, "breaking-change", "src/lib/money.ts:1 formatPrice signature changed (cents) → (cents, currency); all 1 caller changed"), "{b}");
     assert!(!b.contains("format_name removed") && !b.contains("format_name moved"), "re-exported from app/utils.py: {b}");
     assert!(b.contains("-format_name(moved to app/names.py)"), "{b}");
@@ -864,7 +905,8 @@ fn init_scaffolds_skill_symlink_and_workflow() {
     assert!(log.contains("wrote  .agents/skills/refract/SKILL.md"), "{log}");
     let skill = fs::read_to_string(r.dir.join(".agents/skills/refract/SKILL.md")).unwrap();
     assert!(skill.starts_with("---\nname: refract\ndescription: "));
-    assert!(skill.contains("refract --format agent") && skill.contains("gh pr comment"));
+    assert!(skill.contains("refract --format agent --budget 3000") && skill.contains("gh pr comment"));
+    assert!(!skill.lines().any(|l| l.contains("--format agent") && l.starts_with("refract ") && !l.contains("--budget")), "every brief command has a ceiling: {skill}");
     let link = r.dir.join(".claude/skills/refract");
     #[cfg(unix)]
     assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
@@ -874,9 +916,55 @@ fn init_scaffolds_skill_symlink_and_workflow() {
     // The gate runs after the comment, so a failing PR still gets its projection.
     let (comment, gate) = (wf.find("gh pr comment").unwrap(), wf.find("--fail-on \"$FAIL_ON\"").unwrap());
     assert!(comment < gate && wf.contains("vars.REFRACT_FAIL_ON || 'critical'"), "{wf}");
+    // It installs the prebuilt binary of this version; nothing is compiled and no variable is needed.
+    let pinned = format!("REFRACT_VERSION: v{}", env!("CARGO_PKG_VERSION"));
+    assert!(wf.contains(&pinned) && wf.contains("raw.githubusercontent.com/kirananto/refract/$REFRACT_VERSION/install.sh"), "{wf}");
+    assert!(!wf.contains("cargo install") && !wf.contains("REFRACT_GIT_URL") && !wf.contains("{VERSION}") && !wf.contains("{REPO}"), "{wf}");
+    // Code scanning is opt-in.
+    assert!(!wf.contains("sarif") && !wf.contains("security-events") && !wf.contains("{SARIF"), "{wf}");
 
     let again = r.ok(&["init"]);
     assert!(again.contains("kept   .agents/skills/refract/SKILL.md"), "{again}");
+}
+
+#[test]
+fn init_sarif_adds_the_code_scanning_upload() {
+    let r = Repo::new("init-sarif");
+    let o = r.refract(&["init", "--sarif"]);
+    assert_eq!(o.status.code(), Some(2), "--sarif changes the workflow, so it needs --ci");
+    assert!(!r.dir.join(".agents").exists(), "a usage error writes nothing");
+
+    r.ok(&["init", "--ci", "--sarif"]);
+    let wf = fs::read_to_string(r.dir.join(".github/workflows/refract.yml")).unwrap();
+    assert!(wf.contains("permissions:\n  contents: read\n  pull-requests: write\n  security-events: write\n\njobs:"), "{wf}");
+    assert!(wf.contains("--format sarif --out refract.sarif") && wf.contains("uses: github/codeql-action/upload-sarif@v4\n        with:\n          sarif_file: refract.sarif\n          category: refract\n"), "{wf}");
+    // The upload runs before the gate, so a failing pull request still gets its annotations.
+    assert!(wf.find("upload-sarif").unwrap() < wf.find("--fail-on").unwrap() && !wf.contains("{SARIF"), "{wf}");
+    // Without the flag the two workflows differ only by those lines.
+    let plain = Repo::new("init-plain");
+    plain.ok(&["init", "--ci"]);
+    let base = fs::read_to_string(plain.dir.join(".github/workflows/refract.yml")).unwrap();
+    let extra: Vec<&str> = wf.lines().filter(|l| !base.lines().any(|b| b == *l)).collect();
+    assert_eq!(extra.len(), 8, "{extra:?}");
+}
+
+/// GitHub rejects comments over 65,536 characters: a huge change still produces one that fits,
+/// and it says how many files it left out.
+#[test]
+fn the_pr_comment_stays_within_githubs_size_limit() {
+    let r = Repo::new("huge");
+    r.write("README.md", "# huge\n");
+    r.commit("base");
+    for i in 0..1500 {
+        r.write(&format!("src/generated_module_with_a_long_name_{i:04}.ts"), &format!("export function handlerNumber{i}(input: string): string {{\n  return input;\n}}\n"));
+    }
+    r.commit("many files");
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.chars().count() < 65_536, "{} characters", md.chars().count());
+    let listed = md.lines().filter(|l| l.starts_with("- `src/generated_module")).count();
+    assert!(listed > 100 && listed < 1500, "{listed}");
+    assert!(md.contains(&format!("_…and {} more files not listed, to keep this comment within GitHub's size limit._", 1500 - listed)), "{}", &md[md.len() - 400..]);
+    assert!(md.contains("<summary><b>All 1500 changed files by layer</b></summary>") && md.trim_end().ends_with("</sub>"));
 }
 
 #[test]
@@ -896,7 +984,8 @@ fn cli_flags_and_errors() {
 }
 
 /// Prints the fixture's GitHub Markdown: `cargo test -- --ignored --nocapture print_sample`.
-/// With `REFRACT_SAMPLE_DIR` set, also writes every format there.
+/// With `REFRACT_SAMPLE_DIR` set, also writes every format there, and the workflows that
+/// `refract init --ci` and `refract init --ci --sarif` generate: everything the site shows.
 #[test]
 #[ignore]
 fn print_sample() {
@@ -904,8 +993,649 @@ fn print_sample() {
     let run = |fmt: &str| r.ok(&["--base", "main", "--head", "feature", "--format", fmt]);
     print!("{}", run("github-md"));
     if let Ok(dir) = std::env::var("REFRACT_SAMPLE_DIR") {
-        for (fmt, file) in [("github-md", "sample.md"), ("svg", "sample.svg"), ("agent", "sample.brief.txt"), ("html", "sample.html")] {
-            fs::write(PathBuf::from(&dir).join(file), run(fmt)).unwrap();
+        let dir = PathBuf::from(dir);
+        for (fmt, file) in [("github-md", "sample.md"), ("svg", "sample.svg"), ("agent", "sample.brief.txt"), ("html", "sample.html"), ("sarif", "sample.sarif")] {
+            fs::write(dir.join(file), run(fmt)).unwrap();
+        }
+        for (args, file) in [(&["init", "--ci"][..], "workflow.yml"), (&["init", "--ci", "--sarif"], "workflow-sarif.yml")] {
+            let w = Repo::new(file);
+            w.ok(args);
+            fs::copy(w.dir.join(".github/workflows/refract.yml"), dir.join(file)).unwrap();
         }
     }
+}
+
+/// Team policy in `.refract`: the repository's own guard names, paths guarded globally and
+/// severity overrides. A pull request that edits the policy is told when it takes effect,
+/// and a broken policy is caught before it merges.
+#[test]
+fn refract_policy_adds_guards_assumes_auth_and_overrides_severity() {
+    let r = Repo::new("policy");
+    r.write("src/api.ts", "import { Router } from 'express';\nexport const router = Router();\n");
+    r.write("services/gateway/routes.ts", "import { Router } from 'express';\nexport const gw = Router();\n");
+    r.write("package.json", "{\n  \"name\": \"shop\",\n  \"dependencies\": {\n    \"express\": \"^4\"\n  }\n}\n");
+    r.commit("base");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write(
+        "src/api.ts",
+        "import { Router } from 'express';\nexport const router = Router();\nrouter.post('/orders', withTenant(createOrder));\nrouter.get('/export', exportAll);\n",
+    );
+    r.write("services/gateway/routes.ts", "import { Router } from 'express';\nexport const gw = Router();\ngw.get('/status', status);\n");
+    r.write("package.json", "{\n  \"name\": \"shop\",\n  \"dependencies\": {\n    \"express\": \"^4\",\n    \"left-padx\": \"1.0.0\"\n  }\n}\n");
+    r.commit("routes");
+    let brief = |r: &Repo| r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+
+    // No policy: every new route is flagged and the new package is Medium.
+    let b = brief(&r);
+    assert!(issue(&b, "unauth-route", "POST /orders") && issue(&b, "unauth-route", "GET /status") && issue(&b, "unauth-route", "GET /export"), "{b}");
+    assert!(b.lines().any(|l| l.contains(" MEDIUM new-dependency ")), "{b}");
+
+    r.git(&["checkout", "-q", "main"]);
+    r.write(".refract", "auth withTenant\nassume-auth services/gateway/**\nseverity new-dependency high\n");
+    r.commit("policy");
+    r.git(&["checkout", "-q", "feature"]);
+    let b = brief(&r);
+    assert!(!b.contains("POST /orders"), "`auth withTenant` makes the wrapper a guard: {b}");
+    assert!(!b.contains("GET /status"), "`assume-auth` covers the gateway: {b}");
+    assert!(issue(&b, "unauth-route", "GET /export"), "an unguarded route elsewhere is still reported: {b}");
+    assert!(b.lines().any(|l| l.contains(" HIGH new-dependency ")) && b.contains("risk=HIGH"), "{b}");
+    assert!(!b.contains("policy-change"), "{b}");
+
+    // The pull request edits the policy: it is told, and the base policy still judges it.
+    r.write(".refract", "auth withTenant\n");
+    r.commit("loosen policy");
+    let b = brief(&r);
+    assert!(b.lines().any(|l| l.contains(" INFO policy-change .refract ") && l.contains("applies after merge")), "{b}");
+    assert!(!b.contains("GET /status") && b.lines().any(|l| l.contains(" HIGH new-dependency ")), "base policy still applies: {b}");
+
+    // A typo in the new policy would break every later run: reported now, as High.
+    r.write(".refract", "auth withTenant\nseverity new-dependency severe\n");
+    r.commit("typo");
+    let b = brief(&r);
+    assert!(b.lines().any(|l| l.contains(" HIGH policy-change .refract ") && l.contains("unknown severity severe")), "{b}");
+}
+
+/// Dangerous calls in each newer language's own API: flagged when the command or query is
+/// built from a variable, left alone when it is a literal or a bound parameter.
+#[test]
+fn dangerous_calls_in_java_kotlin_csharp_php_and_ruby() {
+    let r = Repo::new("lang-sinks");
+    for f in ["src/main/java/app/Tools.java", "src/main/kotlin/app/Repo.kt", "Api/Tools.cs", "app/Tools.php", "app/models/tools.rb"] {
+        r.write(f, "\n");
+    }
+    r.commit("base");
+    r.write(
+        "src/main/java/app/Tools.java",
+        "package app;\n\npublic class Tools {\n    void a(String cmd) throws Exception {\n        Runtime.getRuntime().exec(\"sh -c \" + cmd);\n        Runtime.getRuntime().exec(\"uptime\");\n        new ProcessBuilder(\"bash\", \"-c\", cmd).start();\n    }\n}\n",
+    );
+    r.write(
+        "src/main/kotlin/app/Repo.kt",
+        "package app\n\nclass Repo(val db: Db) {\n    fun find(id: String) = db.query(\"select * from users where id = $id\")\n    fun safe(id: String) = db.query(\"select * from users where id = ?\", id)\n}\n",
+    );
+    r.write(
+        "Api/Tools.cs",
+        "namespace Api\n{\n    public class Tools\n    {\n        public void A(string path, string id)\n        {\n            Process.Start($\"convert {path}\");\n            Process.Start(\"notepad.exe\");\n            var cmd = new SqlCommand($\"select * from users where id = {id}\");\n        }\n    }\n}\n",
+    );
+    r.write(
+        "app/Tools.php",
+        "<?php\n\nfunction a($dir, $id, $db) {\n    $out = shell_exec(\"ls \" . $dir);\n    $up = shell_exec('uptime');\n    $rows = $db->query(\"select * from users where id = $id\");\n    $stmt = $db->prepare(\"select * from users where id = ?\");\n}\n",
+    );
+    r.write(
+        "app/models/tools.rb",
+        "class Tools\n  def a(path, name)\n    system(\"convert #{path} out.png\")\n    system(\"uptime\")\n    User.where(\"name = '#{name}'\")\n    User.where(\"name = ?\", name)\n  end\nend\n",
+    );
+    r.commit("sinks");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    for at in [
+        "Tools.java:5", "Tools.java:7", "Repo.kt:4", "Tools.cs:7", "Tools.cs:9", "Tools.php:4", "Tools.php:6", "tools.rb:3", "tools.rb:5",
+    ] {
+        assert!(issue(&b, "dangerous-sink", at), "{at} should be flagged: {b}");
+    }
+    for at in ["Tools.java:6", "Repo.kt:5", "Tools.cs:8", "Tools.php:5", "Tools.php:7", "tools.rb:4", "tools.rb:6"] {
+        assert!(!issue(&b, "dangerous-sink", at), "{at} is a literal or a bound parameter: {b}");
+    }
+}
+
+/// The headline counts every file the change reaches; the map draws the direct importers.
+/// Whatever is not drawn is stated, so the two always add up.
+#[test]
+fn impact_map_accounts_for_every_dependent_in_the_headline() {
+    let r = Repo::new("indirect");
+    r.write("src/price.ts", "export function price(n: number): number {\n  return n;\n}\n");
+    r.write("src/cart.ts", "import { price } from './price';\nexport function cart(n: number): number {\n  return price(n);\n}\n");
+    r.write("src/checkout.ts", "import { cart } from './cart';\nexport function checkout(n: number): number {\n  return cart(n);\n}\n");
+    r.commit("base");
+    r.write("src/price.ts", "export function price(n: number): number {\n  return n * 2;\n}\n");
+    r.commit("change");
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "github-md"]);
+    assert!(md.contains("2 other files depend on them"), "{md}");
+    assert!(md.contains("<b>cart.ts</b>") && !md.contains("<b>checkout.ts</b>"), "only the direct importer is drawn: {md}");
+    assert!(md.contains("dmore[\"+1 more file\"]"), "the indirect dependent is accounted for: {md}");
+    let svg = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "svg"]);
+    assert!(svg.contains("+1 more file"), "{svg}");
+}
+
+/// A symbol whose body is unchanged under a new name is one rename, not a removal plus an
+/// addition, and the callers still using the old name are named.
+#[test]
+fn renamed_symbols_are_reported_as_renames() {
+    let r = Repo::new("renames");
+    r.write("src/names.ts", "export function formatName(first: string, last: string): string {\n  const full = `${first} ${last}`;\n  return full.trim();\n}\n\nexport const LIMIT = 20;\n");
+    r.write("src/profile.ts", "import { formatName } from './names';\nexport const title = (u: any) => formatName(u.first, u.last);\n");
+    r.commit("base");
+    r.write("src/names.ts", "export function formatFullName(first: string, last: string): string {\n  const full = `${first} ${last}`;\n  return full.trim();\n}\n\nexport const LIMIT = 20;\n");
+    r.commit("rename");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("-formatName(renamed to formatFullName)") && !b.contains("+formatFullName"), "{b}");
+    assert!(
+        b.lines().any(|l| l.contains(" CRITICAL breaking-change src/names.ts:1 ") && l.contains("formatName renamed to formatFullName but 1 caller not updated: src/profile.ts:2")),
+        "{b}"
+    );
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.contains("formatName → formatFullName") && md.contains("`formatName` renamed to formatFullName"), "{md}");
+
+    // A changed body under a new name is still a removal and an addition.
+    r.write("src/names.ts", "export function fullName(first: string, last: string): string {\n  return [first, last].join(' ');\n}\n\nexport const LIMIT = 20;\n");
+    r.commit("rewrite");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("+fullName") && b.contains("-formatFullName") && !b.contains("renamed"), "{b}");
+}
+
+/// A class is marked changed only when its own lines change: editing one tracked member marks
+/// that member, and a class renamed with its members intact is one rename.
+#[test]
+fn a_member_change_marks_the_member_not_its_class() {
+    let r = Repo::new("class-members");
+    let svc = |total: &str, field: &str, name: &str| {
+        format!("package com.shop;\n\npublic class {name} {{\n    private int {field} = 0;\n\n    public int total(int a) {{\n        return {total};\n    }}\n\n    public int count() {{\n        return 1;\n    }}\n}}\n")
+    };
+    r.write("src/main/java/com/shop/OrderService.java", &svc("a", "seen", "OrderService"));
+    r.commit("base");
+    let files = |r: &Repo| {
+        let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+        b.lines().find(|l| l.contains(".java [")).unwrap_or("").to_string()
+    };
+
+    r.write("src/main/java/com/shop/OrderService.java", &svc("a * 2", "seen", "OrderService"));
+    r.commit("member");
+    let l = files(&r);
+    assert!(l.contains("~OrderService.total") && !l.contains("~OrderService ") && !l.contains("OrderService.count"), "{l}");
+
+    r.write("src/main/java/com/shop/OrderService.java", &svc("a * 2", "calls", "OrderService"));
+    r.commit("field");
+    let l = files(&r);
+    assert!(l.ends_with("~OrderService"), "a private field is the class's own line: {l}");
+
+    r.git(&["mv", "src/main/java/com/shop/OrderService.java", "src/main/java/com/shop/Orders.java"]);
+    r.write("src/main/java/com/shop/Orders.java", &svc("a * 2", "calls", "Orders"));
+    r.commit("rename class");
+    let l = files(&r);
+    assert!(l.contains("-OrderService(renamed to Orders)") && !l.contains(".total") && !l.contains(".count"), "{l}");
+}
+
+/// A destructured parameter that gains or loses properties is described by those properties.
+#[test]
+fn destructured_parameters_name_the_changed_properties() {
+    let r = Repo::new("props");
+    r.write("src/Card.tsx", "export function Card({ title, subtitle, price }: Props) {\n  return <div>{title}{subtitle}{price}</div>;\n}\n");
+    r.write("src/Page.tsx", "import { Card } from './Card';\nexport const Page = () => <Card title=\"a\" subtitle=\"b\" price={1} />;\n");
+    r.write("src/math.ts", "export function add(a: number, b: number): number {\n  return a + b;\n}\n");
+    r.write("src/sum.ts", "import { add } from './math';\nexport const two = add(1, 1);\n");
+    r.commit("base");
+    r.write("src/Card.tsx", "export function Card({ title, price, caption = '' }: Props) {\n  return <div>{title}{caption}{price}</div>;\n}\n");
+    r.write("src/math.ts", "export function add(a: number, b: number, c: number): number {\n  return a + b + c;\n}\n");
+    r.commit("change");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("Card props changed (removed subtitle; added caption) but 1 caller not updated: src/Page.tsx:2"), "{b}");
+    assert!(b.contains("add signature changed (a, b) → (a, b, c) but 1 caller not updated"), "ordinary parameters keep both lists: {b}");
+}
+
+/// Rails `resources`: the seven routes (or those `only:`/`except:` keep), `member do` and
+/// `collection do` routes, nesting, and authentication looked up per action in the controller.
+#[test]
+fn rails_resources_expand_to_routes_and_check_the_controller() {
+    let r = Repo::new("rails-resources");
+    r.write("config/routes.rb", "Rails.application.routes.draw do\nend\n");
+    r.write("app/controllers/application_controller.rb", "class ApplicationController < ActionController::Base\nend\n");
+    r.write(
+        "app/controllers/photos_controller.rb",
+        "class PhotosController < ApplicationController\n  before_action :authenticate_user!, except: [:index, :show, :search]\n\n  def index; end\n  def show; end\n  def search; end\n  def publish; end\nend\n",
+    );
+    r.write(
+        "app/controllers/comments_controller.rb",
+        "class CommentsController < ApplicationController\n  before_action :authenticate_user!\nend\n",
+    );
+    r.write("app/controllers/admin/reports_controller.rb", "class Admin::ReportsController < ApplicationController\nend\n");
+    r.write("app/controllers/profiles_controller.rb", "class ProfilesController < ApplicationController\n  before_action :require_login\nend\n");
+    r.commit("base");
+    r.write(
+        "config/routes.rb",
+        "Rails.application.routes.draw do\n  resources :photos do\n    member do\n      post :publish\n    end\n    collection do\n      get :search\n    end\n    resources :comments, only: [:create, :destroy]\n  end\n  namespace :admin do\n    resources :reports, only: :index\n  end\n  resource :profile, except: %i[new edit destroy]\nend\n",
+    );
+    r.commit("routes");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(
+        issue(&b, "unauth-route", "config/routes.rb:2 2 new routes on this line (index, show) have no authentication before_action in their controller"),
+        "only the excepted actions of the seven: {b}"
+    );
+    assert!(issue(&b, "unauth-route", "config/routes.rb:7 New route GET /photos/search has no authentication"), "collection route: {b}");
+    assert!(!b.contains("/photos/:id/publish"), "the member route is behind before_action: {b}");
+    assert!(!b.contains("config/routes.rb:9"), "nested comments are guarded: {b}");
+    assert!(issue(&b, "unauth-route", "config/routes.rb:12 New route GET /admin/reports has no authentication"), "namespaced controller: {b}");
+    assert!(!b.contains("config/routes.rb:14"), "the singular resource uses ProfilesController, which is guarded: {b}");
+    assert_eq!(b.matches(" unauth-route ").count(), 3, "{b}");
+}
+
+/// Go files of one package use each other without importing: a changed function's callers in
+/// sibling files are found, and two files using each other are not an import cycle.
+#[test]
+fn go_same_package_files_are_callers() {
+    let r = Repo::new("go-package");
+    r.write("go.mod", "module example.com/shop\n\ngo 1.22\n");
+    r.write("pricing/pricing.go", "package pricing\n\nfunc Total(cents int) int {\n\treturn cents\n}\n");
+    r.write("pricing/cart.go", "package pricing\n\nfunc Cart(items []int) int {\n\tsum := 0\n\tfor _, c := range items {\n\t\tsum += Total(c)\n\t}\n\treturn sum\n}\n");
+    r.write("pricing/labels.go", "package pricing\n\nfunc Label() string {\n\treturn \"total\"\n}\n");
+    r.write("orders/orders.go", "package orders\n\nimport \"example.com/shop/pricing\"\n\nfunc Place(n int) int {\n\treturn pricing.Cart([]int{n})\n}\n");
+    r.commit("base");
+    r.write("pricing/pricing.go", "package pricing\n\nfunc Total(cents int, currency string) int {\n\tif currency == \"\" {\n\t\treturn Cart(nil)\n\t}\n\treturn cents\n}\n");
+    r.commit("change");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "breaking-change", "Total signature changed (cents) → (cents, currency) but 1 caller not updated: pricing/cart.go:6"), "{b}");
+    assert!(!b.contains("labels.go"), "a sibling that names nothing of the changed file is not a dependent: {b}");
+    assert!(!b.contains("circular-import"), "pricing.go and cart.go use each other, which a package allows: {b}");
+}
+
+/// package.json `exports` maps (conditions, subpaths, patterns) and aliases declared in a
+/// tsconfig that the nearest tsconfig.json only lists under `references`.
+#[test]
+fn exports_maps_and_tsconfig_references_resolve() {
+    let r = Repo::new("exports");
+    r.write("package.json", "{ \"name\": \"acme\", \"private\": true, \"workspaces\": [\"packages/*\", \"web\"] }\n");
+    r.write(
+        "packages/core/package.json",
+        "{\n  \"name\": \"@acme/core\",\n  \"exports\": {\n    \".\": { \"types\": \"./dist/index.d.ts\", \"import\": \"./dist/index.mjs\" },\n    \"./money\": \"./dist/currency/money.js\",\n    \"./hooks/*\": { \"default\": \"./dist/react/hooks/*.js\" }\n  }\n}\n",
+    );
+    r.write("packages/core/src/index.ts", "export function version(): string {\n  return '1';\n}\n");
+    r.write("packages/core/src/currency/money.ts", "export function format(cents: number): string {\n  return `$${cents / 100}`;\n}\n");
+    r.write("packages/core/src/react/hooks/useCart.ts", "export function useCart(id: string): string[] {\n  return [id];\n}\n");
+    // Vite's layout: tsconfig.json only references the files that hold the settings.
+    r.write("web/tsconfig.json", "{ \"files\": [], \"references\": [{ \"path\": \"./tsconfig.app.json\" }, { \"path\": \"./tsconfig.node.json\" }] }\n");
+    r.write("web/tsconfig.app.json", "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] } }, \"include\": [\"src\"] }\n");
+    r.write("web/tsconfig.node.json", "{ \"compilerOptions\": { \"composite\": true } }\n");
+    r.write("web/src/lib/total.ts", "export function total(items: number[]): number {\n  return items.length;\n}\n");
+    r.write("web/src/pages/cart.ts", "import { total } from '@/lib/total';\nimport { format } from '@acme/core/money';\nimport { useCart } from '@acme/core/hooks/useCart';\n\nexport const label = format(total([1])) + useCart('a').length;\n");
+    r.write("web/src/pages/about.ts", "import { version } from '@acme/core';\n\nexport const v = version();\n");
+    r.commit("base");
+    r.write("packages/core/src/index.ts", "export function version(short: boolean): string {\n  return short ? '1' : '1.0';\n}\n");
+    r.write("packages/core/src/currency/money.ts", "export function format(cents: number, locale: string): string {\n  return `$${cents / 100}`;\n}\n");
+    r.write("packages/core/src/react/hooks/useCart.ts", "export function useCart(id: string, live: boolean): string[] {\n  return [id];\n}\n");
+    r.write("web/src/lib/total.ts", "export function total(items: number[], tax: number): number {\n  return items.length;\n}\n");
+    r.commit("change");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    for (symbol, caller) in [("version", "web/src/pages/about.ts:3"), ("format", "web/src/pages/cart.ts:5"), ("useCart", "web/src/pages/cart.ts:5"), ("total", "web/src/pages/cart.ts:5")] {
+        assert!(
+            b.lines().any(|l| l.contains(" breaking-change ") && l.contains(&format!(" {symbol} signature changed")) && l.contains(&format!("1 caller not updated: {caller}"))),
+            "{symbol} → {caller}: {b}"
+        );
+    }
+}
+
+/// A `//` comment inside a route registration is not code: an apostrophe in it does not hide
+/// the call's closing parenthesis, and a guard word in it does not guard the route.
+#[test]
+fn comments_inside_route_calls_are_not_code() {
+    let r = Repo::new("route-comments");
+    r.write("src/api.ts", "import { Router } from 'express';\nimport { requireAuth } from './auth';\nexport const router = Router();\n\nrouter.get('/me', requireAuth, (req, res) => res.json({}));\n");
+    r.commit("base");
+    r.write(
+        "src/api.ts",
+        "import { Router } from 'express';\nimport { requireAuth } from './auth';\nexport const router = Router();\n\nrouter.get('/me', requireAuth, (req, res) => res.json({}));\nrouter.post('/export', // don't cache this one\n  (req, res) => {\n    res.json({ ok: true });\n  },\n);\nrouter.get('/open', // TODO: add auth\n  (req, res) => res.json({}),\n);\nrouter.get('/docs', requireAuth, // see https://example.com/it's-fine\n  (req, res) => res.json({}),\n);\n",
+    );
+    r.commit("routes");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "unauth-route", "src/api.ts:6 New route POST /export"), "the guarded route above must not vouch for it: {b}");
+    assert!(issue(&b, "unauth-route", "src/api.ts:11 New route GET /open"), "a comment is not a guard: {b}");
+    assert!(!b.contains("GET /docs"), "a real guard before a comment still counts: {b}");
+}
+
+/// What `--format agent` says about the last commit of `r`.
+fn last_commit_brief(r: &Repo) -> String {
+    r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"])
+}
+
+/// Swift: files of a module name each other's types without importing; Vapor routes.
+#[test]
+fn swift_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("swift");
+    let calc = |sig: &str| format!("import Foundation\n\npublic struct PriceCalculator {{\n    public func total({sig}) -> Int {{\n        return cents\n    }}\n\n    private func round(_ value: Int) -> Int {{\n        return value\n    }}\n}}\n\nfunc formatMoney(_ cents: Int) -> String {{\n    return \"total\"\n}}\n");
+    let routes = |more: &str| format!("import Vapor\n\nfunc routes(_ app: Application) throws {{\n    let protected = app.grouped(UserAuthenticator())\n    protected.get(\"orders\", \":id\") {{ req in\n        return \"ok\"\n    }}\n{more}}}\n");
+    r.write("Package.swift", "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(name: \"App\")\n");
+    r.write("Sources/App/PriceCalculator.swift", &calc("cents: Int"));
+    r.write("Sources/App/Checkout.swift", "struct Checkout {\n    let calculator = PriceCalculator()\n\n    func pay(cents: Int) -> Int {\n        return calculator.total(cents: cents)\n    }\n}\n");
+    r.write("Sources/App/Banner.swift", "struct Banner {\n    let title: String\n}\n");
+    r.write("Sources/App/routes.swift", &routes(""));
+    r.write("Tests/AppTests/PriceCalculatorTests.swift", "import XCTest\n@testable import App\n\nfinal class PriceCalculatorTests: XCTestCase {\n    func testTotal() {\n        XCTAssertEqual(PriceCalculator().total(cents: 100), 100)\n    }\n}\n");
+    r.commit("base");
+    r.write("Sources/App/PriceCalculator.swift", &calc("cents: Int, currency: String"));
+    r.write(
+        "Sources/App/routes.swift",
+        &routes("    protected.delete(\"orders\", \":id\") { req in\n        return \"gone\"\n    }\n    app.post(\"admin\", \"refund\") { req in\n        let task = Process()\n        task.arguments = [\"-c\", \"refund \\(req.id)\"]\n        return \"done\"\n    }\n"),
+    );
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    assert!(
+        issue(&b, "breaking-change", "PriceCalculator.total signature changed (cents) → (cents, currency) but 2 callers not updated: Sources/App/Checkout.swift:5, Tests/AppTests/PriceCalculatorTests.swift:6"),
+        "{b}"
+    );
+    assert!(b.contains("M Sources/App/PriceCalculator.swift [core] +1/-1 !PriceCalculator.total(cents)->(cents, currency) | 2 dependents"), "private members and untouched functions stay out: {b}");
+    assert!(b.contains("tests: PriceCalculatorTests.swift") && !b.contains("Banner.swift"), "{b}");
+    assert!(issue(&b, "unauth-route", "Sources/App/routes.swift:11 New route POST /admin/refund"), "{b}");
+    assert!(!b.contains("DELETE /orders/:id"), "the route on the authenticated group is guarded: {b}");
+    assert!(issue(&b, "dangerous-sink", "Sources/App/routes.swift:13 Shell command built dynamically"), "{b}");
+}
+
+/// Dart: `package:` and relative imports, methods and top-level functions, shelf_router routes.
+#[test]
+fn dart_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("dart");
+    let price = |total: &str, money: &str| format!("class Price {{\n  final int cents;\n  const Price(this.cents);\n\n  int total({total}) {{\n    return cents * quantity;\n  }}\n\n  int _round(int v) => v;\n}}\n\nString formatMoney({money}) => 'total';\n");
+    let server = |more: &str| format!("import 'package:shelf_router/shelf_router.dart';\nimport 'package:shop/cart.dart';\n\nRouter build() {{\n  final router = Router();\n  router.get('/health', authenticated(health));\n{more}  return router;\n}}\n");
+    r.write("pubspec.yaml", "name: shop\nenvironment:\n  sdk: ^3.0.0\n");
+    r.write("lib/src/price.dart", &price("int quantity", "int cents"));
+    r.write("lib/cart.dart", "import 'package:shop/src/price.dart';\n\nint cartTotal(Price p) {\n  return p.total(2);\n}\n");
+    r.write("lib/src/label.dart", "import 'price.dart';\n\nString label(int c) => formatMoney(c);\n");
+    r.write("lib/src/other.dart", "int unrelated() => 1;\n");
+    r.write("bin/server.dart", &server(""));
+    r.write("test/price_test.dart", "import 'package:shop/src/price.dart';\nimport 'package:test/test.dart';\n\nvoid main() {\n  test('sums', () {\n    expect(const Price(100).total(2), 200);\n  });\n}\n");
+    r.commit("base");
+    r.write("lib/src/price.dart", &price("int quantity, {int discount = 0}", "int cents, String currency"));
+    r.write(
+        "bin/server.dart",
+        &server("  router.get('/orders', authenticated(listOrders));\n  router.post('/admin/refund', (Request request) async {\n    await Process.run('sh', ['-c', 'refund $id']);\n    return Response.ok('done');\n  });\n"),
+    );
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    assert!(
+        issue(&b, "breaking-change", "Price.total signature changed (quantity) → (quantity, {discount}) but 2 callers not updated: lib/cart.dart:4, test/price_test.dart:6"),
+        "through `package:shop/`: {b}"
+    );
+    assert!(issue(&b, "breaking-change", "formatMoney signature changed (cents) → (cents, currency) but 1 caller not updated: lib/src/label.dart:3"), "through a relative import: {b}");
+    assert!(b.contains("M lib/src/price.dart [core] +2/-2 !Price.total(quantity)->(quantity, {discount}) !formatMoney(cents)->(cents, currency) | 4 dependents"), "{b}");
+    assert!(b.contains("tests: price_test.dart") && !b.contains("other.dart") && !b.contains("_round"), "{b}");
+    assert!(issue(&b, "unauth-route", "bin/server.dart:8 New route POST /admin/refund"), "{b}");
+    assert!(!b.contains("GET /orders"), "wrapped in an auth handler: {b}");
+    assert!(issue(&b, "dangerous-sink", "bin/server.dart:9 Shell command built dynamically"), "{b}");
+}
+
+/// Scala: imports with braces, same-package use without an import, http4s routes.
+#[test]
+fn scala_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("scala");
+    let calc = |sig: &str| format!("package com.shop.pricing\n\nobject PriceCalculator {{\n  def total({sig}): Int = {{\n    cents\n  }}\n\n  private def round(v: Int): Int = v\n}}\n\ncase class Money(cents: Int)\n");
+    let routes = |open: &str, secured: &str| {
+        format!("package com.shop.api\n\nimport org.http4s._\nimport org.http4s.dsl.io._\n\nobject Routes {{\n  val open: HttpRoutes[IO] = HttpRoutes.of[IO] {{\n    case GET -> Root / \"health\" => Ok(\"ok\")\n{open}  }}\n\n  val secured: AuthedRoutes[User, IO] = AuthedRoutes.of[User, IO] {{\n    case GET -> Root / \"orders\" / IntVar(id) as user => Ok(\"one\")\n{secured}  }}\n}}\n")
+    };
+    r.write("build.sbt", "name := \"shop\"\n");
+    r.write("src/main/scala/com/shop/pricing/PriceCalculator.scala", &calc("cents: Int"));
+    r.write("src/main/scala/com/shop/orders/OrderService.scala", "package com.shop.orders\n\nimport com.shop.pricing.{Money, PriceCalculator}\n\nclass OrderService {\n  def pay(cents: Int): Int = PriceCalculator.total(cents)\n}\n");
+    r.write("src/main/scala/com/shop/pricing/Discounts.scala", "package com.shop.pricing\n\nobject Discounts {\n  def apply(cents: Int): Int = PriceCalculator.total(cents) - 1\n}\n");
+    r.write("src/main/scala/com/shop/web/Banner.scala", "package com.shop.web\n\ncase class Banner(title: String)\n");
+    r.write("src/main/scala/com/shop/api/Routes.scala", &routes("", ""));
+    r.write("src/test/scala/com/shop/pricing/PriceCalculatorSpec.scala", "package com.shop.pricing\n\nclass PriceCalculatorSpec extends munit.FunSuite {\n  test(\"sums\") {\n    assertEquals(PriceCalculator.total(100), 100)\n  }\n}\n");
+    r.commit("base");
+    r.write("src/main/scala/com/shop/pricing/PriceCalculator.scala", &calc("cents: Int, currency: String"));
+    r.write(
+        "src/main/scala/com/shop/api/Routes.scala",
+        &routes("    case POST -> Root / \"admin\" / \"refund\" => Ok(s\"refund $id\".!!)\n", "    case DELETE -> Root / \"orders\" / IntVar(id) as user => Ok(\"gone\")\n"),
+    );
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    let dir = "src/main/scala/com/shop";
+    assert!(
+        issue(&b, "breaking-change", &format!("PriceCalculator.total signature changed (cents) → (cents, currency) but 3 callers not updated: {dir}/orders/OrderService.scala:6, {dir}/pricing/Discounts.scala:4, src/test/scala/com/shop/pricing/PriceCalculatorSpec.scala:5")),
+        "{b}"
+    );
+    assert!(b.contains(&format!("M {dir}/pricing/PriceCalculator.scala [core] +1/-1 !PriceCalculator.total(cents)->(cents, currency) | 3 dependents")), "{b}");
+    assert!(b.contains("tests: PriceCalculatorSpec.scala") && !b.contains("Banner.scala"), "{b}");
+    assert!(issue(&b, "unauth-route", &format!("{dir}/api/Routes.scala:9 New route POST /admin/refund")), "{b}");
+    assert!(!b.contains("DELETE /orders/:id"), "routes of AuthedRoutes.of are guarded: {b}");
+    assert!(issue(&b, "dangerous-sink", &format!("{dir}/api/Routes.scala:9 Shell command built dynamically")), "{b}");
+}
+
+/// Elixir: modules reached by alias or by full name, `defp` private, Phoenix routes guarded by
+/// the `pipe_through` of their own scope.
+#[test]
+fn elixir_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("elixir");
+    let pricing = |args: &str| format!("defmodule Shop.Pricing do\n  @moduledoc \"Prices.\"\n\n  def total({args}) do\n    cents\n  end\n\n  def free?(cents), do: cents == 0\n\n  defp round(v), do: v\nend\n");
+    let router = |guarded: &str, open: &str| {
+        format!("defmodule ShopWeb.Router do\n  use ShopWeb, :router\n\n  pipeline :browser do\n    plug :accepts, [\"html\"]\n  end\n\n  scope \"/\", ShopWeb do\n    pipe_through [:browser, :require_authenticated_user]\n\n    get \"/settings\", SettingsController, :edit\n{guarded}  end\n\n  scope \"/\", ShopWeb do\n    pipe_through :browser\n\n    get \"/\", PageController, :home\n{open}  end\nend\n")
+    };
+    r.write("mix.exs", "defmodule Shop.MixProject do\n  use Mix.Project\nend\n");
+    r.write("lib/shop/pricing.ex", &pricing("cents"));
+    r.write("lib/shop/checkout.ex", "defmodule Shop.Checkout do\n  alias Shop.Pricing\n\n  def pay(cents) do\n    Pricing.total(cents)\n  end\nend\n");
+    r.write("lib/shop/report.ex", "defmodule Shop.Report do\n  def line(cents), do: Shop.Pricing.total(cents)\nend\n");
+    r.write("lib/shop/banner.ex", "defmodule Shop.Banner do\n  def title, do: \"hello\"\nend\n");
+    r.write("lib/shop_web/router.ex", &router("", ""));
+    r.write("test/shop/pricing_test.exs", "defmodule Shop.PricingTest do\n  use ExUnit.Case\n  alias Shop.Pricing\n\n  test \"sums\" do\n    assert Pricing.total(100) == 100\n  end\nend\n");
+    r.commit("base");
+    r.write("lib/shop/pricing.ex", &pricing("cents, currency"));
+    r.write(
+        "lib/shop_web/router.ex",
+        &router(
+            "    resources \"/orders\", OrderController, only: [:index, :show]\n",
+            "    post \"/admin/refund\", AdminController, :refund\n    resources \"/exports\", ExportController, only: [:index, :create]\n",
+        ),
+    );
+    r.write("lib/shop/banner.ex", "defmodule Shop.Banner do\n  def title, do: \"hello\"\n\n  def render(path) do\n    System.cmd(\"sh\", [\"-c\", \"convert #{path} out.png\"])\n  end\nend\n");
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    assert!(
+        issue(&b, "breaking-change", "Pricing.total signature changed (cents) → (cents, currency) but 3 callers not updated: lib/shop/checkout.ex:5, lib/shop/report.ex:2, test/shop/pricing_test.exs:6"),
+        "{b}"
+    );
+    assert!(b.contains("M lib/shop/pricing.ex [core] +1/-1 !Pricing.total(cents)->(cents, currency) | 3 dependents"), "{b}");
+    assert!(b.contains("tests: pricing_test.exs") && !b.contains("round"), "{b}");
+    assert!(issue(&b, "unauth-route", "lib/shop_web/router.ex:19 New route POST /admin/refund"), "{b}");
+    assert!(issue(&b, "unauth-route", "lib/shop_web/router.ex:20 2 new routes on this line (GET /exports and 1 more) have no auth/guard/middleware nearby"), "{b}");
+    assert!(!issue(&b, "unauth-route", "router.ex:12"), "resources under pipe_through :require_authenticated_user are guarded: {b}");
+    assert!(issue(&b, "dangerous-sink", "lib/shop/banner.ex:5 Shell command built dynamically"), "{b}");
+}
+
+/// SQL and shell calls in each newer language's own idiom; literals and bound parameters pass.
+#[test]
+fn dangerous_calls_in_swift_dart_scala_and_elixir() {
+    let r = Repo::new("newer-sinks");
+    for f in ["Sources/App/Tools.swift", "lib/tools.dart", "src/main/scala/app/Tools.scala", "lib/app/tools.ex"] {
+        r.write(f, "\n");
+    }
+    r.commit("base");
+    r.write(
+        "Sources/App/Tools.swift",
+        "struct Tools {\n    func a(db: Database, id: String) throws {\n        try db.execute(\"select * from users where id = \\(id)\")\n        try db.execute(\"select * from users where id = ?\", [id])\n        let task = Process()\n        task.arguments = [\"-c\", \"convert \" + id]\n        task.arguments = [\"--version\"]\n    }\n}\n",
+    );
+    r.write(
+        "lib/tools.dart",
+        "Future<void> a(Database db, String id, String dir) async {\n  await db.rawQuery('select * from users where id = $id');\n  await db.rawQuery('select * from users where id = ?', [id]);\n  await Process.run('sh', ['-c', 'ls $dir']);\n  await Process.run('ls', ['-la']);\n  await Process.run(command, [], runInShell: true);\n}\n",
+    );
+    r.write(
+        "src/main/scala/app/Tools.scala",
+        "package app\n\nimport scala.sys.process._\n\nobject Tools {\n  def a(db: Db, id: String, dir: String): Unit = {\n    db.query(s\"select * from users where id = $id\")\n    db.query(\"select * from users where id = ?\", id)\n    s\"ls $dir\".!!\n    \"uptime\".!!\n    Seq(\"sh\", \"-c\", dir).!\n    Runtime.getRuntime.exec(dir)\n  }\n}\n",
+    );
+    r.write(
+        "lib/app/tools.ex",
+        "defmodule App.Tools do\n  def a(id, dir) do\n    Repo.query(\"select * from users where id = #{id}\")\n    Repo.query(\"select * from users where id = $1\", [id])\n    System.shell(\"ls #{dir}\")\n    System.cmd(\"ls\", [\"-la\"])\n    System.cmd(\"sh\", [\"-c\", dir])\n    :os.cmd(dir)\n  end\nend\n",
+    );
+    r.commit("sinks");
+    let b = last_commit_brief(&r);
+    for at in [
+        "Tools.swift:3", "Tools.swift:6", "tools.dart:2", "tools.dart:4", "tools.dart:6", "Tools.scala:7", "Tools.scala:9", "Tools.scala:11", "Tools.scala:12", "tools.ex:3",
+        "tools.ex:5", "tools.ex:7", "tools.ex:8",
+    ] {
+        assert!(issue(&b, "dangerous-sink", at), "{at} should be flagged: {b}");
+    }
+    for at in ["Tools.swift:4", "Tools.swift:7", "tools.dart:3", "tools.dart:5", "Tools.scala:8", "Tools.scala:10", "tools.ex:4", "tools.ex:6"] {
+        assert!(!issue(&b, "dangerous-sink", at), "{at} is a literal or a bound parameter: {b}");
+    }
+}
+
+#[test]
+fn init_writes_gitlab_and_bitbucket_pipelines() {
+    let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let r = Repo::new("init-gitlab");
+    let log = r.ok(&["init", "--ci=gitlab"]);
+    assert!(log.contains("wrote  .gitlab/ci/refract.yml") && log.contains("wrote  .gitlab-ci.yml"), "{log}");
+    assert_eq!(fs::read_to_string(r.dir.join(".gitlab-ci.yml")).unwrap(), "include:\n  - local: .gitlab/ci/refract.yml\n");
+    let job = fs::read_to_string(r.dir.join(".gitlab/ci/refract.yml")).unwrap();
+    assert!(job.contains(&format!("REFRACT_VERSION: {version}")) && job.contains("kirananto/refract/$REFRACT_VERSION/install.sh"), "{job}");
+    assert!(job.contains("$CI_PIPELINE_SOURCE == \"merge_request_event\"") && job.contains("GIT_DEPTH: 0") && job.contains("expose_as: refract report"), "{job}");
+    // The note is optional and comes before the gate, so a failing merge request still gets it.
+    let (note, gate) = (job.find("if [ -n \"$REFRACT_GITLAB_TOKEN\" ]").unwrap(), job.find("--fail-on \"${REFRACT_FAIL_ON:-critical}\"").unwrap());
+    assert!(note < gate && !job.contains("{VERSION}") && !job.contains("{REPO}") && !r.dir.join(".github").exists(), "{job}");
+
+    // An existing pipeline is never rewritten.
+    let own = Repo::new("init-gitlab-own");
+    own.write(".gitlab-ci.yml", "stages: [test]\n");
+    let log = own.ok(&["init", "--ci=gitlab"]);
+    assert!(log.contains("kept   .gitlab-ci.yml: add `- local: .gitlab/ci/refract.yml` to its `include:` list"), "{log}");
+    assert_eq!(fs::read_to_string(own.dir.join(".gitlab-ci.yml")).unwrap(), "stages: [test]\n");
+
+    let b = Repo::new("init-bitbucket");
+    let log = b.ok(&["init", "--ci=bitbucket"]);
+    assert!(log.contains("wrote  bitbucket-pipelines.yml"), "{log}");
+    let pipe = fs::read_to_string(b.dir.join("bitbucket-pipelines.yml")).unwrap();
+    assert!(pipe.contains("pull-requests:") && pipe.contains("depth: full") && pipe.contains(&format!("kirananto/refract/{version}/install.sh")), "{pipe}");
+    assert!(pipe.contains("--base \"$BASE\" --head HEAD --format agent --out /dev/null --fail-on") && pipe.contains("artifacts:\n            - refract.html"), "{pipe}");
+    let log = b.ok(&["init", "--ci=bitbucket"]);
+    assert!(log.contains("kept   bitbucket-pipelines.yml: copy the `pull-requests` step from bitbucket-pipelines.refract.yml"), "{log}");
+    assert_eq!(fs::read_to_string(b.dir.join("bitbucket-pipelines.refract.yml")).unwrap(), pipe);
+
+    for bad in [&["init", "--ci=jenkins"][..], &["init", "--ci=gitlab", "--sarif"]] {
+        let o = Repo::new("init-bad-host").refract(bad);
+        assert_eq!(o.status.code(), Some(2), "{bad:?}");
+    }
+}
+
+/// The scripts inside the generated pipelines, run with a stand-in `curl` that records its
+/// arguments: the requests they would send are the ones the hosts' APIs expect.
+#[cfg(unix)]
+#[test]
+fn pipeline_comment_scripts_send_well_formed_requests() {
+    // The `- |` block of a pipeline: the shell script that posts the comment.
+    fn block(yaml: &str) -> String {
+        let lines: Vec<&str> = yaml.lines().collect();
+        let at = lines.iter().position(|l| l.trim() == "- |").expect("a block script");
+        let depth = lines[at].len() - lines[at].trim_start().len();
+        let body: Vec<&str> = lines[at + 1..].iter().take_while(|l| l.trim().is_empty() || l.len() - l.trim_start().len() > depth).copied().collect();
+        body.join("\n")
+    }
+    let r = feature_repo("pipelines");
+    r.ok(&["init", "--ci=gitlab"]);
+    r.ok(&["--base", "main", "--head", "feature", "--format", "github-md", "--out", "refract.md"]);
+    r.ok(&["--base", "main", "--head", "feature", "--format", "agent", "--budget", "3000", "--out", "refract.txt"]);
+    // Stand-in curl: logs each argument on a line, and answers a GET with $NOTES.
+    r.write("bin/curl", "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> curl.log; done\necho ---- >> curl.log\ncase \" $* \" in *' -X '*|*'--data'*) ;; *) cat \"$NOTES\" ;; esac\n");
+    fs::set_permissions(r.dir.join("bin/curl"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", r.dir.join("bin").display(), std::env::var("PATH").unwrap());
+    let run = |script: &str, env: &[(&str, &str)]| {
+        let _ = fs::remove_file(r.dir.join("curl.log"));
+        r.write("step.sh", script);
+        let o = r.cmd("sh").arg("-e").arg("step.sh").env("PATH", &path).envs(env.iter().copied()).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        fs::read_to_string(r.dir.join("curl.log")).unwrap_or_default()
+    };
+
+    let gitlab = block(&fs::read_to_string(r.dir.join(".gitlab/ci/refract.yml")).unwrap());
+    let env = [("CI_API_V4_URL", "https://gitlab.example/api/v4"), ("CI_PROJECT_ID", "7"), ("CI_MERGE_REQUEST_IID", "3"), ("NOTES", "notes.json")];
+    // Without the token nothing is sent.
+    assert_eq!(run(&gitlab, &env), "");
+    let with_token = [&env[..], &[("REFRACT_GITLAB_TOKEN", "t0ken")]].concat();
+    // No earlier note: one is created.
+    r.write("notes.json", "[{\"id\":41,\"type\":null,\"body\":\"looks good\",\"author\":{\"id\":1}}]");
+    let log = run(&gitlab, &with_token);
+    let api = "https://gitlab.example/api/v4/projects/7/merge_requests/3/notes";
+    assert!(log.contains(&format!("{api}?sort=desc&per_page=100\n")) && log.ends_with(&format!("PRIVATE-TOKEN: t0ken\n--data-urlencode\nbody@note.md\n{api}\n----\n")), "{log}");
+    assert!(!log.contains("PUT"), "{log}");
+    let note = fs::read_to_string(r.dir.join("note.md")).unwrap();
+    assert!(note.starts_with("[//]: # (refract)\n\n## ") && note.contains("```mermaid"), "{note}");
+    // An earlier refract note, in either shape the API has used: it is updated in place.
+    for notes in [
+        "[{\"id\":90,\"type\":null,\"body\":\"hi {x}\",\"author\":{\"id\":1}},{\"id\":77,\"type\":null,\"body\":\"[//]: # (refract)\\n\\n## old\",\"author\":{\"id\":2}}]",
+        "[{\"id\":77,\"body\":\"[//]: # (refract)\\n\\n## old\",\"attachment\":null,\"author\":{\"id\":2}}]",
+    ] {
+        r.write("notes.json", notes);
+        let log = run(&gitlab, &with_token);
+        assert!(log.ends_with(&format!("-X\nPUT\n-H\nPRIVATE-TOKEN: t0ken\n--data-urlencode\nbody@note.md\n{api}/77\n----\n")), "{log}");
+    }
+
+    r.ok(&["init", "--ci=bitbucket"]);
+    let bitbucket = block(&fs::read_to_string(r.dir.join("bitbucket-pipelines.yml")).unwrap());
+    assert_eq!(run(&bitbucket, &[]), "");
+    // A brief with every character JSON must escape.
+    let brief = fs::read_to_string(r.dir.join("refract.txt")).unwrap() + "  > say \"hi\"\\n\tC:\\dir\r\n";
+    r.write("refract.txt", &brief);
+    let log = run(&bitbucket, &[("REFRACT_BITBUCKET_TOKEN", "t0ken"), ("BITBUCKET_REPO_FULL_NAME", "team/shop"), ("BITBUCKET_PR_ID", "12")]);
+    assert!(
+        log.ends_with("-X\nPOST\n-H\nAuthorization: Bearer t0ken\n-H\nContent-Type: application/json\n--data-binary\n@comment.json\nhttps://api.bitbucket.org/2.0/repositories/team/shop/pullrequests/12/comments\n----\n"),
+        "{log}"
+    );
+    // The payload is one JSON string that reads back as the brief in a code block.
+    let json = fs::read_to_string(r.dir.join("comment.json")).unwrap();
+    let raw = json.strip_prefix("{\"content\":{\"raw\":\"").and_then(|j| j.strip_suffix("\"}}")).expect(&json);
+    let (mut text, mut chars) = (String::new(), raw.chars());
+    while let Some(c) = chars.next() {
+        assert!(c != '"' && c >= ' ', "an unescaped {c:?} in {raw}");
+        match c {
+            '\\' => text.push(match chars.next() {
+                Some('n') => '\n',
+                Some(c @ ('\\' | '"')) => c,
+                other => panic!("unknown escape {other:?}"),
+            }),
+            c => text.push(c),
+        }
+    }
+    assert_eq!(text, format!("```\n{}```", brief.replace('\t', " ").replace('\r', "")));
+}
+
+/// `init --hook` writes a pre-push hook that runs the gate on what is being pushed.
+#[cfg(unix)]
+#[test]
+fn pre_push_hook_stops_a_push_with_a_critical_issue() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = feature_repo("hook");
+    let remote = std::env::temp_dir().join(format!("refract-it-{}-hook-remote.git", std::process::id()));
+    let _ = fs::remove_dir_all(&remote);
+    r.git(&["init", "-q", "--bare", remote.to_str().unwrap()]);
+    r.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    r.git(&["push", "-q", "origin", "main"]);
+
+    let log = r.ok(&["init", "--hook"]);
+    assert!(log.contains("wrote  .git/hooks/pre-push"), "{log}");
+    let hook = r.dir.join(".git/hooks/pre-push");
+    assert_eq!(fs::metadata(&hook).unwrap().permissions().mode() & 0o111, 0o111, "the hook is executable");
+    assert!(r.ok(&["init", "--hook"]).contains("kept   .git/hooks/pre-push"));
+
+    // The hook finds refract on PATH.
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_refract"));
+    let path = format!("{}:{}", bin.parent().unwrap().display(), std::env::var("PATH").unwrap());
+    let push = |args: &[&str], env: &[(&str, &str)]| r.cmd("git").arg("push").args(args).env("PATH", &path).envs(env.iter().copied()).output().unwrap();
+    // `feature` commits secrets: Critical.
+    let o = push(&["origin", "feature"], &[]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success() && err.contains("at or above critical") && err.contains("ISSUES") && err.contains("CRITICAL secret"), "{err}");
+    assert!(r.git(&["ls-remote", "origin", "feature"]).is_empty(), "nothing was pushed");
+    // Deleting a branch, or a push with nothing Critical, goes through; so does --no-verify.
+    r.git(&["checkout", "-q", "-b", "docs", "main"]);
+    r.write("NOTES.md", "notes\n");
+    r.commit("notes");
+    let o = push(&["origin", "docs"], &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(push(&["origin", ":docs"], &[]).status.success());
+    // A stricter level stops what the default lets through.
+    r.write("src/eval.ts", "export function run(code: string) {\n  return eval(code);\n}\n");
+    r.commit("eval");
+    assert!(!push(&["origin", "docs"], &[("REFRACT_FAIL_ON", "high")]).status.success());
+    assert!(push(&["origin", "docs"], &[]).status.success());
+    assert!(push(&["--no-verify", "origin", "feature"], &[]).status.success());
+    let _ = fs::remove_dir_all(&remote);
 }

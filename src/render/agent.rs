@@ -52,7 +52,9 @@ pub fn render(r: &Report, budget: Option<usize>) -> String {
         let cuts = limits.cuts();
         let note = if cuts.is_empty() { String::new() } else { format!("budget: {budget} tokens; cut: {}\n", cuts.join(", ")) };
         out = render_with(r, limits, &note);
-        if tokens(&out) <= budget {
+        // The estimate (four characters per token) runs low for code, which tokenizes
+        // closer to 3.3: keep a 10% margin so the brief fits a real tokenizer's count.
+        if tokens(&out) * 10 <= budget * 9 {
             return out;
         }
     }
@@ -131,15 +133,15 @@ fn render_with(r: &Report, limits: Limits, note: &str) -> String {
     };
     let unlisted = r.files.iter().filter(|f| !listed(f)).count();
     for f in r.files.iter().filter(listed) {
-        let symbols: Vec<String> = f.deltas.iter().take(10).map(delta).collect();
-        let what = if symbols.is_empty() { format!("+{}/-{} lines", f.added.len(), f.removed) } else { symbols.join(" ") };
+        let symbols: String = f.deltas.iter().take(10).map(|d| format!(" {}", delta(d))).collect();
         let more = if f.deltas.len() > 10 { format!(" +{} more", f.deltas.len() - 10) } else { String::new() };
         let deps = if f.impacted.is_empty() { String::new() } else { format!(" | {}", super::plural(f.impacted.len(), "dependent", "dependents")) };
         let nums: Vec<String> =
             r.findings.iter().enumerate().filter(|(_, x)| x.file == f.path).map(|(i, _)| format!("#{}", i + 1)).collect();
         let issues = if nums.is_empty() { String::new() } else { format!(" | {}", nums.join(" ")) };
         let tests = test_hint(r, f);
-        let _ = writeln!(body, "{} {} {} {what}{more}{deps}{tests}{issues}", f.status.letter(), f.path, layer(f.layer));
+        let size = format!("+{}/-{}", f.added.len(), f.removed);
+        let _ = writeln!(body, "{} {} {} {size}{symbols}{more}{deps}{tests}{issues}", f.status.letter(), f.path, layer(f.layer));
     }
     if unlisted > 0 {
         let _ = writeln!(body, "(+{} without issues not listed)", super::plural(unlisted, "file", "files"));
@@ -150,15 +152,13 @@ fn render_with(r: &Report, limits: Limits, note: &str) -> String {
         let ws = if skipped_ws > 0 { format!("; {skipped_ws} whitespace-only hunks dropped") } else { String::new() };
         let _ = write!(body, "\nDIFF (risky files only, no context lines{ws})\n{diff}");
     }
-    let rest: Vec<String> = r
-        .files
-        .iter()
-        .filter(|f| !focus.contains(f.path.as_str()) && (f.added.len() + f.removed) > 0 && listed(f))
-        .map(|f| format!("{} +{}/-{}", f.path, f.added.len(), f.removed))
-        .collect();
-    if !rest.is_empty() {
+    // `FILES` has each file's size, so this says how many have no hunk above, not which.
+    let shown = |f: &&FileChange| format!("\n{diff}").contains(&format!("\n@@ {}:", f.path));
+    let rest = r.files.iter().filter(|f| f.added.len() + f.removed > 0 && !shown(f)).count();
+    if rest > 0 {
         let cmd = if r.head == "working tree" { format!("git diff {}", r.base) } else { format!("git diff {}...{}", r.base, r.head) };
-        let _ = writeln!(body, "\nNOT SHOWN (summarized above; read with `{cmd} -- <path>`): {}", rest.join(", "));
+        let what = if diff.is_empty() { "every hunk; read a file's".to_string() } else { format!("the hunks of {}; read one", super::plural(rest, "other file", "other files")) };
+        let _ = writeln!(body, "\nNOT SHOWN ({what} with `{cmd} -- <path>`)");
     }
 
     let (adds, dels) = r.files.iter().fold((0, 0), |(a, d), f| (a + f.added.len(), d + f.removed));
@@ -170,7 +170,10 @@ fn render_with(r: &Report, limits: Limits, note: &str) -> String {
     let mut head = String::new();
     let _ = writeln!(head, "REFRACT BRIEF {}..{} risk={}", r.base, r.head, r.risk.name());
     let _ = writeln!(head, "{} files +{adds}/-{dels} | {} unchanged dependents | {tests}", r.files.len(), r.blast.len());
-    head.push_str("key: A/M/D/R file status; symbols +added ~changed !signature-changed -removed; #n = issue\n");
+    if let Some(v) = super::vendored_note(r) {
+        let _ = writeln!(head, "also: {v}");
+    }
+    head.push_str("key: A/M/D/R file status; +n/-n lines; symbols +added ~changed !signature-changed -removed; #n = issue\n");
     head.push_str(note);
     let size = (head.len() + body.len() + 60) / 4;
     let _ = writeln!(head, "size: ~{size} tokens; the full diff is ~{} tokens", r.diff_bytes / 4);
@@ -210,7 +213,8 @@ fn hunks(r: &Report, focus: &BTreeSet<&str>, max_lines: usize) -> (String, usize
             if total >= max_lines {
                 break;
             }
-            let _ = writeln!(out, "@@ {}:{start}", f.path);
+            // Written under its header only if a line of it is: none is once the file's cap is reached.
+            let mut shown = String::new();
             let mut n = *start;
             for l in chunk {
                 if lines >= MAX_FILE_LINES || total >= max_lines {
@@ -224,18 +228,21 @@ fn hunks(r: &Report, focus: &BTreeSet<&str>, max_lines: usize) -> (String, usize
                 if let Some(code) = l.strip_prefix('+') {
                     match secrets.iter().find(|(line, _)| *line == n) {
                         Some((_, masked)) => {
-                            let _ = writeln!(out, "+{masked}");
+                            let _ = writeln!(shown, "+{masked}");
                         }
                         None => {
-                            let _ = writeln!(out, "+{code}");
+                            let _ = writeln!(shown, "+{code}");
                         }
                     }
                     n += 1;
                 } else {
-                    let _ = writeln!(out, "{l}");
+                    let _ = writeln!(shown, "{l}");
                 }
                 lines += 1;
                 total += 1;
+            }
+            if !shown.is_empty() {
+                let _ = write!(out, "@@ {}:{start}\n{shown}", f.path);
             }
         }
         let size: usize = f.chunks.iter().map(|(_, c)| c.len()).sum();
@@ -263,6 +270,9 @@ fn delta(d: &crate::parser::SymbolDelta) -> String {
         Change::SignatureChanged => format!("!{}{}->{}", d.name, short_params(&d.old_sig), short_params(&d.new_sig)),
         _ => d.label(),
     };
+    if let Some(to) = &d.renamed {
+        return format!("{base}(renamed to {to})");
+    }
     match (&d.moved, d.change) {
         (Some(to), Change::Deleted) => format!("{base}(moved to {to})"),
         (Some(from), _) => format!("{base}(moved from {from})"),

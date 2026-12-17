@@ -16,6 +16,26 @@ pub fn skipped(path: &str) -> bool {
     path.split('/').any(|s| SKIP_DIRS.contains(&s))
 }
 
+/// For a file inside a vendored or generated directory: the path of that directory
+/// (`web/node_modules`). Such files are counted, never read.
+pub fn vendored_dir(path: &str) -> Option<&str> {
+    let (dirs, _) = path.rsplit_once('/')?;
+    let mut end = 0;
+    for seg in dirs.split('/') {
+        end += seg.len();
+        if SKIP_DIRS.contains(&seg) {
+            return Some(&path[..end]);
+        }
+        end += 1;
+    }
+    None
+}
+
+/// Pathspecs that keep those directories out of a `git diff` or `git grep`.
+pub fn vendored_excludes() -> Vec<String> {
+    SKIP_DIRS.iter().map(|d| format!(":(exclude,glob)**/{d}/**")).collect()
+}
+
 /// A UTF-8 text file under 1 MiB, or `None`.
 pub fn read_text(path: &Path) -> Option<String> {
     if fs::metadata(path).ok()?.len() > MAX_FILE_BYTES {
@@ -48,6 +68,8 @@ pub struct Graph {
     /// with its trailing `\`, directory).
     php_by_stem: BTreeMap<String, Vec<String>>,
     php_psr4: Vec<(String, String)>,
+    /// Dart packages: the `name` of each pubspec.yaml and its directory.
+    dart_packages: Vec<(String, String)>,
     /// tsconfig `paths` aliases and monorepo package names.
     ws: Workspace,
 }
@@ -59,7 +81,10 @@ fn importer_specs(lang: Lang) -> &'static [&'static str] {
         Lang::Py => &["*.py"],
         Lang::Rs => &["*.rs"],
         Lang::Go => &["*.go"],
-        Lang::Java | Lang::Kt => &["*.java", "*.kt"],
+        Lang::Java | Lang::Kt | Lang::Scala => &["*.java", "*.kt", "*.scala", "*.sc"],
+        Lang::Swift => &["*.swift"],
+        Lang::Dart => &["*.dart"],
+        Lang::Ex => &["*.ex", "*.exs"],
         Lang::Cs => &["*.cs"],
         Lang::Php => &["*.php"],
         Lang::Rb => &["*.rb"],
@@ -97,6 +122,11 @@ impl Graph {
                 }
             }
         }
+        let pubspecs: Vec<String> = paths.iter().filter(|p| (*p == "pubspec.yaml" || p.ends_with("/pubspec.yaml")) && !skipped(p)).cloned().collect();
+        for (p, text) in pubspecs.iter().zip(read_many(root, source, &pubspecs)) {
+            let name = text.as_deref().and_then(|t| t.lines().find_map(|l| l.strip_prefix("name:").map(|n| n.trim().trim_matches(['\'', '"']).to_string())));
+            g.dart_packages.extend(name.map(|n| (n, parent(p).to_string())));
+        }
         g.paths = paths.into_iter().filter(|p| Lang::of(p).is_some() && !skipped(p)).collect();
         // Vendored and generated files (node_modules, dist, …) never join the graph, even when the
         // PR changes them: they are not this repo's modules, and a vendored package can bring
@@ -108,7 +138,7 @@ impl Graph {
                 let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
                 g.php_by_stem.entry(stem.to_string()).or_default().push(p.clone());
             }
-            if matches!(Lang::of(p), Some(Lang::Java | Lang::Kt)) {
+            if matches!(Lang::of(p), Some(Lang::Java | Lang::Kt | Lang::Scala)) {
                 let stem = p.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
                 g.jvm_by_stem.entry(stem.to_string()).or_default().push(p.clone());
                 let dir = parent(p).rsplit('/').next().unwrap_or("");
@@ -129,24 +159,48 @@ impl Graph {
         }
         let mut reached: BTreeSet<String> = frontier.iter().cloned().collect();
         let mut pending: BTreeSet<String> = BTreeSet::new();
+        // Names already searched for: every file mentioning one is parsed or was ruled out.
+        let mut searched: BTreeSet<(&[&str], String)> = BTreeSet::new();
         while !frontier.is_empty() {
             // One search per language family, so a TS module name does not pull in Kotlin files.
             let mut by_specs: BTreeMap<&[&str], BTreeSet<String>> = BTreeMap::new();
             for p in &frontier {
                 let Some(lang) = Lang::of(p) else { continue };
-                let tokens = by_specs.entry(importer_specs(lang)).or_default();
-                tokens.extend(module_token(p));
+                let specs = importer_specs(lang);
+                let mut tokens: Vec<String> = module_token(p).into_iter().collect();
                 // Rails code names the constant (`PriceCalculator`), not the file.
                 tokens.extend(rb_constant(p));
+                // Swift and Elixir code names the type or module.
+                if matches!(lang, Lang::Swift | Lang::Ex) {
+                    tokens.extend(g.nodes.get(p).into_iter().flat_map(|n| declared_names(lang, &n.parsed)).map(String::from));
+                }
                 // Other workspace packages import it by package name (`@acme/ui`).
                 if lang == Lang::Ts {
                     tokens.extend(g.ws.package_of(p).map(String::from));
                 }
+                // A package's files share one name (`pricing`), as do the files of a directory
+                // module: search for it once.
+                by_specs.entry(specs).or_default().extend(tokens.into_iter().filter(|t| searched.insert((specs, t.clone()))));
             }
             let needles: Vec<&str> = by_specs.values().flatten().map(String::as_str).collect();
-            let hits: Vec<String> = by_specs
-                .iter()
-                .flat_map(|(specs, tokens)| git::grep_files(root, source, &tokens.iter().map(String::as_str).collect::<Vec<_>>(), specs))
+            // Go files of the same package need no import (and no search): every file in the
+            // directory of a reached Go file is a candidate.
+            let go_dirs: BTreeSet<&str> = frontier.iter().filter(|p| p.ends_with(".go")).map(|p| parent(p)).collect();
+            let siblings = go_dirs.iter().flat_map(|d| {
+                let prefix = if d.is_empty() { String::new() } else { format!("{d}/") };
+                g.paths.range(prefix.clone()..).take_while(move |p| p.starts_with(&prefix)).filter(|p| p.ends_with(".go") && parent(p) == *d).cloned()
+            });
+            // The families are searched side by side: a round costs one search, not one each.
+            let found: Vec<String> = std::thread::scope(|s| {
+                let searches: Vec<_> = by_specs
+                    .iter()
+                    .map(|(specs, tokens)| s.spawn(move || git::grep_files(root, source, &tokens.iter().map(String::as_str).collect::<Vec<_>>(), specs)))
+                    .collect();
+                searches.into_iter().flat_map(|h| h.join().expect("git thread")).collect()
+            });
+            let hits: Vec<String> = found
+                .into_iter()
+                .chain(siblings)
                 .filter(|p| g.paths.contains(p) && !g.nodes.contains_key(p))
                 .collect::<BTreeSet<_>>()
                 .into_iter()
@@ -157,8 +211,8 @@ impl Graph {
                 .zip(texts)
                 .filter_map(|(p, text)| {
                     let (lang, text) = (Lang::of(&p)?, text?);
-                    // Same-package Go tests name the package only in `package x`.
-                    (may_import(lang, &text, &needles) || p.ends_with("_test.go")).then_some((p, lang, text))
+                    let sibling = lang == Lang::Go && go_dirs.contains(parent(&p));
+                    (sibling || may_import(lang, &text, &needles)).then_some((p, lang, text))
                 })
                 .collect();
             for (p, parsed, content) in parse_all(candidates) {
@@ -282,12 +336,29 @@ impl Graph {
                 }
                 vec![]
             }
-            Lang::Java | Lang::Kt => self.resolve_jvm(from, spec),
+            Lang::Java | Lang::Kt | Lang::Scala => self.resolve_jvm(from, spec),
+            // The other files of the language whose declarations this one names.
+            Lang::Swift | Lang::Ex => {
+                let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
+                self.nodes
+                    .iter()
+                    .filter(|(p, n)| p.as_str() != from && Lang::of(p) == Some(lang) && declared_names(lang, &n.parsed).any(|name| mentions(content, name)))
+                    .map(|(p, _)| p.clone())
+                    .collect()
+            }
+            // `package:shop/src/price.dart` is `lib/src/price.dart` of the package named `shop`.
+            Lang::Dart => {
+                let target = match spec.strip_prefix("package:").map(|r| r.split_once('/').unwrap_or((r, ""))) {
+                    Some((pkg, path)) => self.dart_packages.iter().find(|(n, _)| n == pkg).map(|(_, d)| join(&join(d, "lib"), path)),
+                    None => Some(join(dir, spec)),
+                };
+                first(target.into_iter().collect())
+            }
             Lang::Cs => self.resolve_cs(from, spec),
             Lang::Php => self.resolve_php(from, spec),
             Lang::Rb => self.resolve_rb(from, spec),
             Lang::Go if spec == "pkg::" => {
-                // A same-package test: the package's files whose declarations it names.
+                // The package's other files whose declarations this one names.
                 let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
                 self.nodes
                     .iter()
@@ -356,7 +427,7 @@ impl Graph {
         }
         let segs: Vec<&str> = spec.split('.').collect();
         let Some((last, pkg)) = segs.split_last() else { return vec![] };
-        if *last == "*" {
+        if *last == "*" || *last == "_" {
             let hit = package(pkg);
             return if hit.is_empty() { class(pkg) } else { hit };
         }
@@ -507,16 +578,18 @@ impl Graph {
     }
 
     /// Cycles closed by an import edge that `changed` files did not have at the base
-    /// (`changed` pairs each file with its base-version dependencies). Rust, Java, Kotlin, C#, PHP
-    /// and Ruby are skipped: modules and classes may reference each other freely.
+    /// (`changed` pairs each file with its base-version dependencies). Only TypeScript/JavaScript,
+    /// Python and Go are checked: elsewhere modules and classes may reference each other freely.
     pub fn new_cycles(&self, changed: &[(String, BTreeSet<String>)]) -> Vec<Vec<String>> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
         for (f, base_deps) in changed {
-            if matches!(Lang::of(f), None | Some(Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs | Lang::Php | Lang::Rb)) {
+            if !matches!(Lang::of(f), Some(Lang::Ts | Lang::Py | Lang::Go)) {
                 continue;
             }
-            for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t)) {
+            // Files of one Go package may use each other in both directions.
+            let same_package = |t: &str| f.ends_with(".go") && parent(t) == parent(f);
+            for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t) && !same_package(t)) {
                 if let Some(mut path) = self.path(t, f) {
                     path.insert(0, f.clone());
                     if seen.insert(path.iter().cloned().collect::<BTreeSet<_>>()) {
@@ -569,13 +642,26 @@ fn module_token(path: &str) -> Option<String> {
     let stem = file.split('.').next().unwrap_or(file);
     let dir_name = parent(path).rsplit('/').next().filter(|d| !d.is_empty());
     // Kotlin importers name the package (`import a.util.slugify`), not the file.
-    let by_dir = file.ends_with(".go") || file.ends_with(".kt") || matches!(stem, "index" | "__init__" | "mod" | "lib" | "main");
-    match (by_dir, dir_name) {
+    let by_dir = [".go", ".kt", ".scala", ".sc"].iter().any(|e| file.ends_with(e)) || matches!(stem, "index" | "__init__" | "mod" | "lib" | "main");
+    let token = match (by_dir, dir_name) {
         (true, Some(d)) => Some(d.to_string()),
         // Root-level Rust crate files are reached through `crate::`.
         (true, None) if file.ends_with(".rs") => Some("crate".to_string()),
         _ => (!stem.is_empty()).then(|| stem.to_string()),
-    }
+    };
+    // A name like `0` (chunked or generated output: `0.js`, `1.js`) is in nearly every file:
+    // searching for it would pull in the whole repository.
+    token.filter(|t| !t.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The names other files use to reach a file without importing it: a Swift file's top-level
+/// declarations, an Elixir file's modules.
+fn declared_names(lang: Lang, parsed: &Parsed) -> impl Iterator<Item = &str> {
+    parsed
+        .symbols
+        .iter()
+        .filter(move |s| if lang == Lang::Ex { s.kind == "module" } else { !s.name.contains('.') })
+        .map(|s| s.name.as_str())
 }
 
 /// The constant Zeitwerk expects a Ruby file to define: `price_calculator.rb` → `PriceCalculator`.
@@ -603,7 +689,7 @@ fn read_many(root: &Path, source: git::Source, paths: &[String]) -> Vec<Option<S
 /// pass. A cheap test that skips parsing most `git grep` hits.
 fn may_import(lang: Lang, text: &str, names: &[&str]) -> bool {
     // Rust `use` lists span lines; Java/Kotlin/C# use same-package classes without importing them.
-    if matches!(lang, Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs | Lang::Php | Lang::Rb) {
+    if !matches!(lang, Lang::Ts | Lang::Py | Lang::Go | Lang::Dart) {
         return true;
     }
     text.lines().any(|l| {
@@ -717,7 +803,8 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
         || file.starts_with("test_")
         || stem.ends_with("_test")
         || stem.ends_with("_spec")
-        || (matches!(ext, "java" | "kt" | "cs" | "php") && (stem.ends_with("test") || stem.ends_with("tests")))
+        || (matches!(ext, "java" | "kt" | "cs" | "php" | "swift" | "scala") && (stem.ends_with("test") || stem.ends_with("tests")))
+        || (ext == "scala" && (stem.ends_with("spec") || stem.ends_with("suite")))
         || dirs.iter().any(|d| d.ends_with(".tests") || d.ends_with(".test"))
     {
         Layer::Tests
@@ -751,5 +838,30 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
         Layer::Api
     } else {
         Layer::Core
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn module_tokens() {
+        assert_eq!(module_token("src/pricing.ts").as_deref(), Some("pricing"));
+        assert_eq!(module_token("src/cart/index.ts").as_deref(), Some("cart"));
+        assert_eq!(module_token("pricing/total.go").as_deref(), Some("pricing"));
+        assert_eq!(module_token("src/v2.ts").as_deref(), Some("v2"));
+        assert_eq!(module_token("third_party/chunks/0.js"), None, "numeric names match everything");
+        assert_eq!(module_token("third_party/1234/index.js"), None);
+    }
+
+    #[test]
+    fn vendored_directories() {
+        assert_eq!(vendored_dir("node_modules/pkg/a.js"), Some("node_modules"));
+        assert_eq!(vendored_dir("web/node_modules/pkg/a.js"), Some("web/node_modules"));
+        assert_eq!(vendored_dir("a/b/dist/main.js"), Some("a/b/dist"));
+        assert_eq!(vendored_dir("scripts/build"), None, "a file, not a directory");
+        assert_eq!(vendored_dir("src/vendor.ts"), None);
+        assert_eq!(vendored_dir("src/distribution/a.ts"), None);
     }
 }

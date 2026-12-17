@@ -12,12 +12,14 @@
   <a href="https://kirananto.github.io/refract/demo/report.html">Live report</a> ·
   <a href="#agent-setup-60-seconds">Agent setup</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://kirananto.github.io/refract/brand/">Brand kit</a>
 </p>
 
 `refract` is a single Rust binary with **zero dependencies** (only `std`). It shells out to `git`, parses
-TypeScript/JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP and Ruby, builds a repo-wide import graph (following
-tsconfig `paths` aliases and monorepo package names), and projects the diff into:
+TypeScript/JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, Dart, Scala and Elixir, builds a repo-wide
+import graph (following
+tsconfig `paths` aliases, monorepo package names and their `exports` maps), and projects the diff into:
 
 | Format | For |
 | --- | --- |
@@ -66,14 +68,14 @@ ISSUES (most severe first; check each in the code)
   > export const AWS_ACCESS_KEY_ID = 'AKIA…';
 ...
 FILES
-M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5
+M src/lib/pricing.ts [core] +3/-2 !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5
 ...
 DIFF (risky files only, no context lines)
 @@ src/lib/pricing.ts:1
 -export function calculatePrice(base: number): number {
 +export function calculatePrice(base: number, currency: string): number {
 ...
-NOT SHOWN (summarized above; read with `git diff main...feature -- <path>`): package.json +2/-1, src/services/discount.ts +5/-0
+NOT SHOWN (the hunks of 2 other files; read one with `git diff main...feature -- <path>`)
 ```
 
 ## For humans: the impact map
@@ -105,6 +107,7 @@ flowchart LR
     d3["<b>orders.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
     d4["<b>invoice.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
     d5["<b>pricing.test.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
+    dmore["+1 more file"]
   end
   c2 --> c3
   c3 --> c6
@@ -120,6 +123,7 @@ flowchart LR
   class c2,c3,c4 high
   class c6 added
   class c5 modified
+  class dmore impacted
   class d0,d1,d2,d3,d4,d5 broken
   linkStyle 3,5,6,7,8,9 stroke:#ef4444,stroke-width:2.5px
 ```
@@ -132,27 +136,47 @@ underneath. `--format html` adds pan, zoom and clickable issues: see the
 
 ## Install
 
-refract needs `git` and, for now, a Rust toolchain to build it (there are no prebuilt binaries yet;
-see the [roadmap](ROADMAP.md)).
+refract needs `git` and nothing else. Each [release](https://github.com/kirananto/refract/releases)
+has a prebuilt binary for Linux (x86_64 and arm64, static), macOS (Intel and Apple silicon) and
+Windows (x86_64). The install script downloads the one for your machine and checks its SHA-256
+before installing anything.
+
+Linux and macOS (installs to `~/.local/bin`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kirananto/refract/main/install.sh | sh
+```
+
+Windows (PowerShell; installs to `%LOCALAPPDATA%\refract\bin`):
+
+```powershell
+irm https://raw.githubusercontent.com/kirananto/refract/main/install.ps1 | iex
+```
+
+Set `REFRACT_VERSION` (for example `v0.1.0`) to pin a release, and `REFRACT_INSTALL_DIR` to choose
+where the binary goes.
+
+With a Rust toolchain you can build it instead:
 
 ```bash
 cargo install --locked --git https://github.com/kirananto/refract
 ```
 
-From a checkout, use `cargo install --path .` instead.
+From a checkout, use `cargo install --path .`.
 
 ## Usage
 
 ```
 refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html|sarif] [--out <path>] [--fail-on <severity>] [--budget <tokens>]
-refract init [--ci]
+refract init [--ci[=github|gitlab|bitbucket] [--sarif]] [--hook]
 refract --version | --help
 ```
 
 - `--format` defaults to `github-md`.
 - `--base` defaults to `origin/main`, then `origin/master`, then `HEAD~1`. The diff starts at the merge base.
 - Without `--head`, refract compares against the working tree: staged, unstaged and untracked files.
-- `--budget <tokens>` (agent brief only) fits the brief in about that many tokens. It cuts diff lines
+- `--budget <tokens>` (agent brief only) fits the brief in about that many tokens, keeping a 10%
+  margin because the size is an estimate (4 characters per token). It cuts diff lines
   first, then evidence lines, then files without issues, and only then the least severe issues, and says
   what it cut so the agent can fetch it with `git diff`.
 - `--fail-on critical|high|medium|info` exits with status 1 when any issue reaches that severity
@@ -166,16 +190,20 @@ refract --base origin/main --head HEAD --out /dev/null --fail-on high   # CI gat
 ```
 
 `--format sarif` writes SARIF 2.1.0 for GitHub code scanning (or any SARIF dashboard). Findings
-become annotations on the changed lines; accepted findings are uploaded as suppressed. In a
-workflow with `permissions: security-events: write`:
+become annotations on the changed lines; accepted findings are uploaded as suppressed.
+`refract init --ci --sarif` writes these steps into the workflow for you. By hand, in a workflow
+with `permissions: security-events: write`:
 
 ```yaml
 - run: refract --base "origin/${{ github.base_ref }}" --head HEAD --format sarif --out refract.sarif
-- uses: github/codeql-action/upload-sarif@v3
+- uses: github/codeql-action/upload-sarif@v4
   with:
     sarif_file: refract.sarif
     category: refract
 ```
+
+Code scanning needs a public repository or GitHub Advanced Security, which is why the upload is
+opt-in.
 
 ## Languages and frameworks
 
@@ -184,7 +212,7 @@ resolved the way that language's build resolves them, so a changed file leads to
 
 | Language | Imports resolve through | Route and auth checks |
 | --- | --- | --- |
-| TypeScript, JavaScript | Relative paths, tsconfig `paths` (with `extends`), workspace package names | Express, Fastify, Next.js, NestJS |
+| TypeScript, JavaScript | Relative paths, tsconfig `paths` (with `extends` and project `references`), workspace package names and their `exports` maps | Express, Fastify, Next.js, NestJS |
 | Python | Packages and relative imports | Flask, FastAPI |
 | Rust | `crate::`, `super::` and `mod` paths | actix, axum |
 | Go | The `go.mod` module path | gin, chi, net/http |
@@ -193,13 +221,17 @@ resolved the way that language's build resolves them, so a changed file leads to
 | C# | Namespaces (files declaring the namespace whose types the importer names) | ASP.NET controllers and minimal APIs |
 | PHP | Composer PSR-4 roots | Laravel, Symfony |
 | Ruby | `require_relative`, `require` from `lib/`, Rails/Zeitwerk autoloading | Rails, Sinatra |
+| Swift | The module's other files, by the types and functions a file names | Vapor |
+| Dart | Relative paths and `package:` URIs (through `pubspec.yaml`), `export` and `part` | shelf_router |
+| Scala | Packages mapped to directories, `{A, B}` and `_` imports | http4s |
+| Elixir | Module names (`alias`, `import` or the full name) | Phoenix, Plug.Router |
 
 The [website](https://kirananto.github.io/refract/#languages) walks through one import per language.
 
 ## What it checks
 
 **Security**
-- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS, Spring, JAX-RS, Ktor, Javalin, ASP.NET controllers and minimal APIs, Laravel, Symfony, Rails, Sinatra) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session`/`@Secured`/`@RolesAllowed`/`[Authorize]` in the route's own registration call (`router.get('/x', requireAuth, h)`), nearby for decorators and annotations, on the class, or on the router/group (`.use(auth)`, `.Group("/x", Auth())`, Laravel `Route::middleware('auth')->group(...)`, Devise `authenticate :user do`). Rails routes count as guarded when their controller (or `ApplicationController`) has an authentication `before_action` not skipped for that action; `[AllowAnonymous]`/`@PermitAll` overrides a class-level guard
+- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS, Spring, JAX-RS, Ktor, Javalin, ASP.NET controllers and minimal APIs, Laravel, Symfony, Rails, Sinatra, Vapor, shelf_router, http4s, Phoenix, Plug.Router) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session`/`@Secured`/`@RolesAllowed`/`[Authorize]` in the route's own registration call (`router.get('/x', requireAuth, h)`), nearby for decorators and annotations, on the class, or on the router/group (`.use(auth)`, `.Group("/x", Auth())`, Laravel `Route::middleware('auth')->group(...)`, Devise `authenticate :user do`, a Vapor `grouped(...)` builder, http4s `AuthedRoutes.of`, a Phoenix `pipe_through` in the route's `scope`). Rails routes count as guarded when their controller (or `ApplicationController`) has an authentication `before_action` not skipped for that action; `[AllowAnonymous]`/`@PermitAll` overrides a class-level guard
 - Hardcoded secrets: AWS keys, private key headers, provider tokens (GitHub, GitLab, Slack, Stripe live,
   OpenAI, Anthropic, Google, npm, SendGrid), JWTs, database/queue URLs with an embedded password,
   bearer tokens, high-entropy values assigned to secret-like names. UUIDs, git SHAs, placeholders, lockfiles and test fixtures are ignored, and evidence is masked.
@@ -213,7 +245,8 @@ The [website](https://kirananto.github.io/refract/#languages) walks through one 
 **Regression**
 - Removed or signature-changed exported symbols that still have callers, with the exact call sites
   (a symbol moved to another changed file is reported as a move, with the callers still importing
-  the old path; one the old file re-exports is not breaking)
+  the old path; one the old file re-exports is not breaking; one whose body is unchanged under a new
+  name is reported as a rename; a destructured parameter names the properties it gained or lost)
 - `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN`, and `NOT NULL` without `DEFAULT`
 - Changes reaching ≥ 5 downstream files in a PR with no test changes
 - Newly introduced circular imports
@@ -241,10 +274,15 @@ finding there. For repo-wide policy, add a `.refract` file:
 ignore generated/**            # drop all findings in these paths
 allow new-dependency           # accept a category everywhere
 allow secret docs/examples/**  # accept a category in these paths
+auth withTenant                # this name also counts as an authentication guard on a route
+assume-auth services/api/**    # routes here are guarded globally (a gateway, a filter chain)
+severity new-dependency high   # raise or lower a category: critical, high, medium or info
 ```
 
 `.refract` is read from the **base branch**, never from the pull request, so a PR cannot silence
-its own findings; a typo in it is an error, not a silent no-op. Accepted findings do not count toward
+its own findings; a typo in it is an error, not a silent no-op. A pull request that edits `.refract`
+gets a `policy-change` note saying the new policy applies after merge, raised to High when the new
+file has an error. Accepted findings do not count toward
 the risk or `--fail-on`, but every format still lists them under "accepted" so reviewers can
 see what was waved through.
 
@@ -255,37 +293,89 @@ in the repository you want reviewed. It installs refract if needed and sets up t
 
 ```text
 Set up refract (https://github.com/kirananto/refract) for pull request reviews in this repo.
-1. If refract --version fails, install it: cargo install --locked --git https://github.com/kirananto/refract
+1. If refract --version fails, install it: curl -fsSL https://raw.githubusercontent.com/kirananto/refract/main/install.sh | sh
 2. Run refract init in the repo root.
-3. For every PR you review or open, run refract --format agent and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
+3. For every PR you review or open, run refract --format agent --budget 3000 and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
 4. Lead your review with its Critical and High issues, and check each one in the code.
 5. When you create or edit a PR, put the output of refract --format github-md in the description.
 ```
 
 Or do it yourself: run `refract init` (add `--ci` for the GitHub Action). It writes the Agent Skill to
-`.agents/skills/refract/SKILL.md` and links it to `.claude/skills/refract`.
+`.agents/skills/refract/SKILL.md` and links it to `.claude/skills/refract`. The skill asks for the
+brief with `--budget 3000`: a ceiling that leaves ordinary briefs untouched and keeps a very large
+pull request from producing a very large brief.
 
 With `--ci`, `.github/workflows/refract.yml` comments the projection on every PR, then fails the
 check when an issue is Critical (set the `REFRACT_FAIL_ON` repository variable to `high` or `medium`
-to be stricter). Set the `REFRACT_GIT_URL` repository variable to the git URL the workflow should
-install refract from.
+to be stricter). The workflow downloads the prebuilt binary of the refract version that wrote it and
+checks its SHA-256, so it needs no toolchain and no configuration. The comment stops listing files
+before it reaches GitHub's size limit. Add `--sarif` to also upload the findings to code scanning.
+
+### GitLab and Bitbucket
+
+| Command | Writes | What the pipeline does |
+| --- | --- | --- |
+| `refract init --ci=gitlab` | `.gitlab/ci/refract.yml`, and a `.gitlab-ci.yml` that includes it when the repository has none (otherwise it tells you the `include:` line to add) | On merge request pipelines: keeps the HTML report as an artifact linked from the merge request, then gates. With a project access token (`api` scope) in the masked variable `REFRACT_GITLAB_TOKEN`, it also posts the Markdown report as a note and updates that note on later pipelines. |
+| `refract init --ci=bitbucket` | `bitbucket-pipelines.yml` (or `bitbucket-pipelines.refract.yml` to copy from, when you already have one) | On pull requests: keeps the HTML report as an artifact, then gates. With a repository access token in the secured variable `REFRACT_BITBUCKET_TOKEN`, it also posts the brief as a comment (Bitbucket renders neither Mermaid nor HTML in comments). |
+
+Both gate on Critical by default; set `REFRACT_FAIL_ON` to `high` or `medium` to be stricter. The
+scripts in both files are run by refract's tests against a stand-in `curl`, which checks the
+requests they build. They have not been run on GitLab or Bitbucket themselves yet: if one
+misbehaves there, please open an issue.
+
+### Before you push
+
+`refract init --hook` writes a git `pre-push` hook (where git looks for hooks in this repository,
+honoring `core.hooksPath`). It runs the gate on each commit being pushed and stops the push when an
+issue is Critical, printing the issues. `REFRACT_FAIL_ON=high git push` is stricter for one push;
+`git push --no-verify` skips the hook. An existing hook is left alone.
+
+### In the editor
+
+[`editors/vscode`](editors/vscode) is a small VS Code extension with no dependencies and no build
+step. Its command **refract: Show impact map** draws the map for the current diff beside the editor
+and redraws it when you save. It is not on the Marketplace; run it from a checkout:
+
+```bash
+code --extensionDevelopmentPath="$PWD/editors/vscode" /path/to/your/repo
+```
+
+Settings: `refract.path` (the binary, default `refract`) and `refract.base` (the ref to compare
+against). The extension is tested against a stand-in for the VS Code API
+(`node editors/vscode/test.js target/debug/refract`).
 
 ## Limits
 
 - The brief summarizes low-risk files instead of showing them. It cannot judge logic: an agent that
   needs to review a summarized file's behavior must read that file's hunks.
+- Changed files inside `node_modules`, `vendor`, `dist`, `build`, `target`, `.next` or
+  `__pycache__` directories are counted, not read: the report says how many there were and where,
+  and no finding comes from them. A commit that vendors tens of thousands of files stays fast.
 - The parser is lexical rather than a full AST: it reads declarations at the start of a line and
   counts brackets. A "caller" is a file that imports the changed module and names the symbol.
-- Cycle detection skips Rust, Java, Kotlin, C#, PHP and Ruby, where modules and classes may reference each other.
+  A module whose name is only digits (`0.js`) is not searched for.
+- Cycle detection covers TypeScript/JavaScript, Python and Go. In the other languages modules and
+  classes may reference each other.
 - C# namespaces are not paths: a `using` links to the files declaring that namespace whose types the
   importer names, among the files refract reached from the change.
 - PHP classes resolve through composer.json PSR-4 roots, or else by matching the namespace's
   trailing segments to directories. `require`/`include` paths are not followed.
 - Ruby files link through `require_relative`, `require` from `lib/`, and Rails/Zeitwerk autoloading
-  (a file naming `PriceCalculator` depends on `price_calculator.rb`). Rails `resources` routes are
-  not listed.
+  (a file naming `PriceCalculator` depends on `price_calculator.rb`). Rails `resources` and
+  `resource` expand to their routes (honoring `only:`/`except:`, `member do`, `collection do`,
+  nesting and `namespace`); `shallow:`, `concerns` and a custom `path:` are not followed.
 - Java/Kotlin packages are matched to directories (`com/shop/api`), the usual layout. Same-package
-  classes count as dependencies when the file names them.
+  classes count as dependencies when the file names them. Go files of one package are linked the
+  same way, by the exported declarations they name. Scala follows the Java rules and reads the
+  brace syntax; Scala 3's indentation-only syntax, Play's `conf/routes` file and Akka HTTP
+  directives are not read.
+- Swift needs no import inside a module, so a Swift file depends on the files whose top-level
+  types and functions it names, and Elixir files link through the modules they name. A Swift
+  member is public unless marked `private` or `fileprivate`. Vapor routes are judged by the group
+  they are registered on (`app.grouped(UserAuthenticator())`); Phoenix routes by the
+  `pipe_through` of their own `scope`.
+- Dart `package:` imports resolve through the `name` in each `pubspec.yaml`; names starting with
+  an underscore are private. Constructors, getters and setters are not listed as symbols.
 
 ## Development
 
@@ -293,6 +383,7 @@ install refract from.
 cargo test                                          # unit + end-to-end tests against temp git repos
 cargo test -- --ignored --nocapture print_sample    # print the fixture's Markdown
 cargo build --release
+node editors/vscode/test.js target/release/refract  # the VS Code extension, without VS Code
 ```
 
 The rules for changing the code (zero dependencies, deterministic output, a test that fails without
@@ -300,26 +391,32 @@ the change) are in [CLAUDE.md](CLAUDE.md). What is planned next is in [ROADMAP.m
 
 ### Website and brand
 
-`docs/` is the [website](https://kirananto.github.io/refract/), served by GitHub Pages from `main`.
-It is static HTML with no build step, so a change is live once it is merged.
+`docs/` is the [website](https://kirananto.github.io/refract/), served by GitHub Pages from `main`,
+so a change is live once it is merged. The landing page is built from `site/`. It serves its own
+fonts, logos and scripts and makes no third-party requests.
 
 | Path | What it is |
 | --- | --- |
-| `docs/index.html` | The landing page |
+| `site/index.tpl.html` | The landing page's source |
+| `site/build.py` | Fills the template with real output (Python standard library only) |
+| `docs/index.html` | The built landing page |
 | `docs/demo/report.html` | A real `--format html` report for the test fixture |
 | `docs/assets/sample.svg` | A real `--format svg` map for the test fixture (also shown in this README) |
 | `docs/brand/` | The brand kit: logo, colours and type |
 | `docs/assets/brand/` | Logo, wordmark and glyph files |
+| `docs/assets/fonts/`, `devicon/`, `anime/` | IBM Plex (OFL-1.1), Devicon logos (MIT) and anime.js (MIT), each with its license |
 
-Every sample on the site is real output from the test fixture. When an output format changes,
-regenerate them and update the copies:
+Every sample on the site is real output from the test fixture. When an output format or the
+template changes, rebuild:
 
 ```bash
+mkdir -p /tmp/refract-sample
 REFRACT_SAMPLE_DIR=/tmp/refract-sample cargo test -- --ignored print_sample
+python3 site/build.py /tmp/refract-sample
 ```
 
-That writes `sample.md`, `sample.svg`, `sample.brief.txt` and `sample.html` to the directory (which
-must exist).
+The test writes the brief, the Markdown, the SVG, the HTML report, the SARIF and the workflows
+`refract init` generates; the script puts them into `docs/`.
 
 ## License
 

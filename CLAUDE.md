@@ -103,17 +103,20 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | --- | --- |
 | `src/main.rs` | Arg parsing, orchestration |
 | `src/git.rs` | `git` invocations: base detection, diff, file contents |
-| `src/parser.rs` | Line-based lexical parser for TS/JS, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby: imports + exported symbols |
+| `src/parser.rs` | Line-based lexical parser for TS/JS, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, Dart, Scala, Elixir: imports + exported symbols + routes |
 | `src/graph.rs` | Repo walk, reverse-import map, blast radius, cycles, layer classification |
 | `src/report.rs` | Orchestration: diff → file changes → graph → findings → `Report` |
 | `src/checks.rs` | Security / regression findings and the overall risk score |
-| `src/workspace.rs` | tsconfig `paths` aliases (with `extends`) and monorepo package names for TS imports |
+| `src/workspace.rs` | tsconfig `paths` aliases (with `extends` and `references`), monorepo package names and package.json `exports` maps for TS imports |
 | `src/json.rs` | Minimal JSONC reader for config files |
 | `src/suppress.rs` | `refract-ignore` comments and the base branch's `.refract` policy |
 | `src/render/` | `github_md`, `svg`, `agent`, `html`, `sarif` renderers |
-| `src/init.rs` | `refract init [--ci]` scaffolding |
+| `src/init.rs` | `refract init [--ci[=github\|gitlab\|bitbucket] [--sarif]] [--hook]` scaffolding: skill, CI configuration, pre-push hook |
 | `tests/integration.rs` | End-to-end tests against a temp git repo |
-| `docs/` | GitHub Pages site and brand kit (static HTML, no build); see "Website" below |
+| `editors/vscode/` | VS Code extension showing the impact map (plain JS, no dependencies, no build); `test.js` runs it against a stand-in for the editor API |
+| `site/` | The website's template and build script; see "Website" below |
+| `docs/` | The built GitHub Pages site and brand kit |
+| `CHANGELOG.md` | What changed in each release; add to the top entry with every user-visible change |
 | `README.md` | User documentation. The site links to its `#usage`, `#what-it-checks` and `#accepting-findings` headings, so keep those names |
 | `ROADMAP.md` | What is planned and what is deliberately out of scope. Check it before proposing a feature; move an item to "Shipped" when it lands |
 
@@ -121,38 +124,49 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 
 A change is not done until the places that describe it agree:
 
-- **New or changed output format:** regenerate the site samples (below) and
-  update the README's examples.
+- **New or changed output format:** rebuild the site (below) and update the
+  README's examples.
 - **New language, framework, check or flag:** update the README tables and
   lists, the `HELP` text in `src/main.rs`, the site's languages section and
-  any count the site states (9 languages, 20 frameworks, 17 secret formats).
+  any count the site states (13 languages, 25 frameworks, 17 secret formats).
 - **New measurement:** the token and timing numbers in the README and on the
   site must be the same and must come from a real run. Never estimate them.
 - **Roadmap item shipped:** move it to "Shipped" in `ROADMAP.md`.
+- **User-visible change:** add it to the top entry of `CHANGELOG.md`.
 
-### Website (`docs/`)
+### Website (`docs/` and `site/`)
 
-GitHub Pages serves `docs/` from `main`, so a merged change is live. There is
-no build step: `docs/index.html` is one file with its CSS and JS inline.
+GitHub Pages serves `docs/` from `main`, so a merged change is live. `docs/index.html` is
+generated: edit `site/index.tpl.html` (one file, CSS and JS inline) and rebuild. Never edit
+`docs/index.html` by hand.
 
 | Path | What it is |
 | --- | --- |
-| `docs/index.html` | Landing page |
+| `site/index.tpl.html` | The landing page's source, with `{{PLACEHOLDERS}}` for the samples |
+| `site/build.py` | Fills the template from `print_sample` output (Python standard library only) |
+| `docs/index.html` | The built landing page |
 | `docs/demo/report.html` | Real `--format html` output for the test fixture |
 | `docs/assets/sample.svg` | Real `--format svg` output for the test fixture (the README shows it too) |
-| `docs/brand/index.html` | Brand kit page |
+| `docs/brand/index.html` | Brand kit page (edited directly) |
 | `docs/assets/brand/` | Logo, wordmark and glyph SVGs |
+| `docs/assets/fonts/`, `devicon/`, `anime/` | Vendored IBM Plex (Latin subset), Devicon logos and anime.js, each with its license file |
 
 Rules:
 
-- **Samples are real output**, never hand-written. Regenerate with
-  `REFRACT_SAMPLE_DIR=<existing dir> cargo test -- --ignored print_sample`,
-  then replace `docs/assets/sample.svg`, `docs/demo/report.html` and the
-  brief and Markdown samples inlined in `docs/index.html`.
-- **The zero-dependency rule is about the binary.** The site may load exactly
-  three pinned things: IBM Plex from Google Fonts, Devicon logos
-  (`devicon@v2.16.0` on jsDelivr) and anime.js (`animejs@5.1.0` on jsDelivr).
-  Ask before adding another, and keep versions pinned.
+- **Samples are real output**, never hand-written. Rebuild with:
+
+  ```
+  mkdir -p /tmp/refract-sample
+  REFRACT_SAMPLE_DIR=/tmp/refract-sample cargo test -- --ignored print_sample
+  python3 site/build.py /tmp/refract-sample
+  ```
+
+  That rewrites `docs/index.html`, `docs/assets/sample.svg` and `docs/demo/report.html`.
+- **The site makes no third-party requests.** The zero-dependency rule is about the binary, but
+  the site serves its own copies of exactly three things: IBM Plex (`docs/assets/fonts/`, from
+  Google Fonts), Devicon logos (`devicon@v2.16.0`) and anime.js (`animejs@5.1.0`). `build.py`
+  fails if the page references another host. Ask before vendoring anything else, name the
+  version, and keep the license file beside it.
 - **Design language.** IBM Plex Sans for text, IBM Plex Mono only for code.
   Paper background `#F6F6F3`, white tiles (radius 14) separated by tone, not
   borders or shadows. At most one dark tile per section. Warm neutral
@@ -170,8 +184,9 @@ Rules:
   are the element's own attributes there.
 - **Accessibility.** Small text has a contrast of at least 4.5:1. Tabs work
   with arrow keys.
-- **Check before committing:** 1440px and 375px wide, no horizontal scroll,
-  no console errors, every image loaded.
+- **Check before committing:** serve `docs/` over HTTP (the anime.js module does not load from
+  `file://`), then 1440px and 375px wide, no horizontal scroll, no console errors, every image
+  loaded, no request to another host.
 
 ### Known limits (by design, not bugs)
 
@@ -179,11 +194,20 @@ Rules:
   by line. Keep it that way unless a test shows a real miss.
 - "Callers" means files that import the changed module and mention the symbol
   by name.
-- Cycle detection skips Rust, Java, Kotlin, C#, PHP and Ruby (module/class cycles are legal).
+- Cycle detection covers TS/JS, Python and Go only (module/class cycles are legal elsewhere).
+- Go files of one package (a directory) need no import: a `pkg::` edge goes to each sibling
+  file whose exported declarations the file names. Those edges never count as cycles.
 - Java/Kotlin packages map to directories; same-package classes need no import,
   so `pkg::` edges come from the file naming a sibling class or declaration.
+- Swift and Elixir need no file import: a `mod::` edge goes to each file of the language whose
+  top-level declarations (Swift) or modules (Elixir) the file names. Scala resolves like Java.
+- Dart `package:` URIs resolve through the `name` of each `pubspec.yaml` to that package's `lib/`.
 - C# `using`/`ns::` edges go to parsed files declaring that namespace whose
   types the importer names (namespaces are not paths).
+- Changed files inside a `SKIP_DIRS` directory (`node_modules`, `vendor`, `dist`, …) are
+  counted per directory in `Report::vendored` and never read, diffed or searched.
+- The release profile stays at `opt-level = 3`: `s` and `z` were measured (13% and 28% smaller,
+  17% and 20% slower on parsing-bound work).
 - The graph is built lazily: `git grep` finds files of the same language family
   that mention a changed module's name, and only those are parsed, expanding until no new importer
   joins. With `--head` it reads the commit's tree; otherwise the working tree

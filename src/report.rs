@@ -46,6 +46,9 @@ pub struct Report {
     /// They do not count toward the risk or `--fail-on`.
     pub accepted: Vec<(Finding, String)>,
     pub risk: Risk,
+    /// Changed files in vendored or generated directories, counted per directory
+    /// (`web/node_modules` → 60000). They are not read and not in `files`.
+    pub vendored: BTreeMap<String, usize>,
     pub tests_touched: bool,
     /// Unchanged files reached by the change.
     pub blast: Vec<String>,
@@ -71,7 +74,17 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         let changed = git::changed_files(root, &fork, head_ref);
         (changed, hunks.join().expect("git thread"), paths.join().expect("git thread"), diff_bytes.join().expect("git thread"))
     });
-    let (changed, mut hunks) = (changed?, hunks?);
+    let (mut changed, mut hunks) = (changed?, hunks?);
+    // Vendored and generated files are counted, not read: a commit that vendors a package can
+    // touch tens of thousands of them.
+    let mut vendored: BTreeMap<String, usize> = BTreeMap::new();
+    changed.retain(|c| match graph::vendored_dir(&c.path) {
+        Some(dir) => {
+            *vendored.entry(dir.to_string()).or_default() += 1;
+            false
+        }
+        None => true,
+    });
 
     // All base and head versions in one `git cat-file` (the working tree is read from disk).
     let mut specs = Vec::new();
@@ -157,9 +170,8 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
     // Rails routes are guarded in their controllers: read the ones new routes name.
     let mut wanted: BTreeSet<String> = BTreeSet::new();
     for f in files.iter().filter(|f| f.path.ends_with("routes.rb")) {
-        let lines: Vec<&str> = f.head.as_deref().unwrap_or("").lines().collect();
         for r in &f.head_parsed.routes {
-            if let Some((ctrl, _)) = checks::rails_target(&lines, r.line - 1) {
+            if let Some((ctrl, _)) = checks::rails_target(r) {
                 wanted.insert(ctrl);
                 wanted.insert(checks::RAILS_APP_CONTROLLER.to_string());
             }
@@ -176,15 +188,17 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
             extra.insert(p, t);
         }
     }
-    let mut findings = checks::run(&files, &graph, &cycles, tests_touched, &extra);
     // `.refract` comes from the base branch (its tip, so policy updates apply to open pull
     // requests), never from the change itself: a pull request cannot silence its own findings.
     let config = match git::cat_files(root, &[format!("{base_ref}:.refract")]).pop().flatten() {
         Some(text) => suppress::Config::parse(&text)?,
         None => suppress::Config::default(),
     };
+    let mut findings = checks::run(&files, &graph, &cycles, tests_touched, &extra, &config.auth);
     let accepted;
     (findings, accepted) = suppress::apply(findings, &files, &config);
+    // Added after the policy is applied, so a policy cannot hide its own replacement.
+    findings.extend(files.iter().find(|f| f.path == ".refract").map(policy_change));
     findings.sort_by(|a, b| (a.severity, &a.file, a.line, a.category).cmp(&(b.severity, &b.file, b.line, b.category)));
     let risk = checks::risk(&findings);
 
@@ -195,11 +209,23 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         findings,
         accepted,
         risk,
+        vendored,
         tests_touched,
         blast: blast.into_iter().collect(),
         diff_bytes,
         graph,
     })
+}
+
+/// A pull request that edits `.refract` is still judged by the base branch's copy. Say so, and
+/// catch a mistake in the new one before it is merged and every later run fails on it.
+fn policy_change(f: &FileChange) -> Finding {
+    let (severity, message) = match f.head.as_deref().map(suppress::Config::parse) {
+        Some(Err(e)) => (Severity::High, format!("`.refract` has an error and refract will fail on every pull request once this merges: {e}")),
+        Some(Ok(_)) => (Severity::Info, "`.refract` changed: this pull request is judged by the base branch's policy; the new one applies after merge".to_string()),
+        None => (Severity::Info, "`.refract` removed: its policy still applies to this pull request and stops after merge".to_string()),
+    };
+    Finding { severity, category: "policy-change", file: f.path.clone(), line: 0, message, evidence: String::new() }
 }
 
 /// Which test files use the file's changed functions and methods (by name, among the files that import it
@@ -243,7 +269,7 @@ fn mark_moves(files: &mut [FileChange]) {
         files
             .iter()
             .enumerate()
-            .flat_map(|(fi, f)| f.deltas.iter().enumerate().filter(|(_, d)| d.change == change).map(move |(di, _)| (fi, di)))
+            .flat_map(|(fi, f)| f.deltas.iter().enumerate().filter(|(_, d)| d.change == change && d.renamed.is_none()).map(move |(di, _)| (fi, di)))
             .collect()
     };
     let (deleted, added) = (find(files, Change::Deleted), find(files, Change::Added));

@@ -1,0 +1,118 @@
+name: release
+
+# A tag like v0.1.0 builds a binary for every platform and publishes a GitHub release.
+# A pull request that touches the release files runs the same build and installer
+# checks without publishing anything.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - install.sh
+      - install.ps1
+      - Cargo.toml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add the Rust target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir dist
+          tar -czf "dist/refract-$TARGET.tar.gz" -C "target/$TARGET/release" refract
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Compress-Archive -Path "target/$env:TARGET/release/refract.exe" -DestinationPath "dist/refract-$env:TARGET.zip"
+
+      # Installs the binary that was just built through the real install script,
+      # from a local server, then runs it.
+      - name: Check install.sh
+        if: runner.os != 'Windows'
+        run: |
+          mkdir serve && cp dist/* serve/
+          (cd serve && (sha256sum refract-* 2>/dev/null || shasum -a 256 refract-*) > SHA256SUMS)
+          (cd serve && python3 -m http.server 8799 --bind 127.0.0.1 >/dev/null 2>&1 &)
+          sleep 2
+          REFRACT_BASE_URL=http://127.0.0.1:8799 REFRACT_TARGET="$TARGET" REFRACT_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          "$RUNNER_TEMP/bin/refract" --version
+
+      - name: Check install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory serve | Out-Null
+          Copy-Item dist/* serve/
+          $zip = "refract-$env:TARGET.zip"
+          $hash = (Get-FileHash -Algorithm SHA256 "serve/$zip").Hash.ToLower()
+          Set-Content -Path serve/SHA256SUMS -Value "$hash  $zip"
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8799', '--bind', '127.0.0.1', '--directory', 'serve' -PassThru
+          Start-Sleep -Seconds 3
+          $env:REFRACT_BASE_URL = 'http://127.0.0.1:8799'
+          $env:REFRACT_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'bin'
+          ./install.ps1
+          & (Join-Path $env:REFRACT_INSTALL_DIR 'refract.exe') --version
+          Stop-Process -Id $server.Id
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: refract-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write checksums
+        run: cd dist && sha256sum refract-* > SHA256SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "refract $GITHUB_REF_NAME" --generate-notes

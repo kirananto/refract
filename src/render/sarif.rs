@@ -11,7 +11,7 @@ use crate::checks::{Finding, Severity};
 use crate::report::Report;
 
 /// (category, short description, security severity for GitHub's 0-10 scale, if a security rule).
-const RULES: [(&str, &str, Option<&str>); 9] = [
+const RULES: [(&str, &str, Option<&str>); 10] = [
     ("unauth-route", "Route without an authentication check", Some("8.0")),
     ("secret", "Hardcoded secret", Some("9.0")),
     ("dangerous-sink", "Dangerous call with dynamic input", Some("7.5")),
@@ -21,6 +21,7 @@ const RULES: [(&str, &str, Option<&str>); 9] = [
     ("untested-blast-radius", "Wide impact without test changes", None),
     ("circular-import", "New circular import", None),
     ("no-tests", "No tests changed", None),
+    ("policy-change", "The `.refract` policy changed", None),
 ];
 
 pub fn render(r: &Report) -> String {
