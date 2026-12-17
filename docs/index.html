@@ -73,11 +73,18 @@ p{margin:0}
 .agent pre b{font-weight:600;color:var(--ink)}
 .agent pre .n{color:var(--muted)}
 .manual{margin-top:14px;font-size:14.5px;color:var(--muted)}
-.shot{margin-top:64px}
-.shot .frame{position:relative;max-height:680px;background:var(--white);border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 30px 60px -40px rgba(16,17,20,.35)}
-.shot .frame::after{content:"";position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(180deg,rgba(255,255,255,0),#fff)}
-.shot img{width:100%;height:auto}
-.caption{margin-top:12px;font-size:14px;color:var(--muted)}
+.stage{position:relative;margin:72px auto 0;height:620px}
+.window{position:absolute;right:0;top:0;width:78%;height:580px;border-radius:12px;background:#fff;border:1px solid var(--line);box-shadow:0 50px 100px -40px rgba(16,17,20,.35);overflow:hidden}
+.chrome{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-bottom:1px solid var(--line);background:#FAFAF8;font:400 13px/1 var(--mono);color:var(--muted)}
+.chrome i{width:11px;height:11px;border-radius:50%;background:#E2E2DC}
+.chrome span{margin-left:10px}
+.window img{width:100%;height:auto}
+.window::after{content:"";position:absolute;left:0;right:0;bottom:0;height:90px;background:linear-gradient(180deg,rgba(255,255,255,0),#fff)}
+.term{position:absolute;left:0;bottom:0;width:56%;border-radius:12px;background:var(--code);color:#D8D9DE;box-shadow:0 40px 80px -30px rgba(16,17,20,.7);overflow:hidden;z-index:3}
+.term .chrome{background:#191A20;border-color:rgba(255,255,255,.07);color:#8B8E99}
+.term .chrome i{background:#2C2E37}
+.term pre{margin:0;padding:18px 20px 22px;font-size:12.5px;line-height:1.62;white-space:pre-wrap;word-break:break-word}
+.caption{margin-top:18px;font-size:14px;color:var(--muted);text-align:right}
 
 /* sections */
 section{padding:112px 0 0}
@@ -87,8 +94,9 @@ section{padding:112px 0 0}
 .issues{width:100%;border-collapse:collapse;font-size:15px;margin-bottom:64px}
 .issues td{padding:13px 14px 13px 0;border-top:1px solid var(--line);vertical-align:baseline}
 .issues tr:last-child td{border-bottom:1px solid var(--line)}
-.issues .sev{font-weight:600;font-size:13px;letter-spacing:.02em;white-space:nowrap;width:92px}
-.sev.crit{color:var(--crit)}.sev.high{color:var(--high)}.sev.med{color:var(--med)}
+.issues .sev{white-space:nowrap;width:104px}
+.issues .sev span{display:inline-block;font-weight:600;font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding:4px 8px;border-radius:5px}
+.sev.crit span{color:var(--crit);background:#FBE4E7}.sev.high span{color:var(--high);background:#FBE9DC}.sev.med span{color:var(--med);background:#F6EDD2}
 .issues .msg{color:var(--ink)}
 .issues .loc{font:400 13.5px var(--mono);color:var(--muted);text-align:right;white-space:nowrap;padding-right:0}
 .features{display:grid;grid-template-columns:repeat(3,1fr);gap:44px 48px}
@@ -97,17 +105,23 @@ section{padding:112px 0 0}
 .features pre{margin:8px 0 0;padding:12px 14px;border-radius:6px;background:var(--code);color:#D8D9DE;font-size:13px;line-height:1.6}
 
 /* tokens */
-.tokens{display:grid;grid-template-columns:1fr 1.25fr;gap:64px;align-items:center}
-.bars{display:flex;flex-direction:column;gap:18px}
-.bar-row{display:grid;grid-template-columns:110px 1fr 64px;gap:14px;align-items:center;font-size:15px}
-.bar{height:22px;background:rgba(16,17,20,.06);border-radius:3px;overflow:hidden}
-.bar i{display:block;height:100%;background:#B9BBB4}
-.bar.brief i{background:var(--ink)}
-.bar-row b{font:500 14px var(--mono);color:var(--ink);text-align:right}
-.bars small{font-size:14px;color:var(--muted)}
-.facts{display:flex;gap:40px;margin-top:30px;flex-wrap:wrap}
-.facts div{font-size:14.5px;color:var(--muted)}
-.facts b{display:block;font-size:22px;font-weight:600;color:var(--ink);letter-spacing:-.01em}
+.band{margin-top:112px;padding:96px 0;background:var(--code);color:#B9BBC4;position:relative;overflow:hidden}
+.band::before{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;opacity:.07;pointer-events:none}
+.band h2{color:#fff}
+.band .lead{color:#B9BBC4}
+.band :not(pre)>code{color:#fff;background:rgba(255,255,255,.1)}
+.tokens{position:relative;display:grid;grid-template-columns:1fr 1.25fr;gap:72px;align-items:center}
+.bars{display:flex;flex-direction:column;gap:22px}
+.bar-row{display:grid;grid-template-columns:110px 1fr 70px;gap:16px;align-items:center;font-size:15px;color:#D8D9DE}
+.bar{height:34px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:#4A4C57}
+.bar.brief i{background:#fff}
+.bar-row b{font:500 15px var(--mono);color:#fff;text-align:right}
+.bars small{font-size:14px;color:#8B8E99}
+.facts{display:flex;gap:48px;margin-top:36px;flex-wrap:wrap}
+.facts div{font-size:14.5px;color:#9A9CA6}
+.facts b{display:block;font-size:30px;font-weight:600;color:#fff;letter-spacing:-.02em;line-height:1.2}
+.band + section{padding-top:112px}
 
 /* how */
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:48px;counter-reset:s;margin:0;padding:0;list-style:none}
@@ -204,6 +218,10 @@ footer{padding:112px 0 40px}
   .nav-links{display:none}
   .features{grid-template-columns:1fr 1fr}
   .tokens,.split{grid-template-columns:1fr;gap:40px}
+  .stage{height:auto}
+  .window{position:relative;width:100%;height:440px}
+  .term{position:relative;width:auto;margin:-120px 18px 0}
+  .caption{text-align:left}
   .steps{grid-template-columns:1fr;gap:28px}
   .langs{grid-template-columns:1fr 1fr}
   .land-top{grid-template-columns:1fr 1fr;padding:44px 32px 0}
@@ -222,7 +240,12 @@ footer{padding:112px 0 40px}
   .features{grid-template-columns:1fr;gap:32px}
   .langs{grid-template-columns:1fr}
   .issues .loc{display:none}
-  .bar-row{grid-template-columns:92px 1fr 56px}
+  .bar-row{grid-template-columns:92px 1fr 60px}
+  .window{height:300px}
+  .term{margin:-80px 0 0}
+  .term pre{font-size:11.5px}
+  .band{padding:72px 0;margin-top:88px}
+  .issues .sev{width:88px}
   .facts{gap:24px}
   section{padding-top:88px}
   .land-top{padding:36px 24px 0}
@@ -258,10 +281,27 @@ footer{padding:112px 0 40px}
 <span class="n">5.</span> When you create or edit a PR, put the output of <b>refract --format github-md</b> in the description.</pre>
     </div>
     <p class="manual">Or install it yourself: <code>cargo install --locked --git https://github.com/kirananto/refract</code>, then run <code>refract init</code>.</p>
-    <figure class="shot" style="margin-left:0;margin-right:0;margin-bottom:0">
-      <div class="frame"><img src="assets/sample.svg" alt="refract's impact map: changed files on the left, the unchanged files that depend on them on the right, and a table of numbered issues" loading="eager"></div>
-      <figcaption class="caption">Real output of <code>refract --format svg</code> on a 7-file test PR. It renders inline in a GitHub comment. <a href="demo/report.html">Open the full interactive report</a></figcaption>
-    </figure>
+    <div class="stage" aria-label="Example output">
+      <div class="window">
+        <div class="chrome"><i></i><i></i><i></i><span>refract --format svg · main → feature</span></div>
+        <img src="assets/sample.svg" alt="refract's impact map: changed files on the left, the unchanged files that depend on them on the right, and a table of numbered issues" loading="eager">
+      </div>
+      <div class="term">
+        <div class="chrome"><i></i><i></i><i></i><span>~/shop · zsh</span></div>
+<pre><span class="c-prompt">$</span> <span class="c-cmd">refract --format agent</span>
+<span class="c-head">REFRACT BRIEF main..feature risk=CRITICAL</span>
+7 files +25/-8 | 7 unchanged dependents | no test files changed
+
+<span class="c-head">ISSUES</span><span class="c-dim"> (most severe first; check each in the code)</span>
+<span class="c-dim">#1</span> <span class="c-crit">CRITICAL</span> <span class="c-cat">breaking-change</span> <span class="c-loc">app/utils.py:1</span> format_name removed but 1 caller not updated: app/api.py:5
+<span class="c-dim">#2</span> <span class="c-crit">CRITICAL</span> <span class="c-cat">secret</span> <span class="c-loc">src/config.ts:1</span> AWS access key ID committed
+<span class="c-dim">#5</span> <span class="c-high">HIGH</span> <span class="c-cat">breaking-change</span> <span class="c-loc">src/lib/pricing.ts:1</span> calculatePrice signature changed (base) → (base, currency) but 5 callers not updated: src/jobs/report.ts:4, src/routes/orders.ts:8, src/services/checkout.ts:5, +2 more
+<span class="c-dim">#6</span> <span class="c-high">HIGH</span> <span class="c-cat">unauth-route</span> <span class="c-loc">src/routes/admin.ts:6</span> New route DELETE /admin/users/:id has no auth/guard/middleware nearby
+<span class="c-dim">#7</span> <span class="c-high">HIGH</span> <span class="c-cat">dangerous-sink</span> <span class="c-loc">src/routes/admin.ts:7</span> SQL built by string interpolation (injection risk)
+<span class="c-dim">… 4 more issues · FILES · DIFF (risky hunks only)</span></pre>
+      </div>
+    </div>
+    <p class="caption">Real output on a 7-file test PR: the impact map for people, the brief for agents. <a href="demo/report.html">Open the interactive report</a></p>
   </div>
 </section>
 
@@ -272,11 +312,11 @@ footer{padding:112px 0 40px}
       <p class="lead">1 risk level for the whole PR, then numbered issues from most to least severe, each with the file, the line and the evidence.</p>
     </div>
     <table class="issues">
-      <tr><td class="sev crit">Critical</td><td class="msg"><code>format_name</code> removed, but 1 caller was not updated</td><td class="loc">app/utils.py:1</td></tr>
-      <tr><td class="sev crit">Critical</td><td class="msg">AWS access key ID committed</td><td class="loc">src/config.ts:1</td></tr>
-      <tr><td class="sev high">High</td><td class="msg"><code>calculatePrice</code> signature changed, 5 callers not updated</td><td class="loc">src/lib/pricing.ts:1</td></tr>
-      <tr><td class="sev high">High</td><td class="msg">New route <code>DELETE /admin/users/:id</code> has no auth nearby</td><td class="loc">src/routes/admin.ts:6</td></tr>
-      <tr><td class="sev med">Medium</td><td class="msg">New npm package <code>left-padx</code>: confirm it exists and is the one you meant</td><td class="loc">package.json:6</td></tr>
+      <tr><td class="sev crit"><span>Critical</span></td><td class="msg"><code>format_name</code> removed, but 1 caller was not updated</td><td class="loc">app/utils.py:1</td></tr>
+      <tr><td class="sev crit"><span>Critical</span></td><td class="msg">AWS access key ID committed</td><td class="loc">src/config.ts:1</td></tr>
+      <tr><td class="sev high"><span>High</span></td><td class="msg"><code>calculatePrice</code> signature changed, 5 callers not updated</td><td class="loc">src/lib/pricing.ts:1</td></tr>
+      <tr><td class="sev high"><span>High</span></td><td class="msg">New route <code>DELETE /admin/users/:id</code> has no auth nearby</td><td class="loc">src/routes/admin.ts:6</td></tr>
+      <tr><td class="sev med"><span>Medium</span></td><td class="msg">New npm package <code>left-padx</code>: confirm it exists and is the one you meant</td><td class="loc">package.json:6</td></tr>
     </table>
     <div class="features">
       <div><h3>Find every file the change reaches</h3><p>A repo-wide import graph lists the files that depend on what changed, and flags a wide reach with no test changes.</p></div>
@@ -292,11 +332,11 @@ allow secret docs/examples/**</pre></div>
   </div>
 </section>
 
-<section id="tokens">
+<section id="tokens" class="band">
   <div class="wrap tokens">
     <div class="head" style="margin-bottom:0">
       <h2>Give AI reviewers 83% fewer tokens to read.</h2>
-      <p class="lead"><code>--format agent</code> replaces the diff with a brief: risky hunks verbatim, the rest in 1 line each, callers already resolved. <code>--budget 1500</code> fits any context window and says what it left out.</p>
+      <p class="lead" style="margin-top:4px"><code>--format agent</code> replaces the diff with a brief: risky hunks verbatim, the rest in 1 line each, callers already resolved. <code>--budget 1500</code> fits any context window and says what it left out.</p>
       <div class="facts">
         <div><b>~0.25 s</b>per pull request</div>
         <div><b>0</b>dependencies</div>

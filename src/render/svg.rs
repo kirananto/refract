@@ -77,6 +77,7 @@ svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetic
 .ah{fill:#c2c8d0}.ah-bad{fill:#ef4444}
 .num{font-size:11px;font-weight:700;fill:#ffffff}
 .ring{fill:none;stroke-width:2;transform-box:fill-box;transform-origin:center;animation:ping 1.8s cubic-bezier(0,0,.2,1) infinite}
+.ring.wide{stroke-width:1.5;animation-name:ping-wide}
 .table{fill:#ffffff;stroke:#e3e6eb}
 .th{fill:#f6f7f9}.th-t{font-size:10px;font-weight:700;letter-spacing:.09em;fill:#6b7280}
 .zebra{fill:#fbfbfc}
@@ -86,7 +87,8 @@ svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetic
 .fine{font-size:11px;fill:#8a929c}
 .fine-b{font-size:11px;font-weight:650;fill:#59636e}
 @keyframes flow{to{stroke-dashoffset:-20}}
-@keyframes ping{0%{transform:scale(1);opacity:.9}80%,100%{transform:scale(1.9);opacity:0}}
+@keyframes ping{0%{transform:scale(1);opacity:.9}80%,100%{transform:scale(1.6);opacity:0}}
+@keyframes ping-wide{0%{transform:scale(1);opacity:.8}80%,100%{transform:scale(1.07,1.4);opacity:0}}
 @keyframes shine{0%{transform:translateX(-160px)}60%,100%{transform:translateX(1140px)}}
 @media (prefers-color-scheme:dark){
 .bg{fill:#0d1117;stroke:#30363d}.hd{fill:#10121c}
@@ -259,7 +261,7 @@ fn header(o: &mut String, r: &Report, head: &str) {
     let risk = r.risk.name();
     let pill_w = 26 + width(risk, 8.4);
     if risk == "CRITICAL" {
-        let _ = write!(o, r#"<rect class="ring" x="{PAD}" y="58" width="{pill_w}" height="30" rx="8" stroke="{}"/>"#, r.risk.color());
+        let _ = write!(o, r#"<rect class="ring wide" x="{PAD}" y="58" width="{pill_w}" height="30" rx="8" stroke="{}"/>"#, r.risk.color());
     }
     let _ = writeln!(
         o,
