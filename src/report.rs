@@ -256,7 +256,7 @@ fn mark_moves(files: &mut [FileChange]) {
         files
             .iter()
             .enumerate()
-            .flat_map(|(fi, f)| f.deltas.iter().enumerate().filter(|(_, d)| d.change == change).map(move |(di, _)| (fi, di)))
+            .flat_map(|(fi, f)| f.deltas.iter().enumerate().filter(|(_, d)| d.change == change && d.renamed.is_none()).map(move |(di, _)| (fi, di)))
             .collect()
     };
     let (deleted, added) = (find(files, Change::Deleted), find(files, Change::Added));

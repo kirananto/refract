@@ -180,7 +180,10 @@ fn card_label(c: &Card) -> String {
             Change::Added => format!("+ {}", d.name),
             Change::Modified => format!("~ {}", d.name),
             Change::SignatureChanged => format!("! {}{}", d.name, short_params(&d.new_sig)),
-            Change::Deleted => format!("− {}", d.name),
+            Change::Deleted => match &d.renamed {
+                Some(to) => format!("{} → {to}", d.name),
+                None => format!("− {}", d.name),
+            },
         };
         let _ = write!(s, "<br/>{}", esc(&truncate(&line, 34)));
     }

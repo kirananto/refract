@@ -4,7 +4,7 @@
 //! HTTP route registrations. It is deliberately not a full AST: it reads
 //! declarations at the start of a line and tracks brackets to find their extent.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
@@ -43,7 +43,12 @@ pub struct Symbol {
     pub kind: &'static str,
     pub sig: String,
     pub line: usize,
+    /// Hash of the symbol's own lines. For a container (a class, an `impl`) the lines of the
+    /// members that are symbols themselves are left out, so a member change marks the member.
     body: u64,
+    /// The same hash with the symbol's own name masked: equal for a symbol that was only
+    /// renamed. `None` for one-line symbols, which are too alike to pair up.
+    shape: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,6 +84,8 @@ pub struct SymbolDelta {
     pub new_sig: String,
     /// For a symbol deleted here and added in another changed file (or the reverse): that file.
     pub moved: Option<String>,
+    /// For a symbol that only changed its name (reported once, as `Deleted`): the new name.
+    pub renamed: Option<String>,
 }
 
 impl SymbolDelta {
@@ -131,7 +138,9 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
     } else {
         Vec::new()
     };
-    let mut symbols = Vec::new();
+    let mut symbols: Vec<Symbol> = Vec::new();
+    // The last line of each symbol, parallel to `symbols`.
+    let mut ends = Vec::new();
     let mut impl_ty = None;
     let mut rb_scope: Vec<RbScope> = Vec::new();
     for i in 0..lines.len() {
@@ -154,7 +163,40 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
             // the signature.
             sig = without_expr_body(&sig).to_string();
         }
-        symbols.push(Symbol { name, kind, sig, line: i + 1, body: fnv(&lines[i..=end]) });
+        symbols.push(Symbol { name, kind, sig, line: i + 1, body: 0, shape: None });
+        ends.push(end);
+    }
+    // Hash each symbol's own lines: everything in its extent except the symbols nested in it.
+    for k in 0..symbols.len() {
+        let (start, end) = (symbols[k].line - 1, ends[k]);
+        let mut own = Vec::new();
+        let mut at = start;
+        for n in k + 1..symbols.len() {
+            let (ns, ne) = (symbols[n].line - 1, ends[n]);
+            if ns > end {
+                break;
+            }
+            if ns >= at {
+                // Annotations, attributes and comments directly above a member belong to it.
+                let mut lead = ns;
+                while lead > at && lines[lead - 1].trim_start().starts_with(['@', '#', '[', '/', '*']) {
+                    lead -= 1;
+                }
+                own.extend_from_slice(&lines[at..lead]);
+                at = ne + 1;
+            }
+        }
+        if at <= end {
+            own.extend_from_slice(&lines[at..=end]);
+        }
+        // Blank lines carry no meaning: adding one between members changes nothing.
+        own.retain(|l| !l.trim().is_empty());
+        let name = symbols[k].name.rsplit(['.', ':']).next().unwrap_or("").to_string();
+        let masked: Vec<String> = own.iter().map(|l| mask(l, &name)).collect();
+        symbols[k].body = fnv(&own);
+        if own.len() >= 2 {
+            symbols[k].shape = Some(fnv(&masked.iter().map(String::as_str).collect::<Vec<_>>()));
+        }
     }
     let mut routes = if lang == Lang::Rb { rb_routes(&lines) } else { find_routes(&lines) };
     if jvm {
@@ -197,8 +239,32 @@ pub fn diff_symbols(base: &Parsed, head: &Parsed) -> Vec<SymbolDelta> {
     }
     let compact = |s: &str| s.split_whitespace().collect::<String>();
     let (b, h) = (index(base), index(head));
+    // Renames: a symbol that disappeared and one that appeared, of the same kind, whose lines
+    // are identical once each one's own name is masked. Only unambiguous pairs count.
+    let gone: Vec<&Symbol> = b.iter().filter(|(n, _)| !h.contains_key(*n)).map(|(_, s)| *s).collect();
+    let new: Vec<&Symbol> = h.iter().filter(|(n, _)| !b.contains_key(*n)).map(|(_, s)| *s).collect();
+    let alike = |x: &Symbol, y: &Symbol| x.kind == y.kind && x.shape.is_some() && x.shape == y.shape;
+    let mut renames: BTreeMap<&str, &Symbol> = BTreeMap::new();
+    for g in &gone {
+        let to: Vec<&&Symbol> = new.iter().filter(|n| alike(g, n)).collect();
+        if let [n] = to[..] {
+            if gone.iter().filter(|o| alike(o, n)).count() == 1 {
+                renames.insert(g.name.as_str(), n);
+            }
+        }
+    }
+    let renamed_to: BTreeSet<&str> = renames.values().map(|s| s.name.as_str()).collect();
+    // `Old.member` → `New.member` when `Old` → `New` is itself a rename: the member did not change.
+    let owner = |name: &str| name.rsplit_once(['.', ':']).map(|(o, _)| o.trim_end_matches(':').to_string());
+    let follows_owner = |old: &str, new: &str| match (owner(old), owner(new)) {
+        (Some(o), Some(n)) => renames.get(o.as_str()).is_some_and(|s| s.name == n),
+        _ => false,
+    };
     let mut out = Vec::new();
     for (name, hs) in &h {
+        if renamed_to.contains(name) {
+            continue;
+        }
         let change = match b.get(name) {
             None => Change::Added,
             Some(bs) if compact(&bs.sig) != compact(&hs.sig) && matches!(hs.kind, "fn" | "method") => {
@@ -208,31 +274,119 @@ pub fn diff_symbols(base: &Parsed, head: &Parsed) -> Vec<SymbolDelta> {
             Some(_) => continue,
         };
         let old_sig = b.get(name).map(|s| s.sig.clone()).unwrap_or_default();
-        out.push(SymbolDelta { name: name.to_string(), kind: hs.kind, change, line: hs.line, old_sig, new_sig: hs.sig.clone(), moved: None });
+        out.push(SymbolDelta { name: name.to_string(), kind: hs.kind, change, line: hs.line, old_sig, new_sig: hs.sig.clone(), moved: None, renamed: None });
     }
     for (name, bs) in &b {
-        if !h.contains_key(name) {
-            out.push(SymbolDelta {
-                name: name.to_string(),
-                kind: bs.kind,
-                change: Change::Deleted,
-                line: bs.line,
-                old_sig: bs.sig.clone(),
-                new_sig: String::new(),
-                moved: None,
-            });
+        if h.contains_key(name) {
+            continue;
         }
+        let to = renames.get(name);
+        if to.is_some_and(|n| follows_owner(name, &n.name)) {
+            continue;
+        }
+        out.push(SymbolDelta {
+            name: name.to_string(),
+            kind: bs.kind,
+            change: Change::Deleted,
+            // A renamed symbol is reported where it now lives.
+            line: to.map_or(bs.line, |n| n.line),
+            old_sig: bs.sig.clone(),
+            new_sig: to.map(|n| n.sig.clone()).unwrap_or_default(),
+            moved: None,
+            renamed: to.map(|n| n.name.clone()),
+        });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }
 
-/// Parameter names only: `function f(a: number, b = 2)` → `(a, b)`; `func F(a int)` → `(a)`;
-/// `void f(int a)` → `(a)`.
-pub fn short_params(sig: &str) -> String {
+/// `line` with every whole-word occurrence of `name` replaced by a placeholder.
+fn mask(line: &str, name: &str) -> String {
+    let t = line.trim();
+    if name.is_empty() {
+        return t.to_string();
+    }
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut out = String::with_capacity(t.len());
+    let mut rest = t;
+    while let Some(i) = rest.find(name) {
+        let before = rest[..i].chars().next_back().is_some_and(word);
+        let after = rest[i + name.len()..].chars().next().is_some_and(word);
+        out.push_str(&rest[..i]);
+        out.push_str(if before || after { name } else { "\u{0}" });
+        rest = &rest[i + name.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// How a function's parameters changed, in words. When a destructured parameter
+/// (`({ title, price }: Props)`) gained or lost properties it names them; otherwise it shows
+/// both parameter lists.
+pub fn params_change(old_sig: &str, new_sig: &str) -> String {
+    let (old, new) = (params(old_sig), params(new_sig));
+    let props = |p: &str| -> Option<BTreeSet<String>> {
+        let inner = &p.strip_prefix('{')?[..p[1..].rfind('}')?];
+        Some(
+            split_top(inner)
+                .iter()
+                .map(|x| x.trim().trim_start_matches("...").split([':', '=', ' ']).next().unwrap_or("").to_string())
+                .filter(|x| !x.is_empty())
+                .collect(),
+        )
+    };
+    if old.len() == new.len() {
+        let (mut removed, mut added) = (BTreeSet::new(), BTreeSet::new());
+        let mut only_props = true;
+        for (o, n) in old.iter().zip(&new) {
+            match (props(o), props(n)) {
+                (Some(a), Some(b)) => {
+                    removed.extend(a.difference(&b).cloned());
+                    added.extend(b.difference(&a).cloned());
+                }
+                _ => only_props &= param_name(old_sig, o) == param_name(new_sig, n),
+            }
+        }
+        if only_props && !(removed.is_empty() && added.is_empty()) {
+            let list = |s: &BTreeSet<String>| s.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ");
+            let mut parts = Vec::new();
+            if !removed.is_empty() {
+                parts.push(format!("removed {}", list(&removed)));
+            }
+            if !added.is_empty() {
+                parts.push(format!("added {}", list(&added)));
+            }
+            return format!("props changed ({})", parts.join("; "));
+        }
+    }
+    format!("signature changed {} → {}", short_params(old_sig), short_params(new_sig))
+}
+
+/// Splits on commas that are not inside brackets.
+fn split_top(inner: &str) -> Vec<&str> {
+    let arrow = |s: &str, i: usize| i > 0 && matches!(s.as_bytes()[i - 1], b'=' | b'-');
+    let (mut parts, mut depth, mut last) = (Vec::new(), 0, 0);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '>' if arrow(inner, i) => {}
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' | '>' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&inner[last..i]);
+                last = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&inner[last..]);
+    parts
+}
+
+/// The raw text of each parameter of a signature.
+fn params(sig: &str) -> Vec<&str> {
     // Go methods: skip the receiver `func (s *S) Name(...)`.
     let from = if sig.starts_with("func (") { sig.find(')').map_or(0, |i| i + 1) } else { 0 };
-    let Some(open) = sig[from..].find('(').map(|i| i + from) else { return String::new() };
+    let Some(open) = sig[from..].find('(').map(|i| i + from) else { return Vec::new() };
     let mut depth = 0;
     let mut close = sig.len();
     let arrow = |s: &str, i: usize| i > 0 && matches!(s.as_bytes()[i - 1], b'=' | b'-');
@@ -250,37 +404,33 @@ pub fn short_params(sig: &str) -> String {
             _ => {}
         }
     }
-    let inner = &sig[open + 1..close.max(open + 1)];
-    let (mut parts, mut depth, mut last) = (Vec::new(), 0, 0);
-    for (i, c) in inner.char_indices() {
-        match c {
-            '>' if arrow(inner, i) => {}
-            '(' | '[' | '{' | '<' => depth += 1,
-            ')' | ']' | '}' | '>' => depth -= 1,
-            ',' if depth == 0 => {
-                parts.push(&inner[last..i]);
-                last = i + 1;
-            }
-            _ => {}
+    split_top(&sig[open + 1..close.max(open + 1)]).into_iter().map(str::trim).filter(|p| !p.is_empty()).collect()
+}
+
+/// The name of one raw parameter: `a: number` → `a`, `int a` → `a`, Go `a int` → `a`.
+fn param_name<'a>(sig: &str, raw: &'a str) -> &'a str {
+    let p = raw.split('=').next().unwrap_or("").trim();
+    match p.find(':') {
+        Some(i) if !p.starts_with('{') => p[..i].trim(),
+        _ if p.starts_with('{') => p.split(':').next().unwrap_or(p).trim(),
+        // Go writes `name Type`; Java and C-likes write `Type name`.
+        _ if sig.starts_with("func") => p.split_whitespace().next().unwrap_or(p),
+        _ => {
+            let w = p.split_whitespace().last().unwrap_or(p);
+            // PHP: `int &$a`, `...$rest`.
+            if w.contains('$') { w.trim_start_matches(['&', '.', '$']) } else { w }
         }
     }
-    parts.push(&inner[last..]);
-    let names: Vec<&str> = parts
-        .iter()
-        .map(|p| p.split('=').next().unwrap_or("").trim())
-        .filter(|p| !p.is_empty())
-        .map(|p| match p.find(':') {
-            Some(i) if !p.starts_with('{') => p[..i].trim(),
-            _ if p.starts_with('{') => p.split(':').next().unwrap_or(p).trim(),
-            // Go writes `name Type`; Java and C-likes write `Type name`.
-            _ if sig.starts_with("func") => p.split_whitespace().next().unwrap_or(p),
-            _ => {
-                let w = p.split_whitespace().last().unwrap_or(p);
-                // PHP: `int &$a`, `...$rest`.
-                if w.contains('$') { w.trim_start_matches(['&', '.', '$']) } else { w }
-            }
-        })
-        .collect();
+}
+
+/// Parameter names only: `function f(a: number, b = 2)` → `(a, b)`; `func F(a int)` → `(a)`;
+/// `void f(int a)` → `(a)`.
+pub fn short_params(sig: &str) -> String {
+    let from = if sig.starts_with("func (") { sig.find(')').map_or(0, |i| i + 1) } else { 0 };
+    if !sig[from..].contains('(') {
+        return String::new();
+    }
+    let names: Vec<&str> = params(sig).into_iter().map(|p| param_name(sig, p)).filter(|p| !p.is_empty()).collect();
     format!("({})", names.join(", "))
 }
 

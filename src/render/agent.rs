@@ -263,6 +263,9 @@ fn delta(d: &crate::parser::SymbolDelta) -> String {
         Change::SignatureChanged => format!("!{}{}->{}", d.name, short_params(&d.old_sig), short_params(&d.new_sig)),
         _ => d.label(),
     };
+    if let Some(to) = &d.renamed {
+        return format!("{base}(renamed to {to})");
+    }
     match (&d.moved, d.change) {
         (Some(to), Change::Deleted) => format!("{base}(moved to {to})"),
         (Some(from), _) => format!("{base}(moved from {from})"),

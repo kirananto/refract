@@ -201,6 +201,9 @@ pub fn headline(r: &Report) -> String {
 
 /// What happened to a symbol, in words.
 pub fn change_words(d: &SymbolDelta) -> String {
+    if let Some(to) = &d.renamed {
+        return format!("renamed to {to}");
+    }
     let words = match (d.change, &d.moved) {
         (Change::Deleted, Some(to)) => return format!("moved to {to}"),
         (Change::Added, Some(from)) => return format!("moved from {from}"),

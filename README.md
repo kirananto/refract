@@ -213,7 +213,8 @@ The [website](https://kirananto.github.io/refract/#languages) walks through one 
 **Regression**
 - Removed or signature-changed exported symbols that still have callers, with the exact call sites
   (a symbol moved to another changed file is reported as a move, with the callers still importing
-  the old path; one the old file re-exports is not breaking)
+  the old path; one the old file re-exports is not breaking; one whose body is unchanged under a new
+  name is reported as a rename; a destructured parameter names the properties it gained or lost)
 - `DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN`, and `NOT NULL` without `DEFAULT`
 - Changes reaching ≥ 5 downstream files in a PR with no test changes
 - Newly introduced circular imports

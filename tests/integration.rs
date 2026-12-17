@@ -602,7 +602,7 @@ fn java_and_kotlin_projects_get_callers_routes_and_blast_radius() {
     assert!(!b.contains("Unrelated.java"), "{b}");
     assert!(issue(&b, "breaking-change", "slugify signature changed (s) → (s, sep)") && b.contains("src/main/kotlin/com/shop/web/Links.kt:5"), "{b}");
     assert!(issue(&b, "unauth-route", "POST /admin/refund") && !b.contains("GET /admin/stats"), "{b}");
-    assert!(b.contains(&format!("M {calc} [core] ~PriceCalculator !PriceCalculator.total(cents)->(cents, currency) | 2 dependents")), "{b}");
+    assert!(b.contains(&format!("M {calc} [core] !PriceCalculator.total(cents)->(cents, currency) | 2 dependents")), "{b}");
 }
 
 /// A monorepo: the app imports a shared lib through a tsconfig `paths` alias (declared in a
@@ -647,7 +647,7 @@ fn test_hints_find_same_package_and_in_file_tests() {
     assert!(b.contains("M pricing/pricing.go [core] +Discount ~Total | 1 dependent | tests: pricing_test.go | untested: Discount"), "{b}");
     // Untested lists functions and methods, not constants or types.
     assert!(b.contains("M src/lib.rs [core] +LIMIT ~add +sub | tests: in this file | untested: sub\n"), "{b}");
-    assert!(b.contains("M src/main/java/com/shop/Calc.java [core] ~Calc ~Calc.twice | 1 dependent | tests: CalcTest.java (updated)\n"), "{b}");
+    assert!(b.contains("M src/main/java/com/shop/Calc.java [core] ~Calc.twice | 1 dependent | tests: CalcTest.java (updated)\n"), "{b}");
     let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
     assert!(md.contains("· tested by pricing_test.go · no test uses Discount"), "{md}");
     // In a repo that barely tests, "untested" would be on every line: it is left out.
@@ -1025,4 +1025,79 @@ fn impact_map_accounts_for_every_dependent_in_the_headline() {
     assert!(md.contains("dmore[\"+1 file more\"]"), "the indirect dependent is accounted for: {md}");
     let svg = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "svg"]);
     assert!(svg.contains("+1 file more"), "{svg}");
+}
+
+/// A symbol whose body is unchanged under a new name is one rename, not a removal plus an
+/// addition, and the callers still using the old name are named.
+#[test]
+fn renamed_symbols_are_reported_as_renames() {
+    let r = Repo::new("renames");
+    r.write("src/names.ts", "export function formatName(first: string, last: string): string {\n  const full = `${first} ${last}`;\n  return full.trim();\n}\n\nexport const LIMIT = 20;\n");
+    r.write("src/profile.ts", "import { formatName } from './names';\nexport const title = (u: any) => formatName(u.first, u.last);\n");
+    r.commit("base");
+    r.write("src/names.ts", "export function formatFullName(first: string, last: string): string {\n  const full = `${first} ${last}`;\n  return full.trim();\n}\n\nexport const LIMIT = 20;\n");
+    r.commit("rename");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("-formatName(renamed to formatFullName)") && !b.contains("+formatFullName"), "{b}");
+    assert!(
+        b.lines().any(|l| l.contains(" CRITICAL breaking-change src/names.ts:1 ") && l.contains("formatName renamed to formatFullName but 1 caller not updated: src/profile.ts:2")),
+        "{b}"
+    );
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.contains("formatName → formatFullName") && md.contains("`formatName` renamed to formatFullName"), "{md}");
+
+    // A changed body under a new name is still a removal and an addition.
+    r.write("src/names.ts", "export function fullName(first: string, last: string): string {\n  return [first, last].join(' ');\n}\n\nexport const LIMIT = 20;\n");
+    r.commit("rewrite");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("+fullName") && b.contains("-formatFullName") && !b.contains("renamed"), "{b}");
+}
+
+/// A class is marked changed only when its own lines change: editing one tracked member marks
+/// that member, and a class renamed with its members intact is one rename.
+#[test]
+fn a_member_change_marks_the_member_not_its_class() {
+    let r = Repo::new("class-members");
+    let svc = |total: &str, field: &str, name: &str| {
+        format!("package com.shop;\n\npublic class {name} {{\n    private int {field} = 0;\n\n    public int total(int a) {{\n        return {total};\n    }}\n\n    public int count() {{\n        return 1;\n    }}\n}}\n")
+    };
+    r.write("src/main/java/com/shop/OrderService.java", &svc("a", "seen", "OrderService"));
+    r.commit("base");
+    let files = |r: &Repo| {
+        let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+        b.lines().find(|l| l.contains(".java [")).unwrap_or("").to_string()
+    };
+
+    r.write("src/main/java/com/shop/OrderService.java", &svc("a * 2", "seen", "OrderService"));
+    r.commit("member");
+    let l = files(&r);
+    assert!(l.contains("~OrderService.total") && !l.contains("~OrderService ") && !l.contains("OrderService.count"), "{l}");
+
+    r.write("src/main/java/com/shop/OrderService.java", &svc("a * 2", "calls", "OrderService"));
+    r.commit("field");
+    let l = files(&r);
+    assert!(l.ends_with("~OrderService"), "a private field is the class's own line: {l}");
+
+    r.git(&["mv", "src/main/java/com/shop/OrderService.java", "src/main/java/com/shop/Orders.java"]);
+    r.write("src/main/java/com/shop/Orders.java", &svc("a * 2", "calls", "Orders"));
+    r.commit("rename class");
+    let l = files(&r);
+    assert!(l.contains("-OrderService(renamed to Orders)") && !l.contains(".total") && !l.contains(".count"), "{l}");
+}
+
+/// A destructured parameter that gains or loses properties is described by those properties.
+#[test]
+fn destructured_parameters_name_the_changed_properties() {
+    let r = Repo::new("props");
+    r.write("src/Card.tsx", "export function Card({ title, subtitle, price }: Props) {\n  return <div>{title}{subtitle}{price}</div>;\n}\n");
+    r.write("src/Page.tsx", "import { Card } from './Card';\nexport const Page = () => <Card title=\"a\" subtitle=\"b\" price={1} />;\n");
+    r.write("src/math.ts", "export function add(a: number, b: number): number {\n  return a + b;\n}\n");
+    r.write("src/sum.ts", "import { add } from './math';\nexport const two = add(1, 1);\n");
+    r.commit("base");
+    r.write("src/Card.tsx", "export function Card({ title, price, caption = '' }: Props) {\n  return <div>{title}{caption}{price}</div>;\n}\n");
+    r.write("src/math.ts", "export function add(a: number, b: number, c: number): number {\n  return a + b + c;\n}\n");
+    r.commit("change");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("Card props changed (removed subtitle; added caption) but 1 caller not updated: src/Page.tsx:2"), "{b}");
+    assert!(b.contains("add signature changed (a, b) → (a, b, c) but 1 caller not updated"), "ordinary parameters keep both lists: {b}");
 }

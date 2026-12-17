@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::git::Status;
 use crate::graph::{Graph, Layer};
-use crate::parser::{short_params, Change, Lang};
+use crate::parser::{params_change, Change, Lang};
 use crate::report::{FileChange, HIGH_BLAST};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -868,12 +868,14 @@ fn breaking_changes(f: &FileChange, graph: &Graph, changed: &BTreeSet<&str>, add
             continue;
         }
         let stale: Vec<&String> = callers.iter().filter(|c| !changed.contains(c.as_str())).collect();
-        let what = if let (true, Some(to)) = (deleted, &d.moved) {
+        let what = if let (true, Some(to)) = (deleted, &d.renamed) {
+            format!("renamed to `{to}`")
+        } else if let (true, Some(to)) = (deleted, &d.moved) {
             format!("moved to `{to}`")
         } else if deleted {
             "removed".to_string()
         } else {
-            format!("signature changed {} → {}", short_params(&d.old_sig), short_params(&d.new_sig))
+            params_change(&d.old_sig, &d.new_sig)
         };
         let plural = |n: usize| if n == 1 { "caller" } else { "callers" };
         if stale.is_empty() {
