@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod github_md;
 pub mod html;
+pub mod json;
 pub mod sarif;
 pub mod svg;
 
@@ -14,6 +15,14 @@ use crate::graph::{self, Layer};
 use crate::parser::{short_params, Change, SymbolDelta};
 use crate::report::{FileChange, Report};
 
+/// Where refract lives, and its mark as an image a pull request comment can show. A comment
+/// only names the image: GitHub fetches it through its own proxy, refract fetches nothing.
+pub const HOME: &str = env!("CARGO_PKG_REPOSITORY");
+pub const MARK: &str = "https://kirananto.github.io/refract/assets/brand/mark.svg";
+/// The level tags (`critical.svg` to `low.svg`) and the priority tags: `p1.svg` to `p4.svg` for
+/// a table cell, and the wider `p1-critical.svg` to `p4-note.svg` for a label line.
+pub const TAGS: &str = "https://kirananto.github.io/refract/assets/brand/tag";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     GithubMd,
@@ -21,6 +30,7 @@ pub enum Format {
     Agent,
     Html,
     Sarif,
+    Json,
 }
 
 impl Format {
@@ -31,7 +41,8 @@ impl Format {
             "agent" => Ok(Format::Agent),
             "html" => Ok(Format::Html),
             "sarif" => Ok(Format::Sarif),
-            _ => Err(format!("unknown format `{s}`; use github-md, svg, agent, html or sarif")),
+            "json" => Ok(Format::Json),
+            _ => Err(format!("unknown format `{s}`; use github-md, svg, agent, html, sarif or json")),
         }
     }
 }
@@ -44,6 +55,7 @@ pub fn render(format: Format, r: &Report, budget: Option<usize>) -> String {
         Format::Agent => agent::render(r, budget),
         Format::Html => html::render(r),
         Format::Sarif => sarif::render(r),
+        Format::Json => json::render(r),
     }
 }
 
@@ -91,8 +103,24 @@ pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
         (worst, std::cmp::Reverse(f.impacted.len()))
     };
     files.sort_by_key(|f| rank(f));
-    let hidden_cards = files.len().saturating_sub(max_cards);
+    // When some files have an issue or a link, one with neither would only be a box beside the
+    // picture: it is counted with the files not drawn. The file list still names it.
+    let changed: BTreeSet<&str> = r.files.iter().map(|f| f.path.as_str()).collect();
+    let mut linked: BTreeSet<&str> = BTreeSet::new();
+    for f in &r.files {
+        for importer in r.graph.rdeps.get(&f.path).into_iter().flatten() {
+            linked.insert(f.path.as_str());
+            if let Some(c) = changed.get(importer.as_str()) {
+                linked.insert(c);
+            }
+        }
+    }
+    let drawn = |f: &&FileChange| linked.contains(f.path.as_str()) || r.findings.iter().any(|x| x.file == f.path);
+    if files.iter().any(drawn) {
+        files.retain(drawn);
+    }
     files.truncate(max_cards);
+    let hidden_cards = r.files.len() - files.len();
 
     let cards: Vec<Card> = files
         .iter()
@@ -110,7 +138,6 @@ pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
         .collect();
 
     let index: BTreeMap<&str, usize> = cards.iter().enumerate().map(|(i, c)| (c.file.path.as_str(), i)).collect();
-    let changed: BTreeSet<&str> = r.files.iter().map(|f| f.path.as_str()).collect();
     let mut per_dep: BTreeMap<&str, Vec<(usize, Vec<String>, bool)>> = BTreeMap::new();
     let mut inner = Vec::new();
     for (ci, c) in cards.iter().enumerate() {

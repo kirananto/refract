@@ -151,16 +151,27 @@ fn github_md_has_verdict_issues_mermaid_and_file_list() {
     let r = feature_repo("md");
     let md = r.ok(&["--base", "main", "--head", "feature", "--format", "github-md"]);
 
-    assert!(md.starts_with("## 🔴 CRITICAL · 2 breaking changes · 2 leaked secrets"), "{md}");
-    assert!(md.contains("7 other files depend on them") && md.contains("⚠️ no tests changed"), "{md}");
+    // The mark and the refs lead, so a comment says at a glance whose it is and what it covers.
+    assert!(
+        md.starts_with("<a href=\"https://github.com/kirananto/refract\"><img src=\"https://kirananto.github.io/refract/assets/brand/mark.svg\" width=\"20\" height=\"20\" align=\"absmiddle\" alt=\"refract\"></a>&nbsp; **refract** · `main` → `feature`\n\n### <img src=\"https://kirananto.github.io/refract/assets/brand/tag/critical.svg\" height=\"20\" align=\"absmiddle\" alt=\"CRITICAL\">&nbsp; 2 breaking changes · 2 leaked secrets"),
+        "{md}"
+    );
+    assert!(md.contains("\n7 files changed (+25 −8) · 7 other files depend on them · **no tests changed**\n"), "{md}");
+    assert!(md.ends_with(&format!("<sub><a href=\"https://github.com/kirananto/refract\">refract</a> v{} · deterministic static analysis of the diff</sub>\n", env!("CARGO_PKG_VERSION"))), "{md}");
     assert!(md.contains("### Issues (2 critical · 6 high · 1 medium)"));
-    assert!(md.contains("| 1 | 🔴 Critical | `app/utils.py:1` | `format_name` removed but 1 caller not updated: `app/api.py:5` |"), "{md}");
+    // Each issue carries its priority tag: Critical is P1, High P2, Medium P3.
+    let tag = |p: u8, name: &str| format!("<img src=\"https://kirananto.github.io/refract/assets/brand/tag/p{p}.svg\" height=\"20\" alt=\"P{p} {name}\">");
+    assert!(md.contains(&format!("| 1 | {} | `app/utils.py:1` | `format_name` removed but 1 caller not updated: `app/api.py:5` |", tag(1, "Critical"))), "{md}");
+    assert!(md.contains(&format!("| {} | `", tag(2, "High"))) && md.contains(&format!("| {} | `", tag(3, "Medium"))), "{md}");
+    // The map takes the page's own text colour, so it reads on a light and a dark page.
+    assert!(md.contains("  classDef crit fill:#ef4444,fill-opacity:0.14,stroke:#ef4444,stroke-width:2px\n") && !md.contains("color:#"), "{md}");
+    assert!(md.contains("  style changed fill:none,stroke:#8b949e,stroke-opacity:0.5\n"), "{md}");
     // Issues come before the map, so the action items are read first.
     assert!(md.find("### Issues").unwrap() < md.find("```mermaid").unwrap());
 
     let start = md.find("```mermaid\nflowchart LR\n").expect("mermaid block");
     let block = &md[start..start + md[start..][3..].find("```").unwrap() + 6];
-    for color in ["stroke:#22c55e", "stroke:#f59e0b", "stroke:#ef4444", "stroke:#64748b"] {
+    for color in ["stroke:#22c55e", "stroke:#f59e0b", "stroke:#ef4444", "stroke:#8b949e"] {
         assert!(block.contains(color), "missing {color}");
     }
     assert!(block.contains("subgraph changed[\"Changed in this PR\"]") && block.contains("subgraph deps["));
@@ -906,6 +917,23 @@ fn init_scaffolds_skill_symlink_and_workflow() {
     let skill = fs::read_to_string(r.dir.join(".agents/skills/refract/SKILL.md")).unwrap();
     assert!(skill.starts_with("---\nname: refract\ndescription: "));
     assert!(skill.contains("refract --format agent --budget 3000") && skill.contains("gh pr comment"));
+    // The review it posts is branded and has one shape: a summary line with the mark, a label
+    // line on each inline comment, and one review so the author gets one notification.
+    let mark = "https://kirananto.github.io/refract/assets/brand/mark.svg";
+    assert!(skill.contains(&format!("<img src=\"{mark}\" width=\"20\" height=\"20\" align=\"absmiddle\" alt=\"refract\"></a>&nbsp; **refract review** · ")), "{skill}");
+    assert!(
+        skill.contains(&format!("<img src=\"{mark}\" width=\"20\" height=\"20\" align=\"absmiddle\" alt=\"refract\">&nbsp; <img src=\"https://kirananto.github.io/refract/assets/brand/tag/p2-high.svg\" height=\"20\" align=\"absmiddle\" alt=\"P2 High\">&nbsp; `unauth-route`")),
+        "{skill}"
+    );
+    for p in ["| P1 Critical | `p1.svg` | `p1-critical.svg` |", "| P2 High | `p2.svg` | `p2-high.svg` |", "| P3 Medium | `p3.svg` | `p3-medium.svg` |", "| P4 Note | `p4.svg` | `p4-note.svg` |"] {
+        assert!(skill.contains(p), "{p}: {skill}");
+    }
+    // Every tag the skill and the report name is a file the site serves.
+    for f in ["critical", "high", "medium", "low", "p1", "p2", "p3", "p4", "p1-critical", "p2-high", "p3-medium", "p4-note"] {
+        assert!(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("docs/assets/brand/tag/{f}.svg")).exists(), "{f}");
+    }
+    assert!(skill.contains("refract --format svg --out /tmp/refract.svg") && skill.contains("\"${commit}:refs/refract/pr-<number>\""), "{skill}");
+    assert!(skill.contains("gh api repos/{owner}/{repo}/pulls/<number>/reviews --input /tmp/review.json") && skill.contains("refract --format json"), "{skill}");
     assert!(!skill.lines().any(|l| l.contains("--format agent") && l.starts_with("refract ") && !l.contains("--budget")), "every brief command has a ceiling: {skill}");
     let link = r.dir.join(".claude/skills/refract");
     #[cfg(unix)]
@@ -994,7 +1022,7 @@ fn print_sample() {
     print!("{}", run("github-md"));
     if let Ok(dir) = std::env::var("REFRACT_SAMPLE_DIR") {
         let dir = PathBuf::from(dir);
-        for (fmt, file) in [("github-md", "sample.md"), ("svg", "sample.svg"), ("agent", "sample.brief.txt"), ("html", "sample.html"), ("sarif", "sample.sarif")] {
+        for (fmt, file) in [("github-md", "sample.md"), ("svg", "sample.svg"), ("agent", "sample.brief.txt"), ("html", "sample.html"), ("sarif", "sample.sarif"), ("json", "sample.json")] {
             fs::write(dir.join(file), run(fmt)).unwrap();
         }
         for (args, file) in [(&["init", "--ci"][..], "workflow.yml"), (&["init", "--ci", "--sarif"], "workflow-sarif.yml")] {
@@ -1557,7 +1585,7 @@ fn pipeline_comment_scripts_send_well_formed_requests() {
     assert!(log.contains(&format!("{api}?sort=desc&per_page=100\n")) && log.ends_with(&format!("PRIVATE-TOKEN: t0ken\n--data-urlencode\nbody@note.md\n{api}\n----\n")), "{log}");
     assert!(!log.contains("PUT"), "{log}");
     let note = fs::read_to_string(r.dir.join("note.md")).unwrap();
-    assert!(note.starts_with("[//]: # (refract)\n\n## ") && note.contains("```mermaid"), "{note}");
+    assert!(note.starts_with("[//]: # (refract)\n\n<a href=") && note.contains("\n### <img ") && note.contains("```mermaid"), "{note}");
     // An earlier refract note, in either shape the API has used: it is updated in place.
     for notes in [
         "[{\"id\":90,\"type\":null,\"body\":\"hi {x}\",\"author\":{\"id\":1}},{\"id\":77,\"type\":null,\"body\":\"[//]: # (refract)\\n\\n## old\",\"author\":{\"id\":2}}]",
@@ -1847,4 +1875,54 @@ fn translation_key_references_are_not_secrets() {
     r.commit("strings");
     let b = last_commit_brief(&r);
     assert!(!b.contains(" secret "), "{b}");
+}
+
+/// `--format json`: the same facts for a tool to read.
+#[test]
+fn json_holds_files_symbols_dependents_and_findings() {
+    let r = feature_repo("json");
+    let s = r.ok(&["--base", "main", "--head", "feature", "--format", "json"]);
+    assert!(is_json(&s), "not valid JSON:\n{s}");
+    assert!(s.starts_with("{\n  \"refract\": \"") && s.contains("\"level\": \"critical\""), "{s}");
+    assert!(s.contains("\"path\": \"src/lib/pricing.ts\",\n      \"status\": \"modified\",\n      \"layer\": \"Core Logic\""), "{s}");
+    assert!(s.contains("{ \"name\": \"calculatePrice\", \"kind\": \"fn\", \"change\": \"signature-changed\""), "{s}");
+    assert!(s.contains("\"dependents\": [\"") && s.contains("\"reached\": [\""), "{s}");
+    assert!(s.contains("{ \"n\": 1, \"severity\": \"critical\", \"rule\": \""), "{s}");
+    assert!(s.contains("\"rule\": \"secret\", \"file\": \"src/config.ts\", \"line\": 1"), "{s}");
+    assert!(!s.contains("AKIAZ4X7Q2LM9RT3VWPA"), "secret values never appear");
+    assert_eq!(s, r.ok(&["--base", "main", "--head", "feature", "--format", "json"]), "deterministic");
+
+    let quiet = Repo::new("json-empty");
+    quiet.write("notes.md", "a\n");
+    quiet.commit("base");
+    quiet.write("notes.md", "a\nb\n");
+    quiet.commit("more");
+    let e = quiet.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "json"]);
+    assert!(is_json(&e) && e.contains("\"findings\": [],") && e.contains("\"accepted\": []\n}"), "{e}");
+    // With no issue there is no table for the map's legend to point at.
+    let md = quiet.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "github-md"]);
+    assert!(md.contains("alt=\"LOW\">&nbsp; No issues found") && !md.contains("Issue numbers refer"), "{md}");
+    // Nothing links to anything here, so the one file is still drawn.
+    assert!(md.contains("    c0[\"<b>notes.md</b> · edited\"]") && !md.contains("cmore"), "{md}");
+}
+
+#[test]
+fn the_map_leaves_out_files_nothing_links_to() {
+    let r = Repo::new("md-unlinked");
+    r.write("src/a.ts", "export function total(x: number) {\n  return x;\n}\n");
+    r.write("src/b.ts", "import { total } from './a';\nexport const t = total(1);\n");
+    r.write("notes.md", "a\n");
+    r.commit("base");
+    r.write("src/a.ts", "export function total(x: number) {\n  return x + 1;\n}\n");
+    r.write("notes.md", "a\nb\n");
+    r.commit("change");
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "github-md"]);
+    // `a.ts` has a dependent and is drawn; `notes.md` would be a box beside the picture.
+    assert!(md.contains("[\"<b>a.ts</b> · edited") && md.contains("[\"<b>b.ts</b><br/>uses total\"]"), "{md}");
+    assert!(!md.contains("[\"<b>notes.md</b>") && md.contains("    cmore[\"+1 more file\"]") && md.contains("- `notes.md` · "), "{md}");
+    // The picture follows the same rule.
+    let svg = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "svg"]);
+    assert!(svg.contains(">a.ts<") && !svg.contains(">notes.md<") && svg.contains("+1 more changed file<"), "{svg}");
+    // One arrow into `b.ts`, which already says what it uses: the arrow carries no label.
+    assert!(md.contains(" -.-> d0\n") && !md.contains("-.->|"), "{md}");
 }

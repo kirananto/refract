@@ -93,16 +93,30 @@ hero = (
 # ---------------------------------------------------------------- the Markdown comment
 
 
+TAG = re.compile(r'<img src="https://kirananto\.github\.io/refract/(assets/brand/tag/[\w-]+\.svg)"[^>]*? alt="([^"]+)">(?:&nbsp;)?')
+
+
 def inline(text):
-    return re.sub(r"`([^`]+)`", r"<code>\1</code>", e(text))
+    """Code spans, bold, and the tag images, which the page serves from its own copy."""
+    out, at = "", 0
+    for m in TAG.finditer(text):
+        out += e(text[at:m.start()]) + f'<img class="tag" src="{m.group(1)}" height="20" alt="{e(m.group(2))}">'
+        at = m.end()
+    out += e(text[at:])
+    out = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", out)
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
 
 
 rows, out = [], []
 for line in md:
     if line.startswith("### Impact map"):
         break
-    if line.startswith("## "):
-        out.append(f"<h4>{inline(line[3:])}</h4>")
+    brand = re.match(r'<a href="[^"]+"><img [^>]+></a>&nbsp; \*\*refract\*\* · (.*)$', line)
+    if brand:
+        # The comment names the mark on the live site; the page shows its own copy.
+        out.append(f'<p class="brandline"><img src="assets/brand/mark.svg" width="20" height="20" alt=""><b>refract</b> · {inline(brand.group(1))}</p>')
+    elif line.startswith("### <img "):
+        out.append(f"<h4>{inline(line[4:])}</h4>")
     elif line.startswith("### "):
         out.append(f"<h5>{inline(line[4:])}</h5>")
     elif line.startswith("|"):

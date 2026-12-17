@@ -33,7 +33,7 @@ Options:
                    branch, else a local main or master, else HEAD~1)
   --head <ref>     Head commit (default: the working tree, including staged,
                    unstaged and untracked files)
-  --format <fmt>   github-md (default) | svg | agent | html | sarif
+  --format <fmt>   github-md (default) | svg | agent | html | sarif | json
   --out <path>     Write to a file instead of stdout
   --budget <n>     With --format agent: fit the brief in about n tokens (with a
                    10% margin, as the size is an estimate), cutting diff lines,
