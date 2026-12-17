@@ -180,6 +180,8 @@ Rules:
 - "Callers" means files that import the changed module and mention the symbol
   by name.
 - Cycle detection skips Rust, Java, Kotlin, C#, PHP and Ruby (module/class cycles are legal).
+- Go files of one package (a directory) need no import: a `pkg::` edge goes to each sibling
+  file whose exported declarations the file names. Those edges never count as cycles.
 - Java/Kotlin packages map to directories; same-package classes need no import,
   so `pkg::` edges come from the file naming a sibling class or declaration.
 - C# `using`/`ns::` edges go to parsed files declaring that namespace whose

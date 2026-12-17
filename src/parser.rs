@@ -115,8 +115,8 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
         Lang::Php => php_imports(&lines),
         Lang::Rb => rb_imports(&lines),
     };
-    // Go tests in the package's own directory use it without importing it.
-    if lang == Lang::Go && path.ends_with("_test.go") {
+    // Go files of one package (its directory) use each other without importing.
+    if lang == Lang::Go {
         imports.push("pkg::".to_string());
     }
     let jvm = matches!(lang, Lang::Java | Lang::Kt | Lang::Cs | Lang::Php);
@@ -1716,7 +1716,7 @@ mod tests {
         let src = "package api\n\nimport (\n\t\"fmt\"\n\tdb \"example.com/shop/internal/db\"\n)\n\n\
             type Server struct {\n\tdb *db.DB\n}\n\nfunc (s *Server) Routes() {\n\thttp.HandleFunc(\"/orders\", s.orders)\n}\n\nfunc helper() {}\n";
         let p = parse(Lang::Go, "api/server.go", src);
-        assert_eq!(p.imports, vec!["example.com/shop/internal/db", "fmt"]);
+        assert_eq!(p.imports, vec!["example.com/shop/internal/db", "fmt", "pkg::"]);
         assert_eq!(names(&p), vec!["Server", "Server.Routes"]);
         assert_eq!(p.routes, vec![Route { method: "ANY".into(), path: "/orders".into(), line: 13, handler: String::new() }]);
     }

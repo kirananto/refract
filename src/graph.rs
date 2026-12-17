@@ -144,9 +144,17 @@ impl Graph {
                 }
             }
             let needles: Vec<&str> = by_specs.values().flatten().map(String::as_str).collect();
+            // Go files of the same package need no import (and no search): every file in the
+            // directory of a reached Go file is a candidate.
+            let go_dirs: BTreeSet<&str> = frontier.iter().filter(|p| p.ends_with(".go")).map(|p| parent(p)).collect();
+            let siblings = go_dirs.iter().flat_map(|d| {
+                let prefix = if d.is_empty() { String::new() } else { format!("{d}/") };
+                g.paths.range(prefix.clone()..).take_while(move |p| p.starts_with(&prefix)).filter(|p| p.ends_with(".go") && parent(p) == *d).cloned()
+            });
             let hits: Vec<String> = by_specs
                 .iter()
                 .flat_map(|(specs, tokens)| git::grep_files(root, source, &tokens.iter().map(String::as_str).collect::<Vec<_>>(), specs))
+                .chain(siblings)
                 .filter(|p| g.paths.contains(p) && !g.nodes.contains_key(p))
                 .collect::<BTreeSet<_>>()
                 .into_iter()
@@ -157,8 +165,8 @@ impl Graph {
                 .zip(texts)
                 .filter_map(|(p, text)| {
                     let (lang, text) = (Lang::of(&p)?, text?);
-                    // Same-package Go tests name the package only in `package x`.
-                    (may_import(lang, &text, &needles) || p.ends_with("_test.go")).then_some((p, lang, text))
+                    let sibling = lang == Lang::Go && go_dirs.contains(parent(&p));
+                    (sibling || may_import(lang, &text, &needles)).then_some((p, lang, text))
                 })
                 .collect();
             for (p, parsed, content) in parse_all(candidates) {
@@ -287,7 +295,7 @@ impl Graph {
             Lang::Php => self.resolve_php(from, spec),
             Lang::Rb => self.resolve_rb(from, spec),
             Lang::Go if spec == "pkg::" => {
-                // A same-package test: the package's files whose declarations it names.
+                // The package's other files whose declarations this one names.
                 let Some(content) = self.nodes.get(from).map(|n| &n.content) else { return vec![] };
                 self.nodes
                     .iter()
@@ -516,7 +524,9 @@ impl Graph {
             if matches!(Lang::of(f), None | Some(Lang::Rs | Lang::Java | Lang::Kt | Lang::Cs | Lang::Php | Lang::Rb)) {
                 continue;
             }
-            for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t)) {
+            // Files of one Go package may use each other in both directions.
+            let same_package = |t: &str| f.ends_with(".go") && parent(t) == parent(f);
+            for t in self.deps.get(f).into_iter().flatten().filter(|t| !base_deps.contains(*t) && !same_package(t)) {
                 if let Some(mut path) = self.path(t, f) {
                     path.insert(0, f.clone());
                     if seen.insert(path.iter().cloned().collect::<BTreeSet<_>>()) {

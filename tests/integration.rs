@@ -1137,3 +1137,22 @@ fn rails_resources_expand_to_routes_and_check_the_controller() {
     assert!(!b.contains("config/routes.rb:14"), "the singular resource uses ProfilesController, which is guarded: {b}");
     assert_eq!(b.matches(" unauth-route ").count(), 3, "{b}");
 }
+
+/// Go files of one package use each other without importing: a changed function's callers in
+/// sibling files are found, and two files using each other are not an import cycle.
+#[test]
+fn go_same_package_files_are_callers() {
+    let r = Repo::new("go-package");
+    r.write("go.mod", "module example.com/shop\n\ngo 1.22\n");
+    r.write("pricing/pricing.go", "package pricing\n\nfunc Total(cents int) int {\n\treturn cents\n}\n");
+    r.write("pricing/cart.go", "package pricing\n\nfunc Cart(items []int) int {\n\tsum := 0\n\tfor _, c := range items {\n\t\tsum += Total(c)\n\t}\n\treturn sum\n}\n");
+    r.write("pricing/labels.go", "package pricing\n\nfunc Label() string {\n\treturn \"total\"\n}\n");
+    r.write("orders/orders.go", "package orders\n\nimport \"example.com/shop/pricing\"\n\nfunc Place(n int) int {\n\treturn pricing.Cart([]int{n})\n}\n");
+    r.commit("base");
+    r.write("pricing/pricing.go", "package pricing\n\nfunc Total(cents int, currency string) int {\n\tif currency == \"\" {\n\t\treturn Cart(nil)\n\t}\n\treturn cents\n}\n");
+    r.commit("change");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "breaking-change", "Total signature changed (cents) → (cents, currency) but 1 caller not updated: pricing/cart.go:6"), "{b}");
+    assert!(!b.contains("labels.go"), "a sibling that names nothing of the changed file is not a dependent: {b}");
+    assert!(!b.contains("circular-import"), "pricing.go and cart.go use each other, which a package allows: {b}");
+}
