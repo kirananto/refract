@@ -48,6 +48,9 @@ pub fn read_text(path: &Path) -> Option<String> {
 /// A search that finds at least a tenth of a language family's files is the last one: the rest
 /// of the family is read in one pass.
 const WHOLE_SHARE: usize = 10;
+/// A search for this many names at once is not run either: `git grep` tries every name on
+/// every line, so its cost grows with the names while reading the family costs the same.
+const MANY_NAMES: usize = 32;
 
 /// C#, Swift and Elixir resolve a file by looking for its names in every parsed file, which
 /// costs the square of the files parsed: their families are only ever searched.
@@ -203,6 +206,8 @@ impl Graph {
                 by_specs.entry(specs).or_default().extend(tokens.into_iter().filter(|t| searched.insert((specs, t.clone()))));
             }
             by_specs.retain(|specs, _| !loaded.contains(specs));
+            let whole: Vec<&[&str]> = by_specs.iter().filter(|(specs, tokens)| reads_whole(specs) && tokens.len() >= MANY_NAMES).map(|(specs, _)| *specs).collect();
+            by_specs.retain(|specs, _| !whole.contains(specs));
             let needles: Vec<&str> = by_specs.values().flatten().map(String::as_str).collect();
             // Go files of the same package need no import (and no search): every file in the
             // directory of a reached Go file is a candidate.
@@ -238,13 +243,17 @@ impl Graph {
             // since a file still joins only when one of its imports resolves into it.
             let family = |p: &str, specs: &[&str]| Lang::of(p).is_some_and(|l| importer_specs(l) == specs);
             let mut hits: BTreeSet<String> = siblings.chain(inside.iter().cloned()).collect();
+            let mut whole = whole;
             for (specs, files) in found {
                 if reads_whole(specs) && files.len() * WHOLE_SHARE >= g.paths.iter().filter(|p| family(p, specs)).count() {
-                    loaded.insert(specs);
-                    hits.extend(g.paths.iter().filter(|p| family(p, specs)).cloned());
+                    whole.push(specs);
                 } else {
                     hits.extend(files);
                 }
+            }
+            for specs in whole {
+                loaded.insert(specs);
+                hits.extend(g.paths.iter().filter(|p| family(p, specs)).cloned());
             }
             let hits: Vec<String> = hits.into_iter().filter(|p| g.paths.contains(p) && !g.nodes.contains_key(p)).collect();
             let texts = read_many(root, source, &hits);

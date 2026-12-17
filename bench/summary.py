@@ -112,7 +112,7 @@ def main():
         if a[1]:
             out.append(f"| {name} | {a[1]} | {a[0]} ({rate(*a)}) | {times(a, b)} |")
 
-    out += ["", "## Brief against diff, and time", "", "Tokens are bytes divided by four. The time is refract scoring each change against its parent", "at a commit (`--head`), measured over the whole run on eight threads.", "", "| Repository | Diff tokens | Brief tokens | Brief against diff | Median diff | Median brief | Time per change |", "| --- | --: | --: | --: | --: | --: | --: |"]
+    out += ["", "## Brief against diff", "", "Tokens are bytes divided by four.", "", "| Repository | Diff tokens | Brief tokens | Brief against diff | Median diff | Median brief |", "| --- | --: | --: | --: | --: | --: |"]
 
     def median(values):
         values = sorted(values)
@@ -123,10 +123,34 @@ def main():
         return f"{diff:,} | {brief:,} | {100 * (brief / max(diff, 1) - 1):+.0f}% | {median(r['diff_bytes'] for r in rows) // 4:,} | {median(r['brief_bytes'] for r in rows) // 4:,}"
 
     for name, rows in repos.items():
-        log = RESULTS / f"{name}.log"
-        timing = re.search(r"\(([\d.]+ ms) each\)", log.read_text()) if log.exists() else None
-        out.append(f"| {name} | {sizes(rows)} | {timing.group(1) if timing else '-'} |")
-    out.append(f"| **All** | {sizes(everything)} | |")
+        out.append(f"| {name} | {sizes(rows)} |")
+    out.append(f"| **All** | {sizes(everything)} |")
+    larger = sum(1 for r in everything if r["brief_bytes"] > r["diff_bytes"])
+    out += ["", f"The brief was larger than the diff on {larger:,} of {len(everything):,} changes ({100 * larger / len(everything):.0f}%)."]
+
+    # bench/timing.sh: one run at a time, every 20th change.
+    timing = RESULTS / "timing.tsv"
+    if timing.exists():
+        with timing.open(newline="") as f:
+            runs = list(csv.DictReader(f, delimiter="\t"))
+        out += ["", "## Time for one run", "", "`refract --base <sha>^ --head <sha> --format agent`, one at a time on an idle machine, for every", "20th change (`bench/timing.sh`). Seconds.", "", "| Repository | Runs | Median | Mean | 9 in 10 under | Slowest |", "| --- | --: | --: | --: | --: | --: |"]
+
+        def line(name, seconds):
+            seconds = sorted(seconds)
+            return f"| {name} | {len(seconds)} | {median(seconds):.2f} | {sum(seconds) / len(seconds):.2f} | {seconds[int(len(seconds) * 0.9)]:.2f} | {seconds[-1]:.2f} |"
+
+        for name in repos:
+            seconds = [float(r["seconds"]) for r in runs if r["repository"] == name]
+            if seconds:
+                out.append(line(name, seconds))
+        out.append(line("**All**", [float(r["seconds"]) for r in runs]))
+
+    logs = [(name, re.search(r"scored (\d+) changes in ([\d.]+) s", (RESULTS / f"{name}.log").read_text())) for name in repos if (RESULTS / f"{name}.log").exists()]
+    logs = [(name, m) for name, m in logs if m]
+    if logs:
+        out += ["", "## Time for the backtest itself", "", "All cores scoring at once.", "", "| Repository | Changes | Seconds | Per change |", "| --- | --: | --: | --: |"]
+        for name, m in logs:
+            out.append(f"| {name} | {int(m.group(1)):,} | {float(m.group(2)):,.0f} | {1000 * float(m.group(2)) / int(m.group(1)):.0f} ms |")
 
     (RESULTS / "SUMMARY.md").write_text("\n".join(out) + "\n")
     print("\n".join(out))
