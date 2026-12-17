@@ -72,6 +72,7 @@ p{margin:0}
 .agent pre b{font-weight:600;color:var(--ink)}
 .agent pre .n{color:var(--muted)}
 .manual{margin-top:14px;font-size:14.5px;color:var(--muted)}
+.manual code{overflow-wrap:anywhere}
 .stage{position:relative;margin:72px auto 0;height:620px}
 .window{position:absolute;right:0;top:0;width:78%;height:580px;border-radius:12px;background:#fff;border:1px solid var(--line);box-shadow:0 50px 100px -40px rgba(16,17,20,.35);overflow:hidden}
 .chrome{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-bottom:1px solid var(--line);background:#FAFAF8;font:400 13px/1 var(--mono);color:var(--muted)}
@@ -493,7 +494,7 @@ allow secret docs/examples/**</pre>
     </div>
     <div class="panel" role="tabpanel" id="p-agent" aria-labelledby="t-agent">
       <div class="panel-body"><pre>{{BRIEF_FULL}}</pre></div>
-      <div class="panel-foot"><span>~864 tokens for this small fixture. On real PRs the brief is about 17% of the diff.</span><code>refract --format agent --budget 1500</code></div>
+      <div class="panel-foot"><span>~866 tokens for this small fixture. On real PRs the brief is about 17% of the diff.</span><code>refract --format agent --budget 1500</code></div>
     </div>
     <div class="panel" role="tabpanel" id="p-md" aria-labelledby="t-md" hidden>
       <div class="panel-body gh">{{MD_HTML}}</div>

@@ -68,14 +68,14 @@ ISSUES (most severe first; check each in the code)
   > export const AWS_ACCESS_KEY_ID = 'AKIA…';
 ...
 FILES
-M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5
+M src/lib/pricing.ts [core] +3/-2 !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5
 ...
 DIFF (risky files only, no context lines)
 @@ src/lib/pricing.ts:1
 -export function calculatePrice(base: number): number {
 +export function calculatePrice(base: number, currency: string): number {
 ...
-NOT SHOWN (summarized above; read with `git diff main...feature -- <path>`): package.json +2/-1, src/services/discount.ts +5/-0
+NOT SHOWN (the hunks of 2 other files; read one with `git diff main...feature -- <path>`)
 ```
 
 ## For humans: the impact map

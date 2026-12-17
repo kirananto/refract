@@ -72,6 +72,7 @@ p{margin:0}
 .agent pre b{font-weight:600;color:var(--ink)}
 .agent pre .n{color:var(--muted)}
 .manual{margin-top:14px;font-size:14.5px;color:var(--muted)}
+.manual code{overflow-wrap:anywhere}
 .stage{position:relative;margin:72px auto 0;height:620px}
 .window{position:absolute;right:0;top:0;width:78%;height:580px;border-radius:12px;background:#fff;border:1px solid var(--line);box-shadow:0 50px 100px -40px rgba(16,17,20,.35);overflow:hidden}
 .chrome{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-bottom:1px solid var(--line);background:#FAFAF8;font:400 13px/1 var(--mono);color:var(--muted)}
@@ -504,8 +505,8 @@ allow secret docs/examples/**</pre>
     <div class="panel" role="tabpanel" id="p-agent" aria-labelledby="t-agent">
       <div class="panel-body"><pre><span class="c-head">REFRACT BRIEF main..feature risk=CRITICAL</span>
 7 files +25/-8 | 7 unchanged dependents | no test files changed
-<span class="c-dim">key: A/M/D/R file status; symbols +added ~changed !signature-changed -removed; #n = issue</span>
-<span class="c-dim">size: ~864 tokens; the full diff is ~638 tokens</span>
+<span class="c-dim">key: A/M/D/R file status; +n/-n lines; symbols +added ~changed !signature-changed -removed; #n = issue</span>
+<span class="c-dim">size: ~866 tokens; the full diff is ~638 tokens</span>
 
 <span class="c-head">ISSUES</span><span class="c-dim"> (most severe first; check each in the code)</span>
 <span class="c-dim">#1</span> <span class="c-crit">CRITICAL</span> <span class="c-cat">breaking-change</span> <span class="c-loc">app/utils.py:1</span> format_name removed but 1 caller not updated: app/api.py:5
@@ -524,13 +525,13 @@ allow secret docs/examples/**</pre>
 <span class="c-ev">  &gt; left-padx ^0.0.1</span>
 
 <span class="c-head">FILES</span>
-M app/utils.py [core] -format_name | 1 dependent | #1
-M package.json [config] +2/-1 lines | #9
-A src/config.ts [config] +AWS_ACCESS_KEY_ID +RELEASE_TOKEN_SHA +REQUEST_NAMESPACE_TOKEN +stripeSecret | #2 #3
-M src/lib/pricing.ts [core] !calculatePrice(base)-&gt;(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5
-A src/routes/admin.ts [api] +adminRouter | #6 #7
-M src/services/cart.ts [core] ~cartTotal | 2 dependents | #8
-A src/services/discount.ts [core] +discount | 2 dependents
+M app/utils.py [core] +0/-4 -format_name | 1 dependent | #1
+M package.json [config] +2/-1 | #9
+A src/config.ts [config] +4/-0 +AWS_ACCESS_KEY_ID +RELEASE_TOKEN_SHA +REQUEST_NAMESPACE_TOKEN +stripeSecret | #2 #3
+M src/lib/pricing.ts [core] +3/-2 !calculatePrice(base)-&gt;(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5
+A src/routes/admin.ts [api] +9/-0 +adminRouter | #6 #7
+M src/services/cart.ts [core] +2/-1 ~cartTotal | 2 dependents | #8
+A src/services/discount.ts [core] +5/-0 +discount | 2 dependents
 
 <span class="c-head">DIFF</span><span class="c-dim"> (risky files only, no context lines)</span>
 <span class="c-dim">@@ app/utils.py:1</span>
@@ -563,8 +564,8 @@ A src/services/discount.ts [core] +discount | 2 dependents
 <span class="c-del">-  return items.reduce((s, i) =&gt; s + calculatePrice(i), 0);</span>
 <span class="c-add">+  return items.reduce((s, i) =&gt; s + calculatePrice(i, &#x27;USD&#x27;), 0) - discount(items);</span>
 
-<span class="c-head">NOT SHOWN</span><span class="c-dim"> (summarized above; read with `git diff main...feature -- &lt;path&gt;`): package.json +2/-1, src/services/discount.ts +5/-0</span></pre></div>
-      <div class="panel-foot"><span>~864 tokens for this small fixture. On real PRs the brief is about 17% of the diff.</span><code>refract --format agent --budget 1500</code></div>
+<span class="c-head">NOT SHOWN</span><span class="c-dim"> (the hunks of 2 other files; read one with `git diff main...feature -- &lt;path&gt;`)</span></pre></div>
+      <div class="panel-foot"><span>~866 tokens for this small fixture. On real PRs the brief is about 17% of the diff.</span><code>refract --format agent --budget 1500</code></div>
     </div>
     <div class="panel" role="tabpanel" id="p-md" aria-labelledby="t-md" hidden>
       <div class="panel-body gh"><h4>🔴 CRITICAL · 2 breaking changes · 2 leaked secrets · 1 unprotected route · 1 dangerous call</h4>

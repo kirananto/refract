@@ -11,6 +11,8 @@ The first release.
 - `--format agent`: a plain-text brief that replaces the diff for an AI reviewer. Risky hunks are
   quoted, everything else is one line per file, and callers of a broken symbol are named with the
   call site. `--budget <tokens>` fits it to a limit, keeps a 10% margin and says what it cut.
+  Each file line carries its size, so the files without hunks are counted and not named a second
+  time, and a file whose hunks are cut at its line cap leaves no empty hunk headers.
 - `--format github-md`: a verdict, a numbered issue table, a Mermaid impact map and a file list,
   kept under GitHub's comment size limit.
 - `--format svg`: an animated impact map with no scripts, so GitHub renders it inline.

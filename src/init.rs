@@ -40,12 +40,13 @@ with the `git diff` command the brief prints.
 - `ISSUES`: numbered findings, most severe first, each with `file:line`. For a
   breaking change it names the callers that were not updated and quotes the
   call site (`> ...`), so you do not need to open those files.
-- `FILES`: one line per changed file: status (`A`/`M`/`D`/`R`), layer, symbol
-  changes (`+added ~changed !signature-changed -removed`), dependents, issues.
+- `FILES`: one line per changed file: status (`A`/`M`/`D`/`R`), layer, lines
+  added and removed (`+3/-2`), symbol changes
+  (`+added ~changed !signature-changed -removed`), dependents, issues.
 - `DIFF`: zero-context hunks, only for risky files (issues, removed or
   re-signed exports, server routes, auth and data code). Secrets are masked.
-- `NOT SHOWN`: files summarized in `FILES` only. Read one with the `git diff`
-  command the brief prints, and only if its summary is not enough.
+- `NOT SHOWN`: how many files have no hunk under `DIFF`. Read one with the
+  `git diff` command the brief prints, and only if its `FILES` line is not enough.
 
 Do not run `git diff` over the whole change before reading the brief.
 

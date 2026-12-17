@@ -216,12 +216,13 @@ fn agent_brief_replaces_the_diff() {
     }
     // The exact caller line, so the agent need not open app/api.py.
     assert!(b.contains("  > return {\"name\": format_name(user.first, user.last)}"), "{b}");
-    assert!(b.contains("M src/lib/pricing.ts [core] !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5"), "{b}");
+    assert!(b.contains("M src/lib/pricing.ts [core] +3/-2 !calculatePrice(base)->(base, currency) | 8 dependents | tests: pricing.test.ts | #4 #5"), "{b}");
     // Risky hunks are verbatim (zero context); the rest is only summarized.
     assert!(b.contains("@@ src/lib/pricing.ts:1\n-export function calculatePrice(base: number): number {\n"), "{b}");
     assert!(b.contains("@@ src/routes/admin.ts:1\n"), "{b}");
-    assert!(!b.contains("@@ src/services/discount.ts") && b.contains("src/services/discount.ts +5/-0"), "{b}");
-    assert!(b.contains("`git diff main...feature -- <path>`"), "{b}");
+    assert!(!b.contains("@@ src/services/discount.ts") && b.contains("A src/services/discount.ts [core] +5/-0 +discount | 2 dependents\n"), "{b}");
+    // Each file's size is on its `FILES` line, so the files without hunks are counted, not named again.
+    assert!(b.ends_with("\nNOT SHOWN (the hunks of 2 other files; read one with `git diff main...feature -- <path>`)\n"), "{b}");
     // Secrets stay masked inside the diff too.
     assert!(!b.contains("sk_9fQ2xL7pVz3Kw8RtYb1MnC4d") && !b.contains("AKIAZ4X7Q2LM9RT3VWPA"), "{b}");
 }
@@ -240,8 +241,27 @@ fn agent_brief_drops_whitespace_only_hunks_and_ui_files() {
     assert!(b.contains("1 whitespace-only hunks dropped"), "{b}");
     assert!(b.contains("+  db.run('c');") && !b.contains("+    db.run('a');"), "{b}");
     // A page component under routes/ is UI, not an endpoint: summarized, not shown.
-    assert!(b.contains("M src/routes/Dashboard.tsx [core] ~Dashboard"), "{b}");
+    assert!(b.contains("M src/routes/Dashboard.tsx [core] +1/-1 ~Dashboard"), "{b}");
     assert!(!b.contains("@@ src/routes/Dashboard.tsx"), "{b}");
+}
+
+/// A file's hunks stop at its line cap: a hunk that was cut leaves no bare `@@` header behind.
+#[test]
+fn agent_brief_stops_a_files_hunks_at_its_cap() {
+    let r = Repo::new("brief-cap");
+    let limits = |v: &str| (0..100).map(|i| format!("export const K{i} = {v};\nexport const F{i} = 0;\n")).collect::<String>();
+    r.write("src/db/limits.ts", &limits("1"));
+    r.commit("base");
+    r.write("src/db/limits.ts", &limits("2"));
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    let lines: Vec<&str> = b.lines().collect();
+    // 100 hunks of two lines; the file's cap is 60 lines.
+    assert_eq!(lines.iter().filter(|l| l.starts_with("@@ ")).count(), 30, "{b}");
+    for (i, l) in lines.iter().enumerate().filter(|(_, l)| l.starts_with("@@ ")) {
+        assert!(lines[i + 1].starts_with('-'), "{l} has no lines under it: {b}");
+    }
+    assert!(b.contains("\n… 140 more lines in src/db/limits.ts\n"), "{b}");
 }
 
 #[test]
@@ -294,8 +314,8 @@ fn working_tree_changes_are_projected() {
     r.write("src/jobs/report.ts", "import { calculatePrice } from '../lib/pricing';\n\nexport function nightlyReport(values: number[]) {\n  return values.map((v) => calculatePrice(v, 'USD'));\n}\n");
     let b = r.ok(&["--base", "main", "--format", "agent"]);
     assert!(b.starts_with("REFRACT BRIEF main..working tree "), "{b}");
-    assert!(b.contains("\nA src/services/refund.ts [core] +refund"), "{b}");
-    assert!(b.contains("\nM src/jobs/report.ts [core] ~nightlyReport"), "{b}");
+    assert!(b.contains("\nA src/services/refund.ts [core] +5/-0 +refund"), "{b}");
+    assert!(b.contains("\nM src/jobs/report.ts [core] +1/-1 ~nightlyReport"), "{b}");
     assert!(b.contains("`git diff main -- <path>`"), "{b}");
 }
 
@@ -615,7 +635,7 @@ fn java_and_kotlin_projects_get_callers_routes_and_blast_radius() {
     assert!(!b.contains("Unrelated.java"), "{b}");
     assert!(issue(&b, "breaking-change", "slugify signature changed (s) → (s, sep)") && b.contains("src/main/kotlin/com/shop/web/Links.kt:5"), "{b}");
     assert!(issue(&b, "unauth-route", "POST /admin/refund") && !b.contains("GET /admin/stats"), "{b}");
-    assert!(b.contains(&format!("M {calc} [core] !PriceCalculator.total(cents)->(cents, currency) | 2 dependents")), "{b}");
+    assert!(b.contains(&format!("M {calc} [core] +1/-1 !PriceCalculator.total(cents)->(cents, currency) | 2 dependents")), "{b}");
 }
 
 /// A monorepo: the app imports a shared lib through a tsconfig `paths` alias (declared in a
@@ -657,10 +677,10 @@ fn test_hints_find_same_package_and_in_file_tests() {
     r.write("src/test/java/com/shop/CalcTest.java", "package com.shop;\n\nclass CalcTest {\n    void twice() {\n        assert Calc.twice(3) == 6;\n    }\n}\n");
     r.commit("feature");
     let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
-    assert!(b.contains("M pricing/pricing.go [core] +Discount ~Total | 1 dependent | tests: pricing_test.go | untested: Discount"), "{b}");
+    assert!(b.contains("M pricing/pricing.go [core] +5/-1 +Discount ~Total | 1 dependent | tests: pricing_test.go | untested: Discount"), "{b}");
     // Untested lists functions and methods, not constants or types.
-    assert!(b.contains("M src/lib.rs [core] +LIMIT ~add +sub | tests: in this file | untested: sub\n"), "{b}");
-    assert!(b.contains("M src/main/java/com/shop/Calc.java [core] ~Calc.twice | 1 dependent | tests: CalcTest.java (updated)\n"), "{b}");
+    assert!(b.contains("M src/lib.rs [core] +8/-2 +LIMIT ~add +sub | tests: in this file | untested: sub\n"), "{b}");
+    assert!(b.contains("M src/main/java/com/shop/Calc.java [core] +1/-1 ~Calc.twice | 1 dependent | tests: CalcTest.java (updated)\n"), "{b}");
     let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
     assert!(md.contains("· tested by pricing_test.go · no test uses Discount"), "{md}");
     // In a repo that barely tests, "untested" would be on every line: it is left out.
@@ -671,7 +691,7 @@ fn test_hints_find_same_package_and_in_file_tests() {
     r.write("pricing/pricing.go", "package pricing\n\nfunc Total(c int) int {\n\treturn c * 4\n}\n\nfunc Discount(c int) int {\n\treturn c - 2\n}\n");
     r.commit("change again");
     let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
-    assert!(b.contains("M pricing/pricing.go [core] ~Discount ~Total | 1 dependent | tests: pricing_test.go\n"), "{b}");
+    assert!(b.contains("M pricing/pricing.go [core] +2/-2 ~Discount ~Total | 1 dependent | tests: pricing_test.go\n"), "{b}");
 }
 
 /// An ASP.NET solution: a signature change with callers through `using` and in the same
@@ -818,7 +838,7 @@ fn budget_shrinks_the_brief_and_says_what_was_cut() {
     assert!(fit.len() / 4 <= 600 && fit.len() < full.len(), "{} tokens: {fit}", fit.len() / 4);
     assert!(fit.contains("\nbudget: 600 tokens; cut: diff"), "{fit}");
     assert_eq!(issues(&fit), issues(&full), "issues are the last thing cut: {fit}");
-    assert!(fit.contains("NOT SHOWN") && fit.contains("src/lib/pricing.ts +"), "cut hunks are listed for `git diff`: {fit}");
+    assert!(fit.contains("\nNOT SHOWN (every hunk; read a file's with `git diff main...feature -- <path>`)\n"), "says how to read the cut hunks: {fit}");
 
     let tiny = budgeted("50");
     assert!(tiny.contains("budget: 50 tokens (over: this is the shortest brief); cut: diff, evidence, files without issues, issues past #3"), "{tiny}");
@@ -850,8 +870,8 @@ fn moved_symbols_are_moves_and_reexports_keep_them_importable() {
         issue(&b, "breaking-change", "src/lib/format.ts:1 formatPrice moved to src/lib/money.ts but 1 caller not updated: src/invoice.ts:3"),
         "the stale importer is the breakage: {b}"
     );
-    assert!(b.contains("M src/lib/format.ts [core] -formatPrice(moved to src/lib/money.ts)"), "{b}");
-    assert!(b.contains("A src/lib/money.ts [core] !formatPrice(cents)->(cents, currency)(moved from src/lib/format.ts)"), "{b}");
+    assert!(b.contains("M src/lib/format.ts [core] +0/-4 -formatPrice(moved to src/lib/money.ts)"), "{b}");
+    assert!(b.contains("A src/lib/money.ts [core] +3/-0 !formatPrice(cents)->(cents, currency)(moved from src/lib/format.ts)"), "{b}");
     assert!(issue(&b, "breaking-change", "src/lib/money.ts:1 formatPrice signature changed (cents) → (cents, currency); all 1 caller changed"), "{b}");
     assert!(!b.contains("format_name removed") && !b.contains("format_name moved"), "re-exported from app/utils.py: {b}");
     assert!(b.contains("-format_name(moved to app/names.py)"), "{b}");
@@ -1307,7 +1327,7 @@ fn swift_projects_get_callers_routes_and_test_hints() {
         issue(&b, "breaking-change", "PriceCalculator.total signature changed (cents) → (cents, currency) but 2 callers not updated: Sources/App/Checkout.swift:5, Tests/AppTests/PriceCalculatorTests.swift:6"),
         "{b}"
     );
-    assert!(b.contains("M Sources/App/PriceCalculator.swift [core] !PriceCalculator.total(cents)->(cents, currency) | 2 dependents"), "private members and untouched functions stay out: {b}");
+    assert!(b.contains("M Sources/App/PriceCalculator.swift [core] +1/-1 !PriceCalculator.total(cents)->(cents, currency) | 2 dependents"), "private members and untouched functions stay out: {b}");
     assert!(b.contains("tests: PriceCalculatorTests.swift") && !b.contains("Banner.swift"), "{b}");
     assert!(issue(&b, "unauth-route", "Sources/App/routes.swift:11 New route POST /admin/refund"), "{b}");
     assert!(!b.contains("DELETE /orders/:id"), "the route on the authenticated group is guarded: {b}");
@@ -1340,7 +1360,7 @@ fn dart_projects_get_callers_routes_and_test_hints() {
         "through `package:shop/`: {b}"
     );
     assert!(issue(&b, "breaking-change", "formatMoney signature changed (cents) → (cents, currency) but 1 caller not updated: lib/src/label.dart:3"), "through a relative import: {b}");
-    assert!(b.contains("M lib/src/price.dart [core] !Price.total(quantity)->(quantity, {discount}) !formatMoney(cents)->(cents, currency) | 4 dependents"), "{b}");
+    assert!(b.contains("M lib/src/price.dart [core] +2/-2 !Price.total(quantity)->(quantity, {discount}) !formatMoney(cents)->(cents, currency) | 4 dependents"), "{b}");
     assert!(b.contains("tests: price_test.dart") && !b.contains("other.dart") && !b.contains("_round"), "{b}");
     assert!(issue(&b, "unauth-route", "bin/server.dart:8 New route POST /admin/refund"), "{b}");
     assert!(!b.contains("GET /orders"), "wrapped in an auth handler: {b}");
@@ -1375,7 +1395,7 @@ fn scala_projects_get_callers_routes_and_test_hints() {
         issue(&b, "breaking-change", &format!("PriceCalculator.total signature changed (cents) → (cents, currency) but 3 callers not updated: {dir}/orders/OrderService.scala:6, {dir}/pricing/Discounts.scala:4, src/test/scala/com/shop/pricing/PriceCalculatorSpec.scala:5")),
         "{b}"
     );
-    assert!(b.contains(&format!("M {dir}/pricing/PriceCalculator.scala [core] !PriceCalculator.total(cents)->(cents, currency) | 3 dependents")), "{b}");
+    assert!(b.contains(&format!("M {dir}/pricing/PriceCalculator.scala [core] +1/-1 !PriceCalculator.total(cents)->(cents, currency) | 3 dependents")), "{b}");
     assert!(b.contains("tests: PriceCalculatorSpec.scala") && !b.contains("Banner.scala"), "{b}");
     assert!(issue(&b, "unauth-route", &format!("{dir}/api/Routes.scala:9 New route POST /admin/refund")), "{b}");
     assert!(!b.contains("DELETE /orders/:id"), "routes of AuthedRoutes.of are guarded: {b}");
@@ -1414,7 +1434,7 @@ fn elixir_projects_get_callers_routes_and_test_hints() {
         issue(&b, "breaking-change", "Pricing.total signature changed (cents) → (cents, currency) but 3 callers not updated: lib/shop/checkout.ex:5, lib/shop/report.ex:2, test/shop/pricing_test.exs:6"),
         "{b}"
     );
-    assert!(b.contains("M lib/shop/pricing.ex [core] !Pricing.total(cents)->(cents, currency) | 3 dependents"), "{b}");
+    assert!(b.contains("M lib/shop/pricing.ex [core] +1/-1 !Pricing.total(cents)->(cents, currency) | 3 dependents"), "{b}");
     assert!(b.contains("tests: pricing_test.exs") && !b.contains("round"), "{b}");
     assert!(issue(&b, "unauth-route", "lib/shop_web/router.ex:19 New route POST /admin/refund"), "{b}");
     assert!(issue(&b, "unauth-route", "lib/shop_web/router.ex:20 2 new routes on this line (GET /exports and 1 more) have no auth/guard/middleware nearby"), "{b}");
