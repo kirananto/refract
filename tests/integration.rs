@@ -1780,3 +1780,48 @@ fn importers_of_a_directory_module_are_found_from_inside_it() {
     assert!(b.contains("M shop/cases/__init__.py [core] +1/-1 ~ShopCase | 2 dependents"), "{b}");
     assert!(issue(&b, "breaking-change", "mount signature changed (el) → (el, root) but 2 callers not updated: web/ui/button.ts:3, web/ui/forms/field.ts:3"), "{b}");
 }
+
+/// `refract backtest` scores what already landed and checks each level against the reverts.
+#[test]
+fn backtest_compares_risk_levels_with_later_reverts() {
+    let r = Repo::new("backtest");
+    r.write("src/app.ts", "export const app = 1;\n");
+    r.commit("base");
+    r.write("src/run.ts", "export function run(code: string) {\n  return eval(code);\n}\n");
+    r.commit("Add a script runner");
+    r.write("docs/guide.md", "# Guide\n");
+    r.commit("Write the guide");
+    r.git(&["revert", "--no-edit", "HEAD~1"]);
+    r.write("src/app.ts", "export const app = 2;\n");
+    r.commit("Bump app");
+
+    let table = r.dir.join("backtest.tsv");
+    let out = r.ok(&["backtest", "--out", table.to_str().unwrap()]);
+    // The first commit has nothing to compare against and the revert is not a change.
+    assert!(out.starts_with("BACKTEST HEAD: 3 changes landed "), "{out}");
+    assert!(out.contains("; 1 were later reverted (33.3%)\nleft out: 2 reverts and first commits, 0 changes that could not be read\n"), "{out}");
+    let row = |name: &str| out.lines().find(|l| l.trim_start().starts_with(name)).map(|l| l.split_whitespace().skip(1).collect::<Vec<_>>().join(" "));
+    assert_eq!(row("HIGH").as_deref(), Some("1 1 100.0%"), "{out}");
+    assert_eq!(row("LOW").as_deref(), Some("2 0 0.0%"), "{out}");
+    assert!(out.contains("CRITICAL and HIGH changes were reverted, LOW ones never"), "{out}");
+    // By size alone the largest change is the same one here.
+    assert!(out.contains("\n  2                1         1  100.0%\n"), "{out}");
+    assert!(out.contains("docs and assets only") && out.contains("finding: dangerous-sink"), "{out}");
+    assert!(out.contains("\nbrief against diff: "), "{out}");
+
+    let rows = fs::read_to_string(&table).unwrap();
+    let lines: Vec<&str> = rows.lines().collect();
+    assert_eq!(lines.len(), 4, "{rows}");
+    assert!(lines[0].starts_with("sha\tdate\tlevel\treverted\tfiles\tlines\t"), "{rows}");
+    assert!(lines[3].contains("\tHIGH\t1\t1\t3\t") && lines[3].ends_with("\tdangerous-sink:1,no-tests:1"), "the reverted change: {rows}");
+    assert!(lines[2].contains("\tLOW\t0\t1\t1\t") && lines[2].contains("\t1\t") && lines[2].contains("Docs and assets"), "{rows}");
+    // Same history, same output.
+    assert_eq!(r.ok(&["backtest"]), out);
+    assert_eq!(r.ok(&["backtest", "--last", "2"]).lines().next().map(|l| &l[..25]), Some("BACKTEST HEAD: 1 changes "));
+    assert_eq!(r.ok(&["backtest", "--since", "2000-01-01"]), out);
+    assert_eq!(r.ok(&["backtest", "--since", "2000-01-01", "--last", "2"]), r.ok(&["backtest", "--last", "2"]));
+
+    for bad in [&["backtest", "--last", "0"][..], &["backtest", "--head", "nope"], &["backtest", "--sample"]] {
+        assert_eq!(r.refract(bad).status.code(), Some(2), "{bad:?}");
+    }
+}
