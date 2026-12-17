@@ -964,7 +964,8 @@ fn cli_flags_and_errors() {
 }
 
 /// Prints the fixture's GitHub Markdown: `cargo test -- --ignored --nocapture print_sample`.
-/// With `REFRACT_SAMPLE_DIR` set, also writes every format there.
+/// With `REFRACT_SAMPLE_DIR` set, also writes every format there, and the workflows that
+/// `refract init --ci` and `refract init --ci --sarif` generate: everything the site shows.
 #[test]
 #[ignore]
 fn print_sample() {
@@ -972,8 +973,14 @@ fn print_sample() {
     let run = |fmt: &str| r.ok(&["--base", "main", "--head", "feature", "--format", fmt]);
     print!("{}", run("github-md"));
     if let Ok(dir) = std::env::var("REFRACT_SAMPLE_DIR") {
-        for (fmt, file) in [("github-md", "sample.md"), ("svg", "sample.svg"), ("agent", "sample.brief.txt"), ("html", "sample.html")] {
-            fs::write(PathBuf::from(&dir).join(file), run(fmt)).unwrap();
+        let dir = PathBuf::from(dir);
+        for (fmt, file) in [("github-md", "sample.md"), ("svg", "sample.svg"), ("agent", "sample.brief.txt"), ("html", "sample.html"), ("sarif", "sample.sarif")] {
+            fs::write(dir.join(file), run(fmt)).unwrap();
+        }
+        for (args, file) in [(&["init", "--ci"][..], "workflow.yml"), (&["init", "--ci", "--sarif"], "workflow-sarif.yml")] {
+            let w = Repo::new(file);
+            w.ok(args);
+            fs::copy(w.dir.join(".github/workflows/refract.yml"), dir.join(file)).unwrap();
         }
     }
 }
