@@ -7,7 +7,15 @@
 
 # refract
 
-**See what a pull request really touches before anyone reviews it, and give AI reviewers the facts in a fraction of the tokens.**
+**See what a pull request breaks before you merge it, and give AI reviewers the facts in a fraction of the tokens.**
+
+<p align="center">
+  <a href="https://kirananto.github.io/refract/">Website</a> ·
+  <a href="https://kirananto.github.io/refract/demo/report.html">Live report</a> ·
+  <a href="#agent-setup-60-seconds">Agent setup</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="https://kirananto.github.io/refract/brand/">Brand kit</a>
+</p>
 
 `refract` is a single Rust binary with **zero dependencies** (only `std`). It shells out to `git`, parses
 TypeScript/JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP and Ruby, builds a repo-wide import graph (following
@@ -16,11 +24,16 @@ tsconfig `paths` aliases and monorepo package names), and projects the diff into
 | Format | For |
 | --- | --- |
 | `agent` | A plain-text review brief that replaces the full diff for AI agents |
-| `github-md` | PR descriptions and comments: verdict, numbered issues, Mermaid impact map |
+| `github-md` | PR descriptions and comments: verdict, numbered issues, Mermaid impact map (the default) |
 | `svg` | An animated, script-free impact picture that GitHub renders (light/dark aware) |
 | `html` | A self-contained page with pan/zoom and clickable issues |
+| `sarif` | SARIF 2.1.0 for GitHub code scanning: findings as annotations on the changed lines |
 
 Output is deterministic: no AI, no network, same refs → byte-identical output.
+
+<p align="center">
+  <img src="docs/assets/sample.svg" alt="refract's impact map for the test fixture: changed files on the left, the unchanged files that depend on them on the right, and the numbered issues underneath" width="860">
+</p>
 
 ## Why: fewer tokens, fewer tool calls
 
@@ -38,10 +51,11 @@ Measured on 16 real merge commits from two private repositories (3 to 25 files e
 | | Tokens (≈ bytes / 4) |
 | --- | --: |
 | Full `git diff` | 57,412 |
-| refract brief | 9,360 (**−84%**) |
+| refract brief | 9,678 (**−83%**) |
 
 That excludes the caller lookups the brief also saves. On a tiny PR the brief can be *larger* than the
-diff (the test fixture's is ~840 vs ~640 tokens), because it adds the caller and issue facts.
+diff (the test fixture's is ~840 vs ~640 tokens), because it adds the caller and issue facts. The same
+16 runs take about 4 seconds in total, roughly a quarter of a second per pull request.
 
 ```
 REFRACT BRIEF main..feature risk=CRITICAL
@@ -112,15 +126,22 @@ flowchart LR
   linkStyle 3,5,6,7,8,9 stroke:#ef4444,stroke-width:2.5px
 ```
 
-The SVG tells the same story left to right: what changed (each symbol change in words, numbered issue
-markers), which unchanged files depend on it (red **NOT UPDATED** when a caller will break, with an
-animated arrow), and the numbered issues underneath.
+The SVG (shown at the top of this page) tells the same story left to right: what changed (each symbol
+change in words, numbered issue markers, a language badge per file), which unchanged files depend on
+it (red **NOT UPDATED** when a caller will break, with an animated arrow), and the numbered issues
+underneath. `--format html` adds pan, zoom and clickable issues: see the
+[live report](https://kirananto.github.io/refract/demo/report.html).
 
 ## Install
 
+refract needs `git` and, for now, a Rust toolchain to build it (there are no prebuilt binaries yet;
+see the [roadmap](ROADMAP.md)).
+
 ```bash
-cargo install --path .
+cargo install --locked --git https://github.com/kirananto/refract
 ```
+
+From a checkout, use `cargo install --path .` instead.
 
 ## Usage
 
@@ -130,6 +151,7 @@ refract init [--ci]
 refract --version | --help
 ```
 
+- `--format` defaults to `github-md`.
 - `--base` defaults to `origin/main`, then `origin/master`, then `HEAD~1`. The diff starts at the merge base.
 - Without `--head`, refract compares against the working tree: staged, unstaged and untracked files.
 - `--budget <tokens>` (agent brief only) fits the brief in about that many tokens. It cuts diff lines
@@ -156,6 +178,25 @@ workflow with `permissions: security-events: write`:
     sarif_file: refract.sarif
     category: refract
 ```
+
+## Languages and frameworks
+
+Each language has its own parser for imports, exported symbols and routes, and its imports are
+resolved the way that language's build resolves them, so a changed file leads to its callers.
+
+| Language | Imports resolve through | Route and auth checks |
+| --- | --- | --- |
+| TypeScript, JavaScript | Relative paths, tsconfig `paths` (with `extends`), workspace package names | Express, Fastify, Next.js, NestJS |
+| Python | Packages and relative imports | Flask, FastAPI |
+| Rust | `crate::`, `super::` and `mod` paths | actix, axum |
+| Go | The `go.mod` module path | gin, chi, net/http |
+| Java | Packages mapped to directories, static imports | Spring, JAX-RS, Javalin |
+| Kotlin | Packages mapped to directories, top-level functions | Ktor |
+| C# | Namespaces (files declaring the namespace whose types the importer names) | ASP.NET controllers and minimal APIs |
+| PHP | Composer PSR-4 roots | Laravel, Symfony |
+| Ruby | `require_relative`, `require` from `lib/`, Rails/Zeitwerk autoloading | Rails, Sinatra |
+
+The [website](https://kirananto.github.io/refract/#languages) walks through one import per language.
 
 ## What it checks
 
@@ -211,15 +252,20 @@ see what was waved through.
 
 ## Agent setup (60 seconds)
 
-Run `refract init` (add `--ci` for the GitHub Action) in your repository. It writes the Agent Skill to
-`.agents/skills/refract/SKILL.md` and links it to `.claude/skills/refract`. Then paste this prompt into
-Claude Code, GitHub Copilot, Antigravity or Cursor:
+Paste this prompt into Claude Code, Cursor, GitHub Copilot, Codex, Windsurf or another coding agent,
+in the repository you want reviewed. It installs refract if needed and sets up the skill:
 
-> Use the refract skill for every PR you review or open in this repo. Start with `refract --format agent`
-> and read that brief instead of the full diff; open other hunks only when its summary is not enough.
-> Lead your review with its Critical and High issues, checking each in the code. When you create or edit
-> a PR, put `refract --format github-md` output in the description (`gh pr create --body-file` /
-> `gh pr edit --body-file`); for review comments use `gh pr comment --body-file`.
+```text
+Set up refract (https://github.com/kirananto/refract) for pull request reviews in this repo.
+1. If refract --version fails, install it: cargo install --locked --git https://github.com/kirananto/refract
+2. Run refract init in the repo root.
+3. For every PR you review or open, run refract --format agent and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
+4. Lead your review with its Critical and High issues, and check each one in the code.
+5. When you create or edit a PR, put the output of refract --format github-md in the description.
+```
+
+Or do it yourself: run `refract init` (add `--ci` for the GitHub Action). It writes the Agent Skill to
+`.agents/skills/refract/SKILL.md` and links it to `.claude/skills/refract`.
 
 With `--ci`, `.github/workflows/refract.yml` comments the projection on every PR, then fails the
 check when an issue is Critical (set the `REFRACT_FAIL_ON` repository variable to `high` or `medium`
@@ -250,3 +296,33 @@ cargo test                                          # unit + end-to-end tests ag
 cargo test -- --ignored --nocapture print_sample    # print the fixture's Markdown
 cargo build --release
 ```
+
+The rules for changing the code (zero dependencies, deterministic output, a test that fails without
+the change) are in [CLAUDE.md](CLAUDE.md). What is planned next is in [ROADMAP.md](ROADMAP.md).
+
+### Website and brand
+
+`docs/` is the [website](https://kirananto.github.io/refract/), served by GitHub Pages from `main`.
+It is static HTML with no build step, so a change is live once it is merged.
+
+| Path | What it is |
+| --- | --- |
+| `docs/index.html` | The landing page |
+| `docs/demo/report.html` | A real `--format html` report for the test fixture |
+| `docs/assets/sample.svg` | A real `--format svg` map for the test fixture (also shown in this README) |
+| `docs/brand/` | The brand kit: logo, colours and type |
+| `docs/assets/brand/` | Logo, wordmark and glyph files |
+
+Every sample on the site is real output from the test fixture. When an output format changes,
+regenerate them and update the copies:
+
+```bash
+REFRACT_SAMPLE_DIR=/tmp/refract-sample cargo test -- --ignored print_sample
+```
+
+That writes `sample.md`, `sample.svg`, `sample.brief.txt` and `sample.html` to the directory (which
+must exist).
+
+## License
+
+MIT.

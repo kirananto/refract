@@ -92,6 +92,10 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 - **Output is deterministic.** Same repo + same refs → byte-identical output.
   Sort with `BTreeMap`/`BTreeSet` or explicit sorts; never iterate a `HashMap`
   into output.
+- **No real-looking secrets in the repo.** Tests for the secret checks need
+  fake tokens; build them with `concat!("ghp_", "…")` so no committed line
+  holds a whole token. GitHub push protection rejects the push otherwise.
+- **Secrets are masked in every output**, including evidence lines.
 
 ### Layout
 
@@ -109,7 +113,65 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | `src/render/` | `github_md`, `svg`, `agent`, `html`, `sarif` renderers |
 | `src/init.rs` | `refract init [--ci]` scaffolding |
 | `tests/integration.rs` | End-to-end tests against a temp git repo |
-| `docs/` | GitHub Pages site and brand kit (static HTML, no build). Its samples are real output from the test fixture; regenerate them when an output format changes |
+| `docs/` | GitHub Pages site and brand kit (static HTML, no build); see "Website" below |
+| `README.md` | User documentation. The site links to its `#usage`, `#what-it-checks` and `#accepting-findings` headings, so keep those names |
+| `ROADMAP.md` | What is planned and what is deliberately out of scope. Check it before proposing a feature; move an item to "Shipped" when it lands |
+
+### Keep the docs in step
+
+A change is not done until the places that describe it agree:
+
+- **New or changed output format:** regenerate the site samples (below) and
+  update the README's examples.
+- **New language, framework, check or flag:** update the README tables and
+  lists, the `HELP` text in `src/main.rs`, the site's languages section and
+  any count the site states (9 languages, 20 frameworks, 17 secret formats).
+- **New measurement:** the token and timing numbers in the README and on the
+  site must be the same and must come from a real run. Never estimate them.
+- **Roadmap item shipped:** move it to "Shipped" in `ROADMAP.md`.
+
+### Website (`docs/`)
+
+GitHub Pages serves `docs/` from `main`, so a merged change is live. There is
+no build step: `docs/index.html` is one file with its CSS and JS inline.
+
+| Path | What it is |
+| --- | --- |
+| `docs/index.html` | Landing page |
+| `docs/demo/report.html` | Real `--format html` output for the test fixture |
+| `docs/assets/sample.svg` | Real `--format svg` output for the test fixture (the README shows it too) |
+| `docs/brand/index.html` | Brand kit page |
+| `docs/assets/brand/` | Logo, wordmark and glyph SVGs |
+
+Rules:
+
+- **Samples are real output**, never hand-written. Regenerate with
+  `REFRACT_SAMPLE_DIR=<existing dir> cargo test -- --ignored print_sample`,
+  then replace `docs/assets/sample.svg`, `docs/demo/report.html` and the
+  brief and Markdown samples inlined in `docs/index.html`.
+- **The zero-dependency rule is about the binary.** The site may load exactly
+  three pinned things: IBM Plex from Google Fonts, Devicon logos
+  (`devicon@v2.16.0` on jsDelivr) and anime.js (`animejs@5.1.0` on jsDelivr).
+  Ask before adding another, and keep versions pinned.
+- **Design language.** IBM Plex Sans for text, IBM Plex Mono only for code.
+  Paper background `#F6F6F3`, white tiles (radius 14) separated by tone, not
+  borders or shadows. At most one dark tile per section. Warm neutral
+  `#EDEAE1` for tags and quiet tiles. Colour means severity (critical
+  `#C8243A`, high `#AD4A08`, medium `#7F5D00`) or language (the palette in
+  `lang_badge` in `src/render/svg.rs`), nothing else. Buttons radius 6.
+- **No stock "AI landing page" patterns:** no gradient text, glows, emoji as
+  icons, pill badges above headings, or rows of identical icon cards. Show
+  real output instead of describing it.
+- **Motion explains, it does not decorate.** An animation plays once when its
+  section scrolls into view and acts out what the section says (links
+  drawing, counts running up, an import resolving). Nothing is hidden until
+  anime.js has loaded, and `prefers-reduced-motion` turns all of it off. For
+  SVG elements animate `translateX`/`translateY`: in anime.js `x` and `y`
+  are the element's own attributes there.
+- **Accessibility.** Small text has a contrast of at least 4.5:1. Tabs work
+  with arrow keys.
+- **Check before committing:** 1440px and 375px wide, no horizontal scroll,
+  no console errors, every image loaded.
 
 ### Known limits (by design, not bugs)
 
@@ -142,3 +204,7 @@ cargo build --release
 
 When a check rule changes, add or update a test in `tests/integration.rs` that
 fails without the change.
+
+For performance or brief-size work, measure before and after on real merge
+commits and put the numbers in the commit message. When the repositories are
+private, print only sizes and timings, never their code or file names.
