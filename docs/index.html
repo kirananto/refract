@@ -3,189 +3,170 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>refract · See what a pull request really touches</title>
-<meta name="description" content="refract splits a git diff into its spectrum: risk, blast radius, broken callers and leaked secrets. A picture for reviewers, and the facts for AI reviewers in a sixth of the tokens. One zero-dependency binary.">
+<title>refract · See what a pull request breaks before you merge it</title>
+<meta name="description" content="refract splits a git diff into its spectrum: risk, blast radius, broken callers and leaked secrets. A picture for reviewers, and the facts for AI reviewers in 17% of the tokens. 1 binary, 0 dependencies.">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#F3F5FA">
-<meta property="og:title" content="refract · See what a pull request really touches">
+<meta name="theme-color" content="#F6F6F3">
+<meta property="og:title" content="refract · See what a pull request breaks before you merge it">
 <meta property="og:description" content="Risk, blast radius, broken callers and leaked secrets from any git diff. Zero dependencies, offline, deterministic.">
 <meta property="og:type" content="website">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
-  --ink:#0B0C14; --ink-2:#23252F; --body:#3A3D4C; --muted:#6B6E80; --line:rgba(13,14,24,.11);
-  --paper:#F3F5FA; --card:#FFFFFF;
-  --violet:#6D5BFF; --magenta:#EE4C9A; --ember:#FF8A3D; --sun:#FFC15E; --sky:#5B7CFA;
-  --crit:#F2435A; --high:#FF8A3D; --med:#F5B83D; --info:#6D5BFF;
-  --spectrum:linear-gradient(90deg,#6D5BFF 0%,#EE4C9A 55%,#FF8A3D 100%);
+  --ink:#101114; --body:#2E313A; --muted:#575B67; --line:rgba(16,17,20,.13); --line-2:rgba(16,17,20,.07);
+  --paper:#F6F6F3; --white:#FFFFFF; --code:#111216;
+  --crit:#C8243A; --high:#AD4A08; --med:#7F5D00; --ok:#16803C;
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  --radius:14px; --max:1140px;
-  --display:"Inter Tight",Inter,system-ui,sans-serif;
-  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --max:1120px;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--paper);color:var(--body);font:400 15.5px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;text-rendering:optimizeLegibility;font-feature-settings:"cv05","ss03"}
-a{color:inherit}
+body{margin:0;background:var(--paper);color:var(--body);font:400 16px/1.6 var(--sans)}
+a{color:var(--ink);text-underline-offset:3px;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
 img,svg{display:block;max-width:100%}
 code,pre,kbd{font-family:var(--mono)}
-::selection{background:#E4DEFF}
-:focus-visible{outline:2px solid var(--violet);outline-offset:3px;border-radius:6px}
-.wrap{max-width:var(--max);margin:0 auto;padding:0 28px}
-.grain{position:relative;isolation:isolate}
-.grain::after{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.55;pointer-events:none;border-radius:inherit;z-index:2}
-.eyebrow{font:600 11.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--violet)}
-h1,h2,h3{color:var(--ink);font-family:var(--display);font-weight:600;letter-spacing:-.03em;margin:0}
-h2{font-size:clamp(28px,3.3vw,42px);line-height:1.08}
-h3{font-size:16.5px;letter-spacing:-.015em;line-height:1.3}
+::selection{background:#E2E3DC}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 32px}
+h1,h2,h3{color:var(--ink);font-family:var(--sans);font-weight:600;margin:0}
+h2{font-size:clamp(28px,3vw,36px);line-height:1.12;letter-spacing:-.02em}
+h3{font-size:17px;line-height:1.35;letter-spacing:-.005em}
 p{margin:0}
-.lead{font-size:16.5px;color:var(--body);max-width:600px}
-.spectrum-text{background:var(--spectrum);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:18px;line-height:1.55;color:var(--body);max-width:640px}
+:not(pre)>code{font-size:.88em;color:var(--ink);background:rgba(16,17,20,.06);padding:1px 5px;border-radius:4px}
 
 /* nav */
-.nav{position:sticky;top:0;z-index:50;transition:background .3s,box-shadow .3s}
-.nav.scrolled{background:rgba(243,245,250,.72);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);box-shadow:0 1px 0 var(--line)}
-.nav .wrap{display:flex;align-items:center;gap:32px;height:68px}
+.nav{position:sticky;top:0;z-index:50;background:rgba(246,246,243,.9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid transparent;transition:border-color .2s}
+.nav.scrolled{border-bottom-color:var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:28px;height:64px}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none}
-.brand img:first-child{width:30px;height:30px}
+.brand img:first-child{width:28px;height:28px}
 .brand img:last-child{height:17px;width:auto}
-.nav-links{display:flex;gap:24px;margin-left:auto;font-size:14px;font-weight:500}
-.nav .btn{flex:none}
-@media (max-width:1000px){.nav .btn{margin-left:auto}}
-.nav-links a{text-decoration:none;color:var(--ink-2);opacity:.8}
-.nav-links a:hover{opacity:1}
-.btn{display:inline-flex;align-items:center;gap:9px;height:38px;padding:0 15px;border-radius:9px;font:500 14px/1 Inter,system-ui;text-decoration:none;border:0;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s}
-.btn:hover{transform:translateY(-1px)}
-.btn-ink{background:var(--ink);color:#fff;box-shadow:0 8px 24px -10px rgba(13,14,24,.6)}
-.btn-ghost{background:rgba(255,255,255,.7);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
-.btn-ghost:hover{background:#fff}
-.btn svg{width:18px;height:18px}
+.nav-links{display:flex;gap:24px;margin-left:auto;font-size:15px}
+.nav-links a{text-decoration:none;color:var(--body)}
+.nav-links a:hover{color:var(--ink);text-decoration:underline}
+.btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:6px;font:500 15px/1 var(--sans);text-decoration:none;border:0;cursor:pointer;background:var(--ink);color:#fff;white-space:nowrap}
+.btn:hover{background:#2B2D33}
+.btn.line{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px rgba(16,17,20,.3)}
+.btn.line:hover{background:rgba(16,17,20,.05)}
+.btn svg{width:17px;height:17px}
+.btn.done{background:var(--ok)}
+.nav .btn{height:36px;font-size:14px;padding:0 13px}
+@media (max-width:900px){.nav .btn{margin-left:auto}}
 
 /* hero */
-.hero{position:relative;margin-top:-68px;padding:150px 0 0;overflow:hidden;overflow:clip}
-.hero-bg::before{content:"";position:absolute;inset:0;z-index:1;background-image:linear-gradient(rgba(13,14,24,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(13,14,24,.055) 1px,transparent 1px);background-size:44px 44px;-webkit-mask:radial-gradient(ellipse 70% 60% at 50% 30%,#000 30%,transparent 75%);mask:radial-gradient(ellipse 70% 60% at 50% 30%,#000 30%,transparent 75%)}
-.hero-bg{position:absolute;inset:0;z-index:-1;overflow:hidden;background:linear-gradient(180deg,#EEF2FA 0%,#F3F1F8 40%,#F8ECEF 70%,#F3F5FA 100%)}
-.blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.7;animation:drift 22s ease-in-out infinite alternate}
-.b1{width:520px;height:420px;background:#B6AAFF;left:-120px;top:240px}
-.b2{width:560px;height:440px;background:#FFB0CF;right:-140px;top:120px;animation-delay:-6s}
-.b3{width:620px;height:360px;background:#FFD2A6;left:30%;top:520px;animation-delay:-12s;opacity:.55}
-@keyframes drift{0%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,-30px) scale(1.08)}100%{transform:translate(-30px,20px) scale(.96)}}
-.hero-copy{text-align:center;display:flex;flex-direction:column;align-items:center;gap:26px}
-.pill{display:inline-flex;align-items:center;gap:10px;font-size:13px;font-weight:500;padding:6px 12px 6px 6px;border-radius:999px;background:rgba(255,255,255,.75);box-shadow:inset 0 0 0 1px var(--line);font-size:14px;color:var(--ink-2);text-decoration:none}
-.pill b{font:600 11px/1 var(--mono);letter-spacing:.06em;color:#fff;background:var(--spectrum);padding:5px 8px;border-radius:999px}
-.hero h1{font-size:clamp(38px,5.4vw,68px);line-height:1.02;letter-spacing:-.04em;max-width:860px}
-.hero .lead{font-size:17px;text-align:center;max-width:620px}
-.cta{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
-.agent{width:100%;max-width:760px;text-align:left;background:#fff;border-radius:14px;box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(13,14,24,.05),0 24px 48px -24px rgba(40,30,90,.35);overflow:hidden}
-.agent-bar{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 16px;border-bottom:1px solid var(--line);background:#FBFBFD}
-.agent-label{display:flex;align-items:center;gap:8px;font:600 12.5px/1 Inter,system-ui;color:var(--ink)}
-.agent-label i{width:8px;height:8px;border-radius:2px;background:var(--spectrum)}
-.agent-list{font:500 12px/1 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.copy-btn{margin-left:auto;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--ink);color:#fff;font:600 13px/1 Inter,system-ui;cursor:pointer;white-space:nowrap;transition:background .2s}
-.copy-btn:hover{background:#262838}
-.copy-btn svg{width:15px;height:15px}
-.copy-btn.done{background:#15803D}
-.agent pre{margin:0;padding:16px 18px 18px;font:400 13px/1.7 var(--mono);color:var(--ink-2);white-space:pre-wrap;word-break:break-word}
-.agent pre b{font-weight:600;color:var(--violet)}
+.hero{padding:88px 0 0}
+.hero-top{display:grid;grid-template-columns:1.3fr 1fr;gap:64px;align-items:end}
+.hero h1{font-size:clamp(40px,5.2vw,64px);line-height:1.03;letter-spacing:-.03em}
+.hero .lead{font-size:17.5px}
+.agent{margin-top:48px;background:var(--white);border-radius:14px;overflow:hidden}
+.agent-bar{display:flex;align-items:center;gap:14px;padding:12px 12px 12px 22px;border-bottom:1px solid var(--line-2)}
+.agent-bar strong{font-weight:600;font-size:14.5px;color:var(--ink)}
+.agent-bar>span{font-size:14px;color:var(--muted)}
+.agent-bar .btn{margin-left:auto;height:34px;font-size:14px;padding:0 12px}
+.agent pre{margin:0;padding:18px 22px 22px;font:400 13.5px/1.7 var(--mono);color:var(--body);white-space:pre-wrap;word-break:break-word}
+.agent pre b{font-weight:600;color:var(--ink)}
 .agent pre .n{color:var(--muted)}
-.manual{font-size:12.5px;color:var(--muted)}
-.manual code{font-size:12px;color:var(--ink-2);background:rgba(13,14,24,.05);padding:3px 7px;border-radius:6px;user-select:all}
-.facts{display:flex;gap:20px;flex-wrap:wrap;justify-content:center;font-size:13px;color:var(--muted);font-weight:500}
-.facts span{display:inline-flex;align-items:center;gap:8px}
-.facts i{width:6px;height:6px;border-radius:50%;background:var(--spectrum)}
-
-/* hero visual */
-.stage{position:relative;margin:70px auto 0;max-width:1080px;height:600px}
-.window{position:absolute;right:0;top:0;width:78%;height:560px;border-radius:14px;background:#fff;box-shadow:0 50px 100px -40px rgba(40,30,90,.45),0 0 0 1px rgba(13,14,24,.06);overflow:hidden}
-.chrome{display:flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-bottom:1px solid var(--line);background:#FAFBFD;font:500 12.5px/1 var(--mono);color:var(--muted)}
-.chrome i{width:11px;height:11px;border-radius:50%;background:#E3E5EE}
-.chrome span{margin-left:12px}
+.manual{margin-top:14px;font-size:14.5px;color:var(--muted)}
+.stage{position:relative;margin:72px auto 0;height:620px}
+.window{position:absolute;right:0;top:0;width:78%;height:580px;border-radius:12px;background:#fff;border:1px solid var(--line);box-shadow:0 50px 100px -40px rgba(16,17,20,.35);overflow:hidden}
+.chrome{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-bottom:1px solid var(--line);background:#FAFAF8;font:400 13px/1 var(--mono);color:var(--muted)}
+.chrome i{width:11px;height:11px;border-radius:50%;background:#E2E2DC}
+.chrome span{margin-left:10px}
 .window img{width:100%;height:auto}
-.term{position:absolute;left:0;bottom:0;width:56%;border-radius:12px;background:#0D0E18;color:#D6D7E4;box-shadow:0 40px 80px -30px rgba(13,14,24,.75);overflow:hidden;z-index:3}
-.term .chrome{background:#14151F;border-color:rgba(255,255,255,.06);color:#7F8199}
-.term .chrome i{background:#2A2C3B}
+.window::after{content:"";position:absolute;left:0;right:0;bottom:0;height:90px;background:linear-gradient(180deg,rgba(255,255,255,0),#fff)}
+.term{position:absolute;left:0;bottom:0;width:56%;border-radius:12px;background:var(--code);color:#D8D9DE;box-shadow:0 40px 80px -30px rgba(16,17,20,.7);overflow:hidden;z-index:3}
+.term .chrome{background:#191A20;border-color:rgba(255,255,255,.07);color:#8B8E99}
+.term .chrome i{background:#2C2E37}
 .term pre{margin:0;padding:18px 20px 22px;font-size:12.5px;line-height:1.62;white-space:pre-wrap;word-break:break-word}
-.c-prompt{color:#7F8199}.c-cmd{color:#fff}
-.c-crit{color:#FF6B7F;font-weight:600}.c-high{color:#FFA25F;font-weight:600}.c-med{color:#FFD27A;font-weight:600}
-.c-cat{color:#B4A9FF}.c-loc{color:#8FD3FF}.c-dim{color:#6E7088}.c-head{color:#fff;font-weight:600}.c-ev{color:#9A9CB3}
-.c-add{color:#7CF0B5}.c-del{color:#FF8A9A}
+.caption{margin-top:18px;font-size:14px;color:var(--muted);text-align:right}
 
 /* sections */
-section{padding:104px 0 0}
-.section-head{display:flex;flex-direction:column;gap:14px;margin-bottom:40px}
-.section-head.center{align-items:center;text-align:center}
-.section-head.center .lead{text-align:center}
+section{padding:112px 0 0}
+.head{display:flex;flex-direction:column;gap:14px;margin-bottom:44px;max-width:720px}
 
-/* stats */
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:110px}
-.stat{padding:22px 22px;border-radius:var(--radius);background:rgba(255,255,255,.66);box-shadow:inset 0 0 0 1px var(--line)}
-.stat b{display:block;font-family:var(--display);font-size:36px;letter-spacing:-.04em;font-variant-numeric:tabular-nums;line-height:1;color:var(--ink);font-weight:600}
-.stat:first-child b{background:var(--spectrum);-webkit-background-clip:text;background-clip:text;color:transparent}
-.stat span{display:block;margin-top:10px;font-size:13.5px;line-height:1.45}
+/* findings bento */
+.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
+.tile{position:relative;background:var(--white);border-radius:14px;padding:28px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.tile p{font-size:15.5px}
+.tile .viz{margin-top:auto;padding-top:22px}
+.w2{grid-column:span 2}.w3{grid-column:span 3}.w4{grid-column:span 4}
+.tile.dark{background:var(--code);color:#B9BBC4}
+.tile.dark h3{color:#fff}
+.tile.dark :not(pre)>code{color:#fff;background:rgba(255,255,255,.12)}
+.tile.dark::before{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;opacity:.08;pointer-events:none}
+.tile.dark::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,#6D5BFF,#EE4C9A 55%,#FF8A3D)}
+.tile.warm{background:#EDEAE1}
+.rows{display:flex;flex-direction:column}
+.rows div{display:grid;grid-template-columns:96px 1fr auto;gap:14px;align-items:baseline;padding:15px 0;border-top:1px solid var(--line-2);font-size:15px;color:var(--ink)}
+.rows div:first-child{border-top:0;padding-top:0}
+.rows em{font:400 13px var(--mono);font-style:normal;color:var(--muted);white-space:nowrap}
+.sev{display:inline-block;justify-self:start;font-weight:600;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;padding:3px 7px;border-radius:5px}
+.sev.crit{color:var(--crit);background:#FBE4E7}.sev.high{color:var(--high);background:#FBE9DC}.sev.med{color:var(--med);background:#F6EDD2}
+.graph{width:100%;height:auto}
+.graph .ln{stroke:#3A3C46;stroke-width:1.5;fill:none}
+.graph .bad{stroke:#FF6B7F;stroke-width:1.5;stroke-dasharray:4 4;fill:none}
+.graph rect{fill:#1C1D24;stroke:#34363F}
+.graph rect.hot{stroke:#FF6B7F}
+.graph rect.src{fill:#fff;stroke:#fff}
+.graph text{font:500 12px var(--mono);fill:#D8D9DE}
+.graph text.src{fill:var(--ink);font-weight:600}
+.graph text.x{fill:#FF6B7F}
+.graph-cap{font-size:13.5px;color:#8B8E99}
+.quote{margin:0;border-radius:8px;background:#F3F2EE;padding:14px 16px;font:400 13px/1.65 var(--mono);color:var(--body);white-space:pre-wrap;word-break:break-word}
+.quote b{color:var(--high);font-weight:600}
+.quote i{font-style:normal;color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tags span{font:400 13px/1 var(--mono);padding:7px 9px;border-radius:6px;background:#F3F2EE;color:var(--ink)}
+.tile.warm pre{margin:0;padding:14px 16px;border-radius:8px;background:var(--code);color:#D8D9DE;font-size:13px;line-height:1.65}
 
-/* bento */
-.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
-.card{position:relative;border-radius:var(--radius);background:var(--card);box-shadow:inset 0 0 0 1px var(--line);padding:24px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
-.card p{font-size:14.5px}
-.card .viz{margin-top:auto;padding-top:22px}
-.span-2{grid-column:span 2}.span-3{grid-column:span 3}.span-4{grid-column:span 4}
-.card.glow{color:rgba(255,255,255,.86)}
-.card.glow h3{color:#fff}
-.glow-1{background:radial-gradient(120% 120% at 0% 0%,#8C7DFF 0%,#6B5BF5 35%,#D64CA8 75%,#FF8A55 110%)}
-.glow-2{background:radial-gradient(130% 120% at 100% 0%,#FFB070 0%,#FF6A6A 30%,#E2459B 60%,#5F5BEF 110%)}
-.chiplist{display:flex;flex-wrap:wrap;gap:8px}
-.chip{font:500 13px/1 var(--mono);padding:8px 11px;border-radius:9px;background:#F3F4F9;color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--line)}
-.glow .chip{background:rgba(255,255,255,.16);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
-.sev{display:inline-flex;align-items:center;gap:6px;font:600 11px/1 var(--mono);letter-spacing:.06em;padding:6px 9px;border-radius:7px;color:#fff}
-.sev.crit{background:var(--crit)}.sev.high{background:var(--high)}.sev.med{background:var(--med);color:#3A2A00}.sev.info{background:var(--info)}
-.issue-list{display:flex;flex-direction:column;gap:9px;font:500 13px/1.4 var(--mono);color:var(--ink-2)}
-.issue-list div{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:11px;background:#F6F7FB}
-.issue-list em{font-style:normal;color:var(--muted);margin-left:auto;white-space:nowrap}
-.bars{display:flex;flex-direction:column;gap:14px;font-size:14px}
-.bar-row{display:grid;grid-template-columns:120px 1fr 70px;gap:12px;align-items:center}
-.bar{height:14px;border-radius:999px;background:#ECEDF4;overflow:hidden}
-.bar i{display:block;height:100%;border-radius:999px;background:#C9CBDA;width:0;transition:width 1.4s cubic-bezier(.2,.7,.2,1)}
-.bar.brief i{background:var(--spectrum)}
-.in .bar i{width:var(--w)}
-.bar-row b{font:600 13px/1 var(--mono);color:var(--ink);text-align:right}
-.mini-code{margin:0;padding:16px 18px;border-radius:14px;background:#0D0E18;color:#D6D7E4;font-size:13px;line-height:1.65;overflow:auto}
-.glow .mini-code{background:rgba(13,14,24,.55)}
+/* tokens */
+.band{margin-top:112px;padding:96px 0;background:var(--code);color:#B9BBC4;position:relative;overflow:hidden}
+.band::before{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;opacity:.07;pointer-events:none}
+.band h2{color:#fff}
+.band .lead{color:#B9BBC4}
+.band :not(pre)>code{color:#fff;background:rgba(255,255,255,.1)}
+.tokens{position:relative;display:grid;grid-template-columns:1fr 1.25fr;gap:72px;align-items:end}
+.bars{display:flex;flex-direction:column;gap:22px}
+.bar-row{display:grid;grid-template-columns:110px 1fr 70px;gap:16px;align-items:center;font-size:15px;color:#D8D9DE}
+.bar{height:34px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:#4A4C57}
+.bar.brief i{background:#fff}
+.bar-row b{font:500 15px var(--mono);color:#fff;text-align:right}
+.bars small{font-size:14px;color:#8B8E99}
+.facts{display:flex;gap:48px;margin-top:36px;flex-wrap:wrap}
+.facts div{font-size:14.5px;color:#9A9CA6}
+.facts b{display:block;font-size:30px;font-weight:600;color:#fff;letter-spacing:-.02em;line-height:1.2}
+.band + section{padding-top:112px}
+section.white{margin-top:112px;padding:96px 0;background:var(--white)}
+section.white .panel{border-color:var(--line)}
+section.white + section{padding-top:96px}
 
-/* graph viz */
-.graph line{stroke:#D3D5E3;stroke-width:1.5}
-.graph .hot{stroke:var(--crit);stroke-width:2;stroke-dasharray:5 5;animation:flow 1.2s linear infinite}
-@keyframes flow{to{stroke-dashoffset:-20}}
-.graph text{font:500 11px var(--mono);fill:var(--ink-2)}
-
-/* prism */
-.prism-wrap{border-radius:18px;background:#0D0E18;padding:40px 20px 34px;overflow:hidden}
-.prism-wrap svg{width:100%;height:auto}
-.beam{stroke-dasharray:6 10;animation:flow 1.4s linear infinite}
-.ray{stroke-dasharray:900;stroke-dashoffset:900;transition:stroke-dashoffset 1.6s cubic-bezier(.3,.6,.2,1)}
-.in .ray{stroke-dashoffset:0}
-.ray:nth-of-type(2){transition-delay:.1s}.ray:nth-of-type(3){transition-delay:.2s}.ray:nth-of-type(4){transition-delay:.3s}.ray:nth-of-type(5){transition-delay:.4s}
-.prism-label{font:600 15px "Inter Tight",Inter,system-ui;fill:#fff}
-.prism-sub{font:400 12.5px var(--mono);fill:#8A8CA5}
-.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
-.step{padding:24px;border-radius:var(--radius);background:#fff;box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;gap:10px}
-.step .n{font:600 13px/1 var(--mono);color:var(--violet)}
-.step p{font-size:14.5px}
-.step code{font-size:13.5px;color:var(--ink);background:#F1F2F8;padding:2px 6px;border-radius:6px}
+/* how */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;counter-reset:s;margin:0;padding:0;list-style:none}
+.steps li{display:flex;flex-direction:column;gap:8px;counter-increment:s;background:var(--white);border-radius:14px;padding:28px}
+.steps li::before{content:counter(s);font-size:15px;font-weight:600;color:var(--ink);width:30px;height:30px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1.5px var(--ink);margin-bottom:6px}
+.steps p{font-size:15.5px;margin-bottom:18px}
+.steps code.cmd{display:block;margin-top:auto;padding:10px 12px;border-radius:6px;background:var(--code);color:#D8D9DE;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.steps code.cmd i{font-style:normal;color:#80838F}
 
 /* outputs */
-.tabs{display:flex;gap:6px;padding:6px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);width:max-content;max-width:100%;overflow-x:auto;margin:0 auto 22px}
-.tab{border:0;background:transparent;font:500 13.5px/1 Inter,system-ui;color:var(--body);padding:11px 16px;border-radius:10px;cursor:pointer;white-space:nowrap}
-.tab[aria-selected=true]{background:var(--ink);color:#fff}
-.panel{border-radius:16px;background:#fff;box-shadow:0 40px 80px -50px rgba(40,30,90,.45),inset 0 0 0 1px var(--line);overflow:hidden}
+.tabs{display:flex;gap:28px;border-bottom:1px solid var(--line);margin-bottom:24px;overflow-x:auto}
+.tab{border:0;background:none;font:500 15px/1 var(--sans);color:var(--muted);padding:0 0 14px;cursor:pointer;white-space:nowrap;box-shadow:inset 0 -2px 0 transparent}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--ink)}
+.panel{border:1px solid var(--line);border-radius:10px;background:var(--white);overflow:hidden}
 .panel[hidden]{display:none}
 .panel-body{max-height:640px;overflow:auto}
 .panel-body>img{width:100%;height:auto}
-.panel pre{margin:0;padding:26px 28px;font-size:13px;line-height:1.65;color:#D6D7E4;background:#0D0E18;white-space:pre-wrap;word-break:break-word}
-.panel-foot{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:16px 22px;border-top:1px solid var(--line);font-size:14px;color:var(--muted);flex-wrap:wrap}
-.panel-foot a{color:var(--violet);font-weight:500;text-decoration:none}
+.panel pre{margin:0;padding:24px 26px;font-size:13px;line-height:1.65;color:#D8D9DE;background:var(--code);white-space:pre-wrap;word-break:break-word}
+.panel-foot{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:14px 20px;border-top:1px solid var(--line);font-size:14.5px;color:var(--muted);flex-wrap:wrap}
 .gh{padding:30px 34px;color:#1F2328;font:400 14.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
 .gh h4{font-size:21px;margin:0 0 6px;font-weight:600}
 .gh h5{font-size:16px;margin:22px 0 10px;font-weight:600}
@@ -197,119 +178,165 @@ section{padding:104px 0 0}
 .gh td:first-child,.gh th:first-child{text-align:right;width:36px}
 .gh td:nth-child(2){white-space:nowrap}
 
-/* languages */
-.lang-grid{display:grid;grid-template-columns:repeat(9,1fr);gap:10px}
-.lang{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:16px 14px 14px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(13,14,24,.04);transition:transform .2s,box-shadow .2s}
-.lang:hover{transform:translateY(-2px);box-shadow:0 0 0 1px rgba(109,91,255,.35),0 12px 24px -14px rgba(40,30,90,.35)}
-.lang .ic{display:flex;align-items:center;height:30px}
-.lang .ic img{width:30px;height:30px}
-.lang .ic img+img{margin-left:-6px;width:26px;height:26px;border-radius:5px;box-shadow:0 0 0 2px #fff}
-.lang b{font:600 14px/1.2 Inter,system-ui;color:var(--ink);letter-spacing:-.01em}
-.lang small{display:block;margin-top:3px;font:500 11px/1.4 var(--mono);color:var(--muted)}
-.fw-head{display:flex;align-items:center;justify-content:center;gap:12px;margin:44px 0 18px;font:600 11.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
-.fw-head::before,.fw-head::after{content:"";height:1px;width:64px;background:var(--line)}
-.fws{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:800px;margin:0 auto}
-.fw{display:inline-flex;align-items:center;gap:9px;padding:7px 12px 7px 8px;border-radius:9px;background:#fff;box-shadow:0 0 0 1px var(--line);font:500 13.5px/1 Inter,system-ui;color:var(--ink-2)}
-.fw img{width:18px;height:18px}
-.mono-ic{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;font:700 9px/1 var(--mono);letter-spacing:-.02em}
-.frameworks{margin-top:22px;text-align:center;font-size:13.5px;color:var(--muted);max-width:760px;margin-left:auto;margin-right:auto}
+/* syntax colors in dark blocks */
+.c-prompt{color:#80838F}.c-cmd{color:#fff}
+.c-crit{color:#FF7A8A;font-weight:600}.c-high{color:#FFA866;font-weight:600}.c-med{color:#F2CF6B;font-weight:600}
+.c-cat{color:#B7B9FF}.c-loc{color:#8FD3FF}.c-dim{color:#80838F}.c-head{color:#fff;font-weight:600}.c-ev{color:#A3A6B2}
+.c-add{color:#7FE0A8}.c-del{color:#FF8E9C}
+.y-k{color:#B7B9FF}.y-s{color:#F5C48E}.y-c{color:#80838F}
+
+/* languages: resolution demo */
+.ldemo{display:grid;grid-template-columns:260px 1fr;gap:14px;align-items:stretch}
+.ltabs{display:flex;flex-direction:column;gap:4px;background:var(--white);border-radius:14px;padding:8px}
+.lt{display:flex;align-items:center;gap:12px;width:100%;padding:8px 12px 8px 8px;border:0;border-radius:9px;background:transparent;font:500 15px/1 var(--sans);color:var(--body);text-align:left;cursor:pointer}
+.lt:hover{background:#F3F2EE;color:var(--ink)}
+.lt[aria-selected=true]{background:color-mix(in srgb,var(--c) 10%,#fff);color:var(--ink);font-weight:600}
+.li{flex:none;display:flex;align-items:center;justify-content:center;gap:2px;width:36px;height:36px;border-radius:9px;background:color-mix(in srgb,var(--c) 12%,#fff)}
+.lt[aria-selected=true] .li{background:#fff}
+.ln{flex:1}
+.lc{font:500 12px/1 var(--mono);color:var(--muted)}
+.lpanel{padding:32px 36px;gap:0}
+.lp[hidden]{display:none}
+.lp small{display:block;font:500 12px/1 var(--sans);letter-spacing:.02em;color:#8B8E99;margin-bottom:8px}
+.step{position:relative;display:grid;grid-template-columns:22px 1fr;gap:14px;padding-bottom:26px}
+.step::before{content:"";position:absolute;left:5px;top:14px;bottom:0;width:2px;background:linear-gradient(#3A3C46,#3A3C46) center/2px 100% no-repeat}
+.step.hit::before{display:none}
+.step .dot{width:12px;height:12px;margin-top:2px;border-radius:50%;background:var(--code);box-shadow:inset 0 0 0 2px #6E717C}
+.step.rule .dot{box-shadow:inset 0 0 0 2px #A3A6B2}
+.step.hit .dot{background:#FF8A3D;box-shadow:0 0 0 4px rgba(255,138,61,.18)}
+.tile.dark.lpanel code.path{display:inline-block;font:400 13px var(--mono);color:#A3A6B2;background:none;padding:0}
+.lpanel pre{margin:8px 0 0;padding:12px 14px;border-radius:8px;background:rgba(255,255,255,.05);font:400 14px/1.5 var(--mono);color:#E6E7EB;white-space:pre-wrap;overflow-wrap:anywhere}
+.lpanel .k{color:#B7B9FF}.lpanel .s{color:#F5C48E}
+.lpanel .m{color:#fff;background:rgba(255,138,61,.18);box-shadow:inset 0 -2px 0 #FF8A3D;border-radius:3px;padding:0 2px}
+.step.rule p{font-size:15px;color:#B9BBC4}
+.step.rule b{color:#fff;font-weight:600;margin-right:6px}
+.step.rule p span{font:400 13.5px var(--mono);color:#D8D9DE}
+.tile.dark.lpanel .step.hit code.path{color:#fff;font-size:14px}
+.pill{display:inline-block;margin-left:10px;padding:3px 8px;border-radius:5px;background:rgba(255,138,61,.16);color:#FFB27A;font:600 11.5px/1.3 var(--sans);letter-spacing:.02em;vertical-align:1px}
+.routes{margin-top:6px;padding-top:24px;border-top:1px solid rgba(255,255,255,.08)}
+.fwt{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.fwt>span{display:inline-flex;align-items:center;gap:6px;padding:5px 9px 5px 7px;border-radius:6px;background:rgba(255,255,255,.07);font-size:13.5px;color:#E6E7EB}
+.fwt img{width:17px;height:17px;padding:2px;border-radius:4px;background:#fff}
+.mono-ic{display:inline-grid;place-items:center;min-width:14px;height:14px;padding:0 2px;border-radius:3px;font:700 8px/1 var(--sans);color:#fff;background:var(--c)}
+.fine{margin-top:22px;font-size:13.5px;color:var(--muted)}
 
 /* ci */
-.split{display:grid;grid-template-columns:1fr 1.15fr;gap:48px;align-items:center}
-.checklist{display:flex;flex-direction:column;gap:16px;margin-top:30px;padding:0;list-style:none}
-.checklist li{display:flex;gap:12px;font-size:15px}
-.checklist li::before{content:"";flex:none;width:22px;height:22px;margin-top:2px;border-radius:7px;background:var(--spectrum) ,#fff;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Crect width='22' height='22' rx='7'/%3E%3C/svg%3E")}
-.checklist code,.faq code{font-size:14px;color:var(--ink);background:#E9EBF4;padding:2px 6px;border-radius:6px}
-.code-card{border-radius:14px;background:#0D0E18;box-shadow:0 40px 80px -40px rgba(13,14,24,.6);overflow:hidden}
-.code-card pre{margin:0;padding:22px 24px;font-size:12.8px;line-height:1.7;color:#D6D7E4;overflow:auto;max-height:520px}
-.y-k{color:#B4A9FF}.y-s{color:#FFC48C}.y-c{color:#6E7088}
+.split{display:grid;grid-template-columns:1.4fr 1fr;gap:56px;align-items:start}
+.split{align-items:center}
+.checks{margin:32px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:18px}
+.checks li{position:relative;padding-left:40px;font-size:15.5px;min-height:26px}
+.checks li::before{content:"";position:absolute;left:0;top:0;width:26px;height:26px;border-radius:7px;background:#EDEAE1 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23101114' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/15px no-repeat}
+.code{border-radius:8px;background:var(--code);overflow:hidden}
+.code .file{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 8px 8px 18px;font:400 13px var(--mono);color:#A3A6B2;border-bottom:1px solid rgba(255,255,255,.08)}
+.code .file em{font-style:normal;color:#6E717C}
+.wf-toggle{white-space:nowrap;margin-left:auto;border:0;border-radius:6px;padding:7px 11px;background:rgba(255,255,255,.08);color:#E6E7EB;font:500 13px/1 var(--sans);cursor:pointer}
+.wf-toggle:hover{background:rgba(255,255,255,.14)}
+.code pre[hidden]{display:none}
+.code pre{margin:0;padding:20px 22px;font-size:12.5px;line-height:1.65;color:#D8D9DE;white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* faq */
-.faq{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
-.faq details{background:#fff;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);padding:0 24px}
-.faq summary{cursor:pointer;list-style:none;padding:18px 0;font:600 15.5px/1.35 Inter,system-ui;color:var(--ink);display:flex;justify-content:space-between;gap:20px}
+.faq-grid{display:grid;grid-template-columns:1fr 1.9fr;gap:64px;align-items:start}
+.faq-grid .head{margin:0;position:sticky;top:96px}
+.faq{min-width:0}
+.faq details{border-top:1px solid var(--line)}
+.faq details:last-child{border-bottom:1px solid var(--line)}
+.faq summary{cursor:pointer;list-style:none;padding:20px 0;font-weight:600;font-size:16.5px;color:var(--ink);display:flex;justify-content:space-between;gap:20px}
 .faq summary::-webkit-details-marker{display:none}
-.faq summary::after{content:"+";font-weight:400;font-size:24px;line-height:.9;color:var(--muted);transition:transform .2s}
-.faq details[open] summary::after{transform:rotate(45deg)}
-.faq details p{padding:0 0 18px;font-size:15px}
+.faq summary::after{content:"+";font-weight:400;font-size:22px;line-height:1;color:var(--muted)}
+.faq details[open] summary::after{content:"−"}
+.faq details p{padding:0 0 22px;font-size:15.5px;max-width:680px}
 
 /* final cta + footer */
-.final{margin-top:130px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:24px}
-.final h2{font-size:clamp(34px,4.6vw,58px);letter-spacing:-.04em}
-footer{padding:120px 0 40px}
-.land{position:relative;border-radius:24px;overflow:hidden;overflow:clip;background:linear-gradient(180deg,#EEF2F9 0%,#F4F0F4 34%,#F9E5E4 52%,#F6D3DC 62%);min-height:760px;box-shadow:0 60px 120px -60px rgba(60,40,120,.5),0 0 0 1px rgba(13,14,24,.05)}
+.final{margin-top:112px}
+.final .tile{padding:64px;gap:14px;align-items:flex-start}
+.final h2{font-size:clamp(32px,4vw,48px);letter-spacing:-.03em;color:#fff}
+.final p{font-size:17px;color:#B9BBC4;max-width:560px}
+.final .cta{margin-top:18px}
+.final .btn{background:#fff;color:var(--ink)}
+.final .btn:hover{background:#E9E9EC}
+.final .btn.line{background:transparent;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+.final .btn.line:hover{background:rgba(255,255,255,.08)}
+.final .btn.done{background:var(--ok);color:#fff}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+footer{padding:112px 0 0}
+.land{position:relative;overflow:hidden;overflow:clip;background:linear-gradient(180deg,#EFF0F4 0%,#F4F0F2 34%,#F9E5E4 52%,#F6D3DC 62%);min-height:760px}
 .land-art{position:absolute;left:0;right:0;bottom:0;height:62%;z-index:0}
 .land-art svg{width:100%;height:100%}
 .land::before{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.35;pointer-events:none;z-index:1}
-.land-art.grain::after{opacity:.8;-webkit-mask:linear-gradient(180deg,transparent 0%,#000 38%);mask:linear-gradient(180deg,transparent 0%,#000 38%)}
-.land-top{position:relative;z-index:3;display:grid;grid-template-columns:1.4fr repeat(4,1fr);gap:28px;padding:64px 64px 0}
-.land-top .about{display:flex;flex-direction:column;gap:18px;max-width:340px}
-.land-top .about p{font-size:15px;color:var(--ink-2)}
-.land-top h4{margin:0 0 18px;font:500 15px/1 Inter,system-ui;color:var(--ink)}
-.land-top ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}
-.land-top ul a{text-decoration:none;font-size:15px;color:var(--ink-2);opacity:.85}
-.land-top ul a:hover{opacity:1;text-decoration:underline}
-.socials{display:flex;gap:8px}
-.socials a{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(13,14,24,.18);color:var(--ink);background:rgba(255,255,255,.35)}
-.socials svg{width:17px;height:17px}
-.land-bottom{position:relative;z-index:3;margin:56px 64px 0;padding-top:18px;border-top:1px solid rgba(13,14,24,.14);display:flex;justify-content:space-between;gap:16px;font-size:13.5px;color:var(--ink-2);flex-wrap:wrap}
-.land-bottom a{text-underline-offset:3px}
+.land-art::after{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:240px;mix-blend-mode:overlay;opacity:.8;pointer-events:none;-webkit-mask:linear-gradient(180deg,transparent 0%,#000 38%);mask:linear-gradient(180deg,transparent 0%,#000 38%)}
+.land-top{position:relative;z-index:3;display:grid;grid-template-columns:1.5fr repeat(3,1fr);gap:28px;padding:72px 0 0}
+.land-top .about{display:flex;flex-direction:column;gap:16px;max-width:340px}
+.land-top .about p{font-size:15px;color:var(--body)}
+.land-top h4{margin:0 0 16px;font:600 14px/1 var(--sans);color:var(--ink)}
+.land-top ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:11px}
+.land-top ul a{text-decoration:none;font-size:15px;color:var(--body)}
+.land-top ul a:hover{color:var(--ink);text-decoration:underline}
+.land-bottom{position:relative;z-index:3;margin:52px 0 0;padding-top:18px;border-top:1px solid rgba(16,17,20,.14);display:flex;justify-content:space-between;gap:16px;font-size:14px;color:var(--body);flex-wrap:wrap}
 .land-word{position:absolute;z-index:3;left:0;right:0;bottom:34px;display:flex;justify-content:center;pointer-events:none}
-.land-word img{width:min(78%,880px);opacity:.92;filter:drop-shadow(0 10px 30px rgba(80,20,60,.25))}
+.land-word img{width:min(80%,1080px);opacity:.92}
 
-/* reveal */
-.reveal{opacity:0;transform:translateY(18px);transition:opacity .8s ease,transform .8s ease}
-.reveal.in{opacity:1;transform:none}
-
-@media (prefers-reduced-motion:reduce){
-  .blob,.beam,.graph .hot{animation:none}
-  .reveal{opacity:1;transform:none;transition:none}
-  .ray{stroke-dashoffset:0;transition:none}
-  .bar i{transition:none}
-  html{scroll-behavior:auto}
-}
-@media (max-width:1000px){
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media (max-width:900px){
   .nav-links{display:none}
-  .stats{grid-template-columns:repeat(2,1fr)}
+  .tokens,.split{grid-template-columns:1fr;gap:40px}
+  .ldemo{grid-template-columns:1fr}
+  .ltabs{flex-direction:row;flex-wrap:wrap;padding:6px}
+  .lt{width:auto;padding:6px 10px 6px 6px;font-size:14px;gap:8px}
+  .li{width:28px;height:28px}
+  .li img{max-width:20px;max-height:18px}
+  .lc{display:none}
+  .hero-top,.faq-grid{grid-template-columns:1fr;gap:24px}
+  .faq-grid .head{position:static}
+  .split .sticky{position:static}
+  .split .code{order:2}
+  .code pre{font-size:11.5px;padding:16px}
+  .final .tile{padding:44px}
   .bento{grid-template-columns:1fr 1fr}
-  .span-2,.span-3,.span-4{grid-column:span 2}
-  .steps{grid-template-columns:1fr}
-  .lang-grid{grid-template-columns:repeat(3,1fr)}
-  .split{grid-template-columns:1fr}
-  .land-top{grid-template-columns:1fr 1fr;padding:44px 32px 0}
-  .land-top .about{grid-column:span 2}
-  .land-bottom{margin:44px 32px 0}
-  .land{min-height:980px}
-  .land-art{height:46%}
+  .w2,.w3,.w4{grid-column:span 1}
+  .bento .w4,.bento .dark{grid-column:span 2}
   .stage{height:auto}
   .window{position:relative;width:100%;height:440px}
   .term{position:relative;width:auto;margin:-120px 18px 0}
+  .caption{text-align:left}
+  .steps{grid-template-columns:1fr;gap:12px}
+  .land-top{grid-template-columns:1fr 1fr;padding:56px 0 0}
+  .land-top .about{grid-column:span 2}
+  .land-bottom{margin:44px 0 0}
+  .land{min-height:900px}
+  .land-art{height:44%}
 }
 @media (max-width:600px){
-  body{font-size:15px}
-  .hero .lead{font-size:15.5px}
-  .wrap{padding:0 18px}
-  .hero{padding-top:120px}
-  .agent-list{display:none}
-  .agent pre{font-size:12px;padding:14px}
-  .pill{font-size:12.5px;white-space:nowrap;padding:6px 12px 6px 6px}
-  .pill b{font-size:10px}
-  .facts{gap:6px 16px;font-size:13.5px}
-  .hero h1{font-size:40px}
-  .stats{grid-template-columns:1fr}
-  .bento{grid-template-columns:1fr}
-  .span-2,.span-3,.span-4{grid-column:span 1}
-  .lang-grid{grid-template-columns:repeat(2,1fr)}
-  .bar-row{grid-template-columns:92px 1fr 56px}
+  .wrap{padding:0 20px}
+  .hero{padding-top:56px}
+  .hero h1{font-size:38px}
+  .lead{font-size:16.5px}
+  .agent-bar>span{display:none}
+  .agent pre{font-size:12.5px;padding:14px}
+  .final .tile{padding:32px 24px}
+  .steps li{padding:22px}
+  .bar-row{grid-template-columns:92px 1fr 60px}
   .window{height:300px}
   .term{margin:-80px 0 0}
   .term pre{font-size:11.5px}
-  .land-top{grid-template-columns:1fr 1fr;padding:36px 24px 0}
-  .land-bottom{margin:36px 24px 0}
-  .land{min-height:1060px}
-  section{padding-top:96px}
+  .band{padding:72px 0;margin-top:88px}
+  .facts{gap:24px}
+  section{padding-top:88px}
+  .bento{grid-template-columns:1fr}
+  .bento .w2,.bento .w3,.bento .w4,.bento .dark{grid-column:span 1}
+  .tile{padding:22px}
+  .lpanel{padding:24px 20px}
+  .lpanel pre{font-size:12.5px}
+  .rows div{grid-template-columns:86px 1fr}
+  .rows em{display:none}
+  section.white{padding:72px 0;margin-top:88px}
+  .land-top{padding:48px 0 0}
+  .land-bottom{margin:36px 0 0}
+  .land{min-height:980px}
 }
 </style>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/animejs@5.1.0/+esm" crossorigin>
+<style>.pre-motion .hero .wrap{opacity:0}</style>
+<script>if(!matchMedia("(prefers-reduced-motion: reduce)").matches){document.documentElement.classList.add("pre-motion");setTimeout(function(){document.documentElement.classList.remove("pre-motion")},2500)}</script>
 </head>
 <body>
 
@@ -317,36 +344,33 @@ footer{padding:120px 0 40px}
   <div class="wrap">
     <a class="brand" href="#top" aria-label="refract home"><img src="assets/brand/mark.svg" alt=""><img src="assets/brand/wordmark.svg" alt="refract"></a>
     <nav class="nav-links" aria-label="Sections">
-      <a href="#features">Features</a><a href="#how">How it works</a><a href="#outputs">Outputs</a><a href="#ci">CI</a><a href="#faq">FAQ</a>
+      <a href="#findings">What it finds</a><a href="#how">How it works</a><a href="#outputs">Outputs</a><a href="#ci">CI</a><a href="#faq">FAQ</a>
     </nav>
-    <a class="btn btn-ink" href="https://github.com/kirananto/refract"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>GitHub</a>
+    <a class="btn" href="https://github.com/kirananto/refract"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>GitHub</a>
   </div>
 </header>
 
 <main id="top">
-<section class="hero" style="padding-top:150px">
-  <div class="hero-bg grain" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+<section class="hero">
   <div class="wrap">
-    <div class="hero-copy">
-      <a class="pill" href="https://github.com/kirananto/refract"><b>OPEN SOURCE</b> One binary · zero dependencies · MIT</a>
-      <h1>See what a pull request <span class="spectrum-text">really touches.</span></h1>
-      <p class="lead">refract splits a git diff into its spectrum: risk, blast radius, broken callers, leaked secrets. Reviewers get the picture at a glance. AI reviewers get the facts in a sixth of the tokens.</p>
-      <div class="agent">
-        <div class="agent-bar"><span class="agent-label"><i></i>Paste into your coding agent</span><span class="agent-list">Claude Code · Cursor · Copilot · Codex · Windsurf</span><button class="copy-btn" data-copy-target="prompt-text" aria-label="Copy the setup prompt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg><span>Copy prompt</span></button></div>
+    <div class="hero-top">
+      <h1>See what a pull request breaks before you merge it.</h1>
+      <p class="lead">refract reads a git diff and reports its risk, the files that depend on it, the callers it left behind and the secrets it leaks. Reviewers get a map. AI reviewers get the facts in 17% of the tokens.</p>
+    </div>
+    <div class="agent">
+      <div class="agent-bar"><strong>Paste into your coding agent</strong><span>Claude Code, Cursor, Copilot, Codex, Windsurf</span><button class="btn copy-btn" data-copy-target="prompt-text" aria-label="Copy the setup prompt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg><span>Copy prompt</span></button></div>
 <pre id="prompt-text">Set up refract (https://github.com/kirananto/refract) for pull request reviews in this repo.
 <span class="n">1.</span> If <b>refract --version</b> fails, install it: <b>cargo install --locked --git https://github.com/kirananto/refract</b>
 <span class="n">2.</span> Run <b>refract init</b> in the repo root.
 <span class="n">3.</span> For every PR you review or open, run <b>refract --format agent</b> and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
 <span class="n">4.</span> Lead your review with its Critical and High issues, and check each one in the code.
 <span class="n">5.</span> When you create or edit a PR, put the output of <b>refract --format github-md</b> in the description.</pre>
-      </div>
-      <p class="manual">Prefer the terminal? <code>cargo install --locked --git https://github.com/kirananto/refract</code> then <code>refract init</code> · <a href="https://github.com/kirananto/refract#readme">docs</a></p>
-      <div class="facts"><span><i></i>No network, no AI</span><span><i></i>Same refs, byte-identical output</span><span><i></i>9 languages</span><span><i></i>~¼ s per PR</span></div>
     </div>
-    <div class="stage reveal" aria-label="Example output">
+    <p class="manual">Or install it yourself: <code>cargo install --locked --git https://github.com/kirananto/refract</code>, then run <code>refract init</code>.</p>
+    <div class="stage" aria-label="Example output">
       <div class="window">
         <div class="chrome"><i></i><i></i><i></i><span>refract --format svg · main → feature</span></div>
-        <img src="assets/sample.svg" alt="refract's SVG impact map: changed files on the left, the unchanged files that depend on them on the right, with numbered issues" loading="eager">
+        <img src="assets/sample.svg" alt="refract's impact map: changed files on the left, the unchanged files that depend on them on the right, and a table of numbered issues" loading="eager">
       </div>
       <div class="term">
         <div class="chrome"><i></i><i></i><i></i><span>~/shop · zsh</span></div>
@@ -363,72 +387,70 @@ footer{padding:120px 0 40px}
 <span class="c-dim">… 4 more issues · FILES · DIFF (risky hunks only)</span></pre>
       </div>
     </div>
-    <div class="stats">
-      <div class="stat reveal"><b>−83%</b><span>tokens versus the raw <code>git diff</code>, measured on 16 real merges</span></div>
-      <div class="stat reveal"><b>~0.25 s</b><span>per pull request on real monorepos with thousands of files</span></div>
-      <div class="stat reveal"><b>9</b><span>languages, with tsconfig aliases, monorepo packages, Go modules and PSR-4</span></div>
-      <div class="stat reveal"><b>0</b><span>dependencies. Rust <code>std</code> and the <code>git</code> you already have</span></div>
-    </div>
+    <p class="caption">Real output on a 7-file test PR: the impact map for people, the brief for agents. <a href="demo/report.html">Open the interactive report</a></p>
   </div>
 </section>
 
-<section id="features">
+<section id="findings">
   <div class="wrap">
-    <div class="section-head">
-      <span class="eyebrow">What you get</span>
-      <h2>The diff tells you what changed.<br>refract tells you what it <span class="spectrum-text">breaks.</span></h2>
+    <div class="head">
+      <h2>Get a verdict before the first comment.</h2>
+      <p class="lead">Breaking changes, leaked secrets, open routes, risky packages and untested reach, found before anyone reads a line of the diff.</p>
     </div>
     <div class="bento">
-      <article class="card span-4 reveal">
-        <h3>A verdict before the first comment</h3>
-        <p>One risk level for the whole PR, then numbered issues from most to least severe, each with the file, the line and the evidence.</p>
-        <div class="viz issue-list">
-          <div><span class="sev crit">CRITICAL</span>format_name removed, 1 caller not updated <em>app/utils.py:1</em></div>
-          <div><span class="sev crit">CRITICAL</span>AWS access key ID committed <em>src/config.ts:1</em></div>
-          <div><span class="sev high">HIGH</span>New route DELETE /admin/users/:id has no auth <em>src/routes/admin.ts:6</em></div>
-          <div><span class="sev med">MEDIUM</span>New npm package left-padx: slopsquatting check <em>package.json:6</em></div>
+      <article class="tile w4">
+        <h3>1 verdict, then every issue in order</h3>
+        <p>A risk level for the whole PR, then numbered issues from most to least severe, each with the file, the line and the evidence.</p>
+        <div class="rows" style="margin-top:18px">
+          <div><span class="sev crit">Critical</span><span><code>format_name</code> removed, 1 caller not updated</span><em>app/utils.py:1</em></div>
+          <div><span class="sev crit">Critical</span><span>AWS access key ID committed</span><em>src/config.ts:1</em></div>
+          <div><span class="sev high">High</span><span>New route <code>DELETE /admin/users/:id</code> has no auth</span><em>src/routes/admin.ts:6</em></div>
+          <div><span class="sev med">Medium</span><span>New npm package <code>left-padx</code>: confirm it exists</span><em>package.json:6</em></div>
         </div>
       </article>
-      <article class="card span-2 glow glow-1 grain reveal">
-        <h3>Blast radius</h3>
-        <p>A repo-wide import graph finds every file that depends on the change, and the callers a new signature leaves behind.</p>
+      <article class="tile w2 dark">
+        <h3>See the blast radius</h3>
+        <p>An import graph across the repo finds every file that depends on the change.</p>
         <div class="viz">
-          <svg class="graph" viewBox="0 0 260 150" aria-hidden="true">
-            <line x1="60" y1="75" x2="200" y2="22"/><line x1="60" y1="75" x2="210" y2="60"/><line class="hot" x1="60" y1="75" x2="205" y2="100"/><line class="hot" x1="60" y1="75" x2="190" y2="134"/>
-            <rect x="14" y="58" width="92" height="34" rx="9" fill="#fff"/><text x="26" y="79">pricing.ts</text>
-            <g fill="rgba(255,255,255,.88)"><rect x="168" y="8" width="88" height="26" rx="8"/><rect x="176" y="47" width="80" height="26" rx="8"/><rect x="168" y="87" width="88" height="26" rx="8" stroke="#F2435A" stroke-width="2"/><rect x="150" y="121" width="106" height="26" rx="8" stroke="#F2435A" stroke-width="2"/></g>
-            <text x="180" y="25">cart.ts</text><text x="188" y="64">report.ts</text><text x="180" y="104">orders.ts ✕</text><text x="162" y="138">checkout.ts ✕</text>
+          <svg class="graph" viewBox="0 0 300 196" role="img" aria-label="pricing.ts and 4 of the files that call calculatePrice without being updated">
+            <path class="bad" d="M96 98 C130 98 140 24 176 24"/><path class="bad" d="M96 98 C130 98 140 72 176 72"/><path class="bad" d="M96 98 C130 98 140 120 176 120"/><path class="bad" d="M96 98 C130 98 140 168 176 168"/>
+            <rect class="src" x="4" y="82" width="92" height="32" rx="8"/><text class="src" x="17" y="102">pricing.ts</text>
+            <rect class="hot" x="176" y="8" width="120" height="32" rx="8"/><text x="190" y="28">report.ts</text><text class="x" x="278" y="28">✕</text>
+            <rect class="hot" x="176" y="56" width="120" height="32" rx="8"/><text x="190" y="76">orders.ts</text><text class="x" x="278" y="76">✕</text>
+            <rect class="hot" x="176" y="104" width="120" height="32" rx="8"/><text x="190" y="124">checkout.ts</text><text class="x" x="278" y="124">✕</text>
+            <rect class="hot" x="176" y="152" width="120" height="32" rx="8"/><text x="190" y="172">invoice.ts</text><text class="x" x="278" y="172">✕</text>
           </svg>
+          <p class="graph-cap" style="margin-top:12px">From the test fixture: 8 files depend on <code style="color:#fff;background:rgba(255,255,255,.1)">pricing.ts</code>, and 5 still call the old signature.</p>
         </div>
       </article>
-      <article class="card span-3 reveal">
-        <h3>Built for AI reviewers</h3>
-        <p><code>--format agent</code> replaces the diff with a brief: risky hunks verbatim, the rest in one line each, callers already resolved. <code>--budget 1500</code> fits any context window and says what it cut.</p>
-        <div class="viz bars">
-          <div class="bar-row"><span>git diff</span><div class="bar"><i style="--w:100%"></i></div><b>57,412</b></div>
-          <div class="bar-row"><span>refract brief</span><div class="bar brief"><i style="--w:16.9%"></i></div><b>9,678</b></div>
-          <small style="color:var(--muted);font-size:13px">Tokens across 16 merge commits from two production monorepos.</small>
-        </div>
+      <article class="tile w3">
+        <h3>Name the callers left behind</h3>
+        <p>When an export is removed or re-signed, refract lists each caller that was not updated and quotes the line. Moves and re-exports are understood, not flagged.</p>
+<pre class="viz quote"><b>#5 HIGH</b> calculatePrice signature changed
+   (base) → (base, currency)
+   but 5 callers not updated: src/jobs/report.ts:4, …
+<i>  > return values.map(calculatePrice);</i></pre>
       </article>
-      <article class="card span-3 reveal">
-        <h3>Security that reads the whole route</h3>
-        <p>Unauthenticated routes in 20 frameworks, secrets in 17 provider formats plus JWTs, database URLs and committed key files, and dangerous sinks: <code>eval</code>, SQL built by interpolation, shell execution.</p>
-        <div class="viz chiplist">
-          <span class="chip">unauth-route</span><span class="chip">secret</span><span class="chip">dangerous-sink</span><span class="chip">new-dependency</span><span class="chip">breaking-change</span><span class="chip">destructive-migration</span><span class="chip">circular-import</span><span class="chip">untested-blast-radius</span>
-        </div>
+      <article class="tile w3">
+        <h3>Catch secrets and open routes</h3>
+        <p>Secrets in 17 provider formats plus JWTs, database URLs and key files. Unguarded routes in 20 frameworks. <code>eval</code>, shell calls and SQL built from strings.</p>
+        <div class="viz tags"><span>unauth-route</span><span>secret</span><span>dangerous-sink</span><span>new-dependency</span><span>breaking-change</span><span>destructive-migration</span><span>circular-import</span><span>untested-blast-radius</span></div>
       </article>
-      <article class="card span-2 reveal">
-        <h3>Breaking changes, with call sites</h3>
-        <p>Removed or re-signed exports name the callers that were not updated and quote the line. Moves and re-exports are understood, not flagged.</p>
+      <article class="tile w2">
+        <h3>Know which tests to run</h3>
+        <p>For each changed function: the tests that use it, whether this PR updated them, and the functions no test touches.</p>
+<pre class="viz quote">src/lib/pricing.ts
+<i>  tests: pricing.test.ts (not updated)</i></pre>
       </article>
-      <article class="card span-2 reveal">
-        <h3>Test hints</h3>
-        <p>For every changed function: the tests that use it, whether this PR updated them, and the functions no test touches.</p>
+      <article class="tile w2">
+        <h3>Spot new packages and cycles</h3>
+        <p>New packages are flagged so you confirm they exist and are the ones you meant. New circular imports name every file in the loop.</p>
+<pre class="viz quote">cart.ts → discount.ts → cart.ts</pre>
       </article>
-      <article class="card span-2 glow glow-2 grain reveal">
-        <h3>Policy a PR can't dodge</h3>
-        <p>Accept findings inline or in <code style="color:#fff">.refract</code>, which is read from the base branch.</p>
-<pre class="mini-code viz"><span class="y-c"># .refract</span>
+      <article class="tile w2 warm">
+        <h3>Keep a policy the PR can't edit</h3>
+        <p>Accept findings inline or in <code>.refract</code>, which is always read from the base branch.</p>
+<pre class="viz"><span class="y-c"># .refract</span>
 ignore generated/**
 allow secret docs/examples/**</pre>
       </article>
@@ -436,73 +458,52 @@ allow secret docs/examples/**</pre>
   </div>
 </section>
 
-<section id="how">
-  <div class="wrap">
-    <div class="section-head center">
-      <span class="eyebrow">How it works</span>
-      <h2>One beam in. The whole spectrum out.</h2>
-      <p class="lead">No servers, no models, no API keys. refract reads git, parses what it needs, and projects the result. The same refs always give byte-identical output.</p>
+<section id="tokens" class="band">
+  <div class="wrap tokens">
+    <div class="head" style="margin-bottom:0">
+      <h2>Give AI reviewers 83% fewer tokens to read.</h2>
+      <p class="lead" style="margin-top:4px"><code>--format agent</code> replaces the diff with a brief: risky hunks verbatim, the rest in 1 line each, callers already resolved. <code>--budget 1500</code> fits any context window and says what it left out.</p>
+      <div class="facts">
+        <div><b>~0.25 s</b>per pull request</div>
+        <div><b>0</b>dependencies</div>
+        <div><b>0</b>network calls</div>
+      </div>
     </div>
-    <div class="prism-wrap grain reveal">
-      <svg viewBox="0 0 1100 420" role="img" aria-label="A git diff enters a prism and splits into five outputs: risk verdict, blast radius, broken callers, secrets and routes, and test hints">
-        <defs>
-          <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity=".04"/></linearGradient>
-          <linearGradient id="inray" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".3" stop-color="#fff"/></linearGradient>
-          <filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
-        </defs>
-        <text x="36" y="196" class="prism-label">git diff</text>
-        <text x="36" y="218" class="prism-sub">main...feature</text>
-        <line x1="36" y1="240" x2="408" y2="228" stroke="url(#inray)" stroke-width="3"/>
-        <line class="beam" x1="160" y1="236" x2="408" y2="228" stroke="#fff" stroke-width="3" opacity=".5"/>
-        <g>
-          <path d="M470 70 L585 330 L355 330 Z" fill="url(#glass)" stroke="rgba(255,255,255,.55)" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M408 228 L520 214" stroke="#fff" stroke-width="3" opacity=".8"/>
-        </g>
-        <g stroke-width="3.5" stroke-linecap="round" fill="none">
-          <path class="ray" d="M520 214 C 640 170, 720 92, 820 70" stroke="#8C7DFF"/>
-          <path class="ray" d="M520 214 C 650 190, 730 150, 820 140" stroke="#5B9CFF"/>
-          <path class="ray" d="M520 214 C 660 214, 740 210, 820 210" stroke="#EE4C9A"/>
-          <path class="ray" d="M520 214 C 650 236, 730 270, 820 280" stroke="#FF8A3D"/>
-          <path class="ray" d="M520 214 C 640 258, 720 330, 820 350" stroke="#FFC15E"/>
-        </g>
-        <g filter="url(#soft)" opacity=".55" stroke-width="10" fill="none">
-          <path d="M520 214 C 640 170, 720 92, 820 70" stroke="#8C7DFF"/><path d="M520 214 C 660 214, 740 210, 820 210" stroke="#EE4C9A"/><path d="M520 214 C 640 258, 720 330, 820 350" stroke="#FFC15E"/>
-        </g>
-        <g>
-          <circle cx="834" cy="70" r="6" fill="#8C7DFF"/><text x="852" y="66" class="prism-label">Risk verdict</text><text x="852" y="87" class="prism-sub">CRITICAL · 9 issues</text>
-          <circle cx="834" cy="140" r="6" fill="#5B9CFF"/><text x="852" y="136" class="prism-label">Blast radius</text><text x="852" y="157" class="prism-sub">7 dependents reached</text>
-          <circle cx="834" cy="210" r="6" fill="#EE4C9A"/><text x="852" y="206" class="prism-label">Broken callers</text><text x="852" y="227" class="prism-sub">5 not updated</text>
-          <circle cx="834" cy="280" r="6" fill="#FF8A3D"/><text x="852" y="276" class="prism-label">Secrets &amp; routes</text><text x="852" y="297" class="prism-sub">masked evidence</text>
-          <circle cx="834" cy="350" r="6" fill="#FFC15E"/><text x="852" y="346" class="prism-label">Test hints</text><text x="852" y="367" class="prism-sub">tests: pricing.test.ts</text>
-        </g>
-      </svg>
-    </div>
-    <div class="steps">
-      <div class="step reveal"><span class="n">01 · DIFF</span><h3>Read git, nothing else</h3><p>The merge base, renames and zero-context hunks come straight from the <code>git</code> CLI, so it works on any host and any CI.</p></div>
-      <div class="step reveal"><span class="n">02 · GRAPH</span><h3>Follow the imports lazily</h3><p><code>git grep</code> finds files that could import a changed module, and only those are parsed, in parallel, until no new importer joins.</p></div>
-      <div class="step reveal"><span class="n">03 · PROJECT</span><h3>Render for whoever reads</h3><p>Findings and the graph become a brief, a PR comment, an animated SVG, an HTML report or SARIF.</p></div>
+    <div class="bars">
+      <div class="bar-row"><span>git diff</span><div class="bar"><i style="width:100%"></i></div><b>57,412</b></div>
+      <div class="bar-row"><span>refract brief</span><div class="bar brief"><i style="width:16.9%"></i></div><b>9,678</b></div>
+      <small>Tokens across 16 merge commits from 2 private production monorepos, counted the same way for both.</small>
     </div>
   </div>
 </section>
 
-<section id="outputs">
+<section id="how">
   <div class="wrap">
-    <div class="section-head center">
-      <span class="eyebrow">Outputs</span>
-      <h2>Same facts, five shapes.</h2>
-      <p class="lead">Every sample below is real refract output from its own test fixture: a 7-file PR with a removed function, a re-signed one and an unguarded admin route.</p>
+    <div class="head">
+      <h2>Run it anywhere git runs.</h2>
+      <p class="lead">No servers, no models, no API keys. The same refs always give byte-identical output.</p>
+    </div>
+    <ol class="steps">
+      <li><h3>Read the diff from git</h3><p>The merge base, renames and hunks come straight from the <code>git</code> CLI, so it works on any host and in any CI.</p><code class="cmd"><i>$</i> refract --base main</code></li>
+      <li><h3>Follow only the imports that matter</h3><p><code>git grep</code> finds files that could import a changed module, and only those are parsed, until no new importer joins.</p><code class="cmd"><i>$</i> git grep -l -F pricing</code></li>
+      <li><h3>Write it for whoever reads</h3><p>The findings and the graph become a brief, a PR comment, an SVG map, an HTML report or SARIF.</p><code class="cmd"><i>$</i> refract --format agent</code></li>
+    </ol>
+  </div>
+</section>
+
+<section id="outputs" class="white">
+  <div class="wrap">
+    <div class="head">
+      <h2>Pick the format your reviewer reads.</h2>
+      <p class="lead">Each sample is real output from refract's test fixture: a 7-file PR with a removed function, a re-signed one and an unguarded admin route.</p>
     </div>
     <div class="tabs" role="tablist" aria-label="Output formats">
-      <button class="tab" role="tab" aria-selected="true" aria-controls="p-svg" id="t-svg">Impact map · svg</button>
-      <button class="tab" role="tab" aria-selected="false" aria-controls="p-agent" id="t-agent" tabindex="-1">Agent brief · agent</button>
-      <button class="tab" role="tab" aria-selected="false" aria-controls="p-md" id="t-md" tabindex="-1">PR comment · github-md</button>
-      <button class="tab" role="tab" aria-selected="false" aria-controls="p-sarif" id="t-sarif" tabindex="-1">Code scanning · sarif</button>
+      <button class="tab" role="tab" aria-selected="true" aria-controls="p-agent" id="t-agent">Agent brief</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-md" id="t-md" tabindex="-1">PR comment</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-svg" id="t-svg" tabindex="-1">Impact map</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="p-sarif" id="t-sarif" tabindex="-1">Code scanning</button>
     </div>
-    <div class="panel" role="tabpanel" id="p-svg" aria-labelledby="t-svg">
-      <div class="panel-body"><img src="assets/sample.svg" alt="refract impact map for the sample PR" loading="lazy"></div>
-      <div class="panel-foot"><span>Script-free and animated with CSS only, so GitHub renders it inline. Light and dark aware.</span><a href="demo/report.html">Open the interactive HTML report →</a></div>
-    </div>
-    <div class="panel" role="tabpanel" id="p-agent" aria-labelledby="t-agent" hidden>
+    <div class="panel" role="tabpanel" id="p-agent" aria-labelledby="t-agent">
       <div class="panel-body"><pre><span class="c-head">REFRACT BRIEF main..feature risk=CRITICAL</span>
 7 files +25/-8 | 7 unchanged dependents | no test files changed
 <span class="c-dim">key: A/M/D/R file status; symbols +added ~changed !signature-changed -removed; #n = issue</span>
@@ -565,14 +566,18 @@ A src/services/discount.ts [core] +discount | 2 dependents
 <span class="c-add">+  return items.reduce((s, i) =&gt; s + calculatePrice(i, &#x27;USD&#x27;), 0) - discount(items);</span>
 
 <span class="c-head">NOT SHOWN</span><span class="c-dim"> (summarized above; read with `git diff main...feature -- &lt;path&gt;`): package.json +2/-1, src/services/discount.ts +5/-0</span></pre></div>
-      <div class="panel-foot"><span>~864 tokens for this tiny fixture. On real PRs the brief is about a sixth of the diff.</span><code style="font-size:13px">refract --format agent --budget 1500</code></div>
+      <div class="panel-foot"><span>~864 tokens for this small fixture. On real PRs the brief is about 17% of the diff.</span><code>refract --format agent --budget 1500</code></div>
     </div>
     <div class="panel" role="tabpanel" id="p-md" aria-labelledby="t-md" hidden>
       <div class="panel-body gh"><h4>🔴 CRITICAL · 2 breaking changes · 2 leaked secrets · 1 unprotected route · 1 dangerous call</h4>
 <p class="meta"><code>main</code> → <code>feature</code> · 7 files changed (+25 −8) · 7 other files depend on them · ⚠️ no tests changed</p>
 <h5>Issues (2 critical · 6 high · 1 medium)</h5>
 <table><thead><tr><th>#</th><th>Severity</th><th>Where</th><th>What</th></tr></thead><tbody><tr><td>1</td><td>🔴 Critical</td><td><code>app/utils.py:1</code></td><td><code>format_name</code> removed but 1 caller not updated: <code>app/api.py:5</code></td></tr><tr><td>2</td><td>🔴 Critical</td><td><code>src/config.ts:1</code></td><td>AWS access key ID committed</td></tr><tr><td>3</td><td>🟠 High</td><td><code>src/config.ts:4</code></td><td>High-entropy value assigned to a secret-like name</td></tr><tr><td>4</td><td>🟠 High</td><td><code>src/lib/pricing.ts</code></td><td>Change reaches 8 downstream files but the PR changes no tests</td></tr><tr><td>5</td><td>🟠 High</td><td><code>src/lib/pricing.ts:1</code></td><td><code>calculatePrice</code> signature changed (base) → (base, currency) but 5 callers not updated: <code>src/jobs/report.ts:4</code>, <code>src/routes/orders.ts:8</code>, <code>src/services/checkout.ts:5</code>, +2 more</td></tr><tr><td>6</td><td>🟠 High</td><td><code>src/routes/admin.ts:6</code></td><td>New route <code>DELETE /admin/users/:id</code> has no auth/guard/middleware nearby</td></tr><tr><td>7</td><td>🟠 High</td><td><code>src/routes/admin.ts:7</code></td><td>SQL built by string interpolation (injection risk)</td></tr><tr><td>8</td><td>🟠 High</td><td><code>src/services/cart.ts</code></td><td>New circular import: src/services/cart.ts → src/services/discount.ts → src/services/cart.ts</td></tr><tr><td>9</td><td>🟡 Medium</td><td><code>package.json:6</code></td><td>New npm package <code>left-padx</code>: confirm it exists, is the intended package (slopsquatting) and is maintained</td></tr></tbody></table></div>
-      <div class="panel-foot"><span>Followed by a Mermaid impact map and the file list. Posted by the workflow on every PR.</span><code style="font-size:13px">refract --format github-md</code></div>
+      <div class="panel-foot"><span>Followed by a Mermaid map and the file list. The workflow posts it on every PR.</span><code>refract --format github-md</code></div>
+    </div>
+    <div class="panel" role="tabpanel" id="p-svg" aria-labelledby="t-svg" hidden>
+      <div class="panel-body"><img src="assets/sample.svg" alt="refract impact map for the sample PR" loading="lazy"></div>
+      <div class="panel-foot"><span>No scripts, so GitHub renders it inline. Follows light and dark mode.</span><a href="demo/report.html">Open the interactive HTML report</a></div>
     </div>
     <div class="panel" role="tabpanel" id="p-sarif" aria-labelledby="t-sarif" hidden>
       <div class="panel-body"><pre><span class="y-c"># .github/workflows/refract.yml (excerpt)</span>
@@ -584,71 +589,111 @@ A src/services/discount.ts [core] +discount | 2 dependents
     <span class="y-k">with</span>:<span class="y-s"></span>
       <span class="y-k">sarif_file</span>:<span class="y-s"> refract.sarif</span>
       <span class="y-k">category</span>:<span class="y-s"> refract</span></pre></div>
-      <div class="panel-foot"><span>SARIF 2.1.0 with stable fingerprints. Findings become annotations on the changed lines; accepted ones upload as suppressed.</span><code style="font-size:13px">refract --format sarif</code></div>
+      <div class="panel-foot"><span>SARIF 2.1.0 with stable fingerprints. Findings show as annotations on the changed lines.</span><code>refract --format sarif</code></div>
     </div>
   </div>
 </section>
 
 <section id="languages">
   <div class="wrap">
-    <div class="section-head center">
-      <span class="eyebrow">Languages</span>
-      <h2>Polyglot by default.</h2>
-      <p class="lead">A lexical parser per language reads imports, exported symbols and routes, and resolves them the way your build does.</p>
+    <div class="head">
+      <h2>Follow imports the way your build does.</h2>
+      <p class="lead">refract parses 9 languages and resolves each import with that language's own rules, so a changed file leads to every caller. Pick one to see how.</p>
     </div>
-    <div class="lang-grid reveal">
-      <div class="lang"><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/javascript/javascript-original.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"></span><span><b>TypeScript</b><small>+ JavaScript, tsconfig paths</small></span></div>
-      <div class="lang"><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/python/python-original.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"></span><span><b>Python</b><small>packages, relative</small></span></div>
-      <div class="lang"><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rust/rust-original.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"></span><span><b>Rust</b><small>crate, super, mod</small></span></div>
-      <div class="lang"><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original-wordmark.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"></span><span><b>Go</b><small>go.mod packages</small></span></div>
-      <div class="lang"><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/java/java-original.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"></span><span><b>Java</b><small>packages, static</small></span></div>
-      <div class="lang"><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/kotlin/kotlin-original.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"></span><span><b>Kotlin</b><small>packages, top-level</small></span></div>
-      <div class="lang"><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/csharp/csharp-original.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"></span><span><b>C#</b><small>namespaces</small></span></div>
-      <div class="lang"><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/php/php-original.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"></span><span><b>PHP</b><small>Composer PSR-4</small></span></div>
-      <div class="lang"><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ruby/ruby-original.svg" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer"></span><span><b>Ruby</b><small>Zeitwerk, require</small></span></div>
+    <div class="ldemo">
+      <div class="ltabs" role="tablist" aria-label="Languages">
+        <button class="lt" role="tab" id="lt-ts" aria-controls="lp-ts" aria-selected="true" style="--c:#3178C6"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/javascript/javascript-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">TypeScript</span><span class="lc">4</span></button>
+        <button class="lt" role="tab" id="lt-py" aria-controls="lp-py" aria-selected="false" tabindex="-1" style="--c:#3572A5"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/python/python-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Python</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-rs" aria-controls="lp-rs" aria-selected="false" tabindex="-1" style="--c:#B7410E"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rust/rust-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Rust</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-go" aria-controls="lp-go" aria-selected="false" tabindex="-1" style="--c:#00ADD8"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original-wordmark.svg" alt="" width="28" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Go</span><span class="lc">3</span></button>
+        <button class="lt" role="tab" id="lt-java" aria-controls="lp-java" aria-selected="false" tabindex="-1" style="--c:#B07219"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/java/java-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Java</span><span class="lc">3</span></button>
+        <button class="lt" role="tab" id="lt-kt" aria-controls="lp-kt" aria-selected="false" tabindex="-1" style="--c:#7F52FF"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/kotlin/kotlin-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Kotlin</span><span class="lc">1</span></button>
+        <button class="lt" role="tab" id="lt-cs" aria-controls="lp-cs" aria-selected="false" tabindex="-1" style="--c:#178600"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/csharp/csharp-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">C#</span><span class="lc">1</span></button>
+        <button class="lt" role="tab" id="lt-php" aria-controls="lp-php" aria-selected="false" tabindex="-1" style="--c:#4F5D95"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/php/php-original.svg" alt="" width="28" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">PHP</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-rb" aria-controls="lp-rb" aria-selected="false" tabindex="-1" style="--c:#CC342D"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ruby/ruby-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Ruby</span><span class="lc">2</span></button>
+      </div>
+      <div class="tile dark lpanel">
+      <div class="lp" role="tabpanel" id="lp-ts" aria-labelledby="lt-ts">
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/routes/orders.ts</code><pre><span class="k">import</span> { calculatePrice } <span class="k">from</span> <span class="m">&quot;@/lib/pricing&quot;</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>tsconfig paths</b> <span>@/* → src/*</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/lib/pricing.ts</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>router.<span class="k">delete</span>(<span class="s">&quot;/admin/users/:id&quot;</span>, removeUser);</pre><div class="fwt"><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/express/express-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Express</span><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastify/fastify-plain.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Fastify</span><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nextjs/nextjs-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Next.js</span><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nestjs/nestjs-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">NestJS</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-py" aria-labelledby="lt-py" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">app/api.py</code><pre><span class="k">from</span> <span class="m">app.utils</span> <span class="k">import</span> format_name</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package path</b> <span>app.utils → app/utils.py</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">app/utils.py</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>@app.<span class="k">delete</span>(<span class="s">&quot;/users/&lt;int:id&gt;&quot;</span>)</pre><div class="fwt"><span style="--c:#3572A5"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/flask/flask-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Flask</span><span style="--c:#3572A5"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastapi/fastapi-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">FastAPI</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-rs" aria-labelledby="lt-rs" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/routes/orders.rs</code><pre><span class="k">use</span> <span class="m">crate::billing::invoice</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>crate path</b> <span>billing/invoice.rs or invoice/mod.rs</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/billing/invoice.rs</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>.route(<span class="s">&quot;/users/:id&quot;</span>, <span class="k">delete</span>(remove_user))</pre><div class="fwt"><span style="--c:#B7410E"><span class="mono-ic">ac</span>actix</span><span style="--c:#B7410E"><span class="mono-ic">ax</span>axum</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-go" aria-labelledby="lt-go" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">cmd/api/main.go</code><pre><span class="k">import</span> <span class="m">&quot;example.com/shop/internal/pricing&quot;</span></pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>go.mod module</b> <span>example.com/shop → repo root</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">internal/pricing/pricing.go</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>http.HandleFunc(<span class="s">&quot;/admin/users&quot;</span>, removeUser)</pre><div class="fwt"><span style="--c:#00ADD8"><span class="mono-ic">gin</span>gin</span><span style="--c:#00ADD8"><span class="mono-ic">chi</span>chi</span><span style="--c:#00ADD8"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">net/http</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-java" aria-labelledby="lt-java" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/main/java/com/shop/api/OrderController.java</code><pre><span class="k">import</span> <span class="m">com.shop.pricing.PriceService</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package → directory</b> <span>com.shop.pricing → com/shop/pricing/</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/main/java/com/shop/pricing/PriceService.java</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>@<span class="k">DeleteMapping</span>(<span class="s">&quot;/users/{id}&quot;</span>)</pre><div class="fwt"><span style="--c:#B07219"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/spring/spring-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Spring</span><span style="--c:#B07219"><span class="mono-ic">JX</span>JAX-RS</span><span style="--c:#B07219"><span class="mono-ic">Jv</span>Javalin</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-kt" aria-labelledby="lt-kt" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/main/kotlin/com/shop/api/Routes.kt</code><pre><span class="k">import</span> <span class="m">com.shop.pricing.calculatePrice</span></pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package → directory</b> <span>top-level functions included</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/main/kotlin/com/shop/pricing/Pricing.kt</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre><span class="k">delete</span>(<span class="s">&quot;/users/{id}&quot;</span>) {</pre><div class="fwt"><span style="--c:#7F52FF"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ktor/ktor-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Ktor</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-cs" aria-labelledby="lt-cs" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">Api/OrdersController.cs</code><pre><span class="k">using</span> <span class="m">Shop.Pricing</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>namespace</b> <span>files declaring Shop.Pricing whose types this file names</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">Pricing/PriceService.cs</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>[<span class="k">HttpDelete</span>(<span class="s">&quot;users/{id}&quot;</span>)]</pre><div class="fwt"><span style="--c:#178600"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/dotnetcore/dotnetcore-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">ASP.NET</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-php" aria-labelledby="lt-php" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">app/Http/Controllers/OrderController.php</code><pre><span class="k">use</span> <span class="m">App\Pricing\PriceService</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>composer.json PSR-4</b> <span>App\ → app/</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">app/Pricing/PriceService.php</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>Route::<span class="k">delete</span>(<span class="s">&#x27;/users/{id}&#x27;</span>, [UserController::class, <span class="s">&#x27;destroy&#x27;</span>]);</pre><div class="fwt"><span style="--c:#4F5D95"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/laravel/laravel-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Laravel</span><span style="--c:#4F5D95"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/symfony/symfony-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Symfony</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-rb" aria-labelledby="lt-rb" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">app/controllers/orders_controller.rb</code><pre>total = <span class="m">PriceCalculator</span>.call(order)</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>Zeitwerk autoload</b> <span>PriceCalculator → price_calculator.rb</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">app/services/price_calculator.rb</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre><span class="k">delete</span> <span class="s">&#x27;/users/:id&#x27;</span> <span class="k">do</span></pre><div class="fwt"><span style="--c:#CC342D"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rails/rails-plain.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Rails</span><span style="--c:#CC342D"><span class="mono-ic">Si</span>Sinatra</span></div></div>
+      </div>
+      </div>
     </div>
-    <div class="fw-head">Route and auth checks in 20 frameworks</div>
-    <div class="fws reveal">
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/express/express-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Express</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastify/fastify-plain.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Fastify</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nextjs/nextjs-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Next.js</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nestjs/nestjs-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">NestJS</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/flask/flask-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Flask</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastapi/fastapi-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">FastAPI</span>
-      <span class="fw"><span class="mono-ic" style="background:#F6E3D6;color:#8A4B1F">ac</span>actix</span>
-      <span class="fw"><span class="mono-ic" style="background:#F6E3D6;color:#8A4B1F">ax</span>axum</span>
-      <span class="fw"><span class="mono-ic" style="background:#D9F3F9;color:#00758F">gin</span>gin</span>
-      <span class="fw"><span class="mono-ic" style="background:#D9F3F9;color:#00758F">chi</span>chi</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">net/http</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/spring/spring-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Spring</span>
-      <span class="fw"><span class="mono-ic" style="background:#F3E6D3;color:#8A5410">JX</span>JAX-RS</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ktor/ktor-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Ktor</span>
-      <span class="fw"><span class="mono-ic" style="background:#F3E6D3;color:#8A5410">Jv</span>Javalin</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/dotnetcore/dotnetcore-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">ASP.NET</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/laravel/laravel-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Laravel</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/symfony/symfony-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Symfony</span>
-      <span class="fw"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rails/rails-plain.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Rails</span>
-      <span class="fw"><span class="mono-ic" style="background:#F8DCDA;color:#A3261F">Si</span>Sinatra</span>
-    </div>
-    <p class="frameworks">Logos are their owners' trademarks, shown to name what refract reads. Icons from Devicon.</p>
+    <p class="fine">Route and auth checks cover 20 frameworks across these languages. Logos belong to their owners. Icons from Devicon.</p>
   </div>
 </section>
 
 <section id="ci">
   <div class="wrap split">
-    <div>
-      <span class="eyebrow">Set up in 60 seconds</span>
-      <h2 style="margin-top:18px">Every PR, projected. Every Critical, gated.</h2>
-      <ul class="checklist">
-        <li><span><code>refract init --ci</code> writes the GitHub workflow and an Agent Skill for Claude Code, Copilot and Cursor.</span></li>
-        <li><span>The workflow comments the projection on every pull request and edits it as the PR changes.</span></li>
-        <li><span><code>--fail-on critical</code> fails the check. Make it stricter with one repository variable.</span></li>
-        <li><span>Exit codes you can trust: 0 clean, 1 gated, 2 refract itself failed.</span></li>
-      </ul>
-    </div>
-    <div class="code-card reveal">
-      <div class="chrome" style="background:#14151F;border-color:rgba(255,255,255,.06);color:#7F8199"><i style="background:#2A2C3B"></i><i style="background:#2A2C3B"></i><i style="background:#2A2C3B"></i><span>.github/workflows/refract.yml</span></div>
-<pre><span class="y-k">name</span>:<span class="y-s"> refract</span>
+    <div class="code">
+      <div class="file"><span>.github/workflows/refract.yml <em id="wf-label">· excerpt</em></span><button class="wf-toggle" type="button" aria-controls="wf-full" aria-expanded="false">Show the whole file</button></div>
+<pre id="wf-short">    <span class="y-k">steps</span>:<span class="y-s"></span>
+<span class="y-c">      # checkout, install and comment steps: see the whole file</span>
+      - <span class="y-k">name</span>:<span class="y-s"> Project the PR</span>
+        <span class="y-k">env</span>:<span class="y-s"></span>
+          <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          refract --base &quot;origin/$BASE_REF&quot; --head HEAD \
+            --format github-md --out refract.md
+
+      - <span class="y-k">name</span>:<span class="y-s"> Gate on severity</span>
+        <span class="y-k">env</span>:<span class="y-s"></span>
+          <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
+          <span class="y-k">FAIL_ON</span>:<span class="y-s"> ${{ vars.REFRACT_FAIL_ON || &#x27;critical&#x27; }}</span>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          refract --base &quot;origin/$BASE_REF&quot; --head HEAD \
+            --format agent --out /dev/null --fail-on &quot;$FAIL_ON&quot;</pre>
+<pre id="wf-full" hidden><span class="y-k">name</span>:<span class="y-s"> refract</span>
 
 <span class="y-k">on</span>:<span class="y-s"></span>
   <span class="y-k">pull_request</span>:<span class="y-s"></span>
@@ -667,7 +712,6 @@ A src/services/discount.ts [core] +discount | 2 dependents
           <span class="y-k">fetch-depth</span>:<span class="y-s"> 0</span>
           <span class="y-k">ref</span>:<span class="y-s"> ${{ github.event.pull_request.head.sha }}</span>
 
-<span class="y-c">      # Set the repository variable REFRACT_GIT_URL to the git URL you install refract from.</span>
       - <span class="y-k">name</span>:<span class="y-s"> Install refract</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
           <span class="y-k">REFRACT_GIT_URL</span>:<span class="y-s"> ${{ vars.REFRACT_GIT_URL }}</span>
@@ -677,50 +721,63 @@ A src/services/discount.ts [core] +discount | 2 dependents
       - <span class="y-k">name</span>:<span class="y-s"> Project the PR</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
           <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
-        <span class="y-k">run</span>:<span class="y-s"> refract --base &quot;origin/$BASE_REF&quot; --head HEAD --format github-md --out refract.md</span>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          refract --base &quot;origin/$BASE_REF&quot; --head HEAD \
+            --format github-md --out refract.md
 
-<span class="y-c">      # Pull requests from forks get a read-only token, so this step fails for them.</span>
       - <span class="y-k">name</span>:<span class="y-s"> Comment on the PR</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
           <span class="y-k">GH_TOKEN</span>:<span class="y-s"> ${{ github.token }}</span>
           <span class="y-k">PR</span>:<span class="y-s"> ${{ github.event.pull_request.number }}</span>
-        <span class="y-k">run</span>:<span class="y-s"> gh pr comment &quot;$PR&quot; --body-file refract.md --edit-last || gh pr comment &quot;$PR&quot; --body-file refract.md</span>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          gh pr comment &quot;$PR&quot; --body-file refract.md --edit-last \
+            || gh pr comment &quot;$PR&quot; --body-file refract.md
 
-<span class="y-c">      # Fails the check when an issue reaches the threshold. Set the REFRACT_FAIL_ON</span>
-<span class="y-c">      # repository variable to high or medium to be stricter, or delete this step.</span>
       - <span class="y-k">name</span>:<span class="y-s"> Gate on severity</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
           <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
           <span class="y-k">FAIL_ON</span>:<span class="y-s"> ${{ vars.REFRACT_FAIL_ON || &#x27;critical&#x27; }}</span>
-        <span class="y-k">run</span>:<span class="y-s"> refract --base &quot;origin/$BASE_REF&quot; --head HEAD --format agent --out /dev/null --fail-on &quot;$FAIL_ON&quot;</span></pre>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          refract --base &quot;origin/$BASE_REF&quot; --head HEAD \
+            --format agent --out /dev/null --fail-on &quot;$FAIL_ON&quot;</pre>
+    </div>
+    <div class="sticky">
+      <h2>Gate every PR in 60 seconds.</h2>
+      <ul class="checks">
+        <li><code>refract init --ci</code> writes the GitHub workflow and an Agent Skill for Claude Code, Copilot and Cursor.</li>
+        <li>The workflow comments on every pull request and edits that comment as the PR changes.</li>
+        <li><code>--fail-on critical</code> fails the check. Make it stricter with 1 repository variable.</li>
+        <li>Exit codes: 0 clean, 1 gated, 2 refract itself failed.</li>
+      </ul>
     </div>
   </div>
 </section>
 
 <section id="faq">
-  <div class="wrap">
-    <div class="section-head center"><span class="eyebrow">Questions</span><h2>Straight answers.</h2></div>
+  <div class="wrap faq-grid">
+    <div class="head"><h2>Questions</h2><p class="lead" style="font-size:16px">The README covers every check, flag and limit. <a href="https://github.com/kirananto/refract#readme">Read the README</a></p></div>
     <div class="faq">
       <details><summary>Does my code leave the machine?</summary><p>No. refract makes no network calls and runs no model. It reads your repository through the <code>git</code> CLI and writes a file. Secrets it finds are masked in every output.</p></details>
-      <details><summary>Is this an AI code reviewer?</summary><p>No, and that is the point. It produces deterministic facts: what changed, what depends on it, what broke. Humans read the picture; AI reviewers read the brief instead of the full diff and spend their tokens on judgment.</p></details>
-      <details><summary>How accurate is the import graph?</summary><p>The parser is lexical, not a compiler: it reads declarations and imports line by line. A "caller" is a file that imports the changed module and names the symbol. It follows tsconfig aliases, workspace packages, Go modules, Java packages, PSR-4 and Zeitwerk, and the README lists its limits plainly.</p></details>
-      <details><summary>What if a finding is intentional?</summary><p>Add <code>// refract-ignore: secret -- reason</code> on the line, or an <code>allow</code> rule in <code>.refract</code>. Policy is read from the base branch, so a PR cannot silence itself, and accepted findings stay visible under "accepted".</p></details>
-      <details><summary>How fast is it on a big monorepo?</summary><p>About a quarter of a second per pull request on two production monorepos with thousands of files. It never builds the full graph: it greps for files that could import what changed and parses only those.</p></details>
+      <details><summary>Is this an AI code reviewer?</summary><p>No. It produces the same facts every time: what changed, what depends on it, what broke. People read the map; AI reviewers read the brief instead of the full diff and spend their tokens on judgment.</p></details>
+      <details><summary>How accurate is the import graph?</summary><p>The parser reads declarations and imports line by line; it is not a compiler. A "caller" is a file that imports the changed module and names the symbol. It follows tsconfig aliases, workspace packages, Go modules, Java packages, PSR-4 and Zeitwerk, and the README lists its limits.</p></details>
+      <details><summary>What if a finding is intentional?</summary><p>Add <code>// refract-ignore: secret -- reason</code> on the line, or an <code>allow</code> rule in <code>.refract</code>. Policy is read from the base branch, so a PR cannot silence itself, and accepted findings stay listed under "accepted".</p></details>
+      <details><summary>How fast is it on a big monorepo?</summary><p>About 0.25 s per pull request on 2 production monorepos with thousands of files. It never builds the full graph: it greps for files that could import what changed and parses only those.</p></details>
     </div>
   </div>
 </section>
 
 <div class="wrap final">
-  <img src="assets/brand/mark.svg" alt="" width="72" height="72" style="border-radius:18px;box-shadow:0 20px 40px -16px rgba(238,76,154,.6)">
-  <h2>Review the change,<br><span class="spectrum-text">not the diff.</span></h2>
-  <div class="cta"><button class="btn btn-ink copy-btn" style="height:42px;margin:0" data-copy-target="prompt-text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg><span>Copy the agent prompt</span></button><a class="btn btn-ghost" style="height:42px" href="https://github.com/kirananto/refract">View on GitHub →</a></div>
+  <div class="tile dark">
+    <h2>Review the change, not the diff.</h2>
+    <p>Paste the prompt into your coding agent, or add the workflow with <code>refract init --ci</code>. Every PR gets a verdict before the first comment.</p>
+    <div class="cta"><button class="btn copy-btn" data-copy-target="prompt-text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg><span>Copy the agent prompt</span></button><a class="btn line" href="https://github.com/kirananto/refract">View on GitHub</a></div>
+  </div>
 </div>
 </main>
 
 <footer>
-  <div class="wrap">
     <div class="land">
-      <div class="land-art grain" aria-hidden="true"><svg viewBox="0 0 1440 600" preserveAspectRatio="xMidYMax slice">
+      <div class="land-art" aria-hidden="true"><svg viewBox="0 0 1440 600" preserveAspectRatio="xMidYMax slice">
 <defs>
 <filter id="hb" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="11"/></filter>
 <filter id="hs" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
@@ -740,21 +797,20 @@ A src/services/discount.ts [core] +discount | 2 dependents
 <path d="M120 452C320 420 480 404 660 420C820 434 920 452 1060 452" fill="none" stroke="#FFF6C8" stroke-width="5" opacity=".55" filter="url(#hs)"/>
 <path d="M60 512C260 486 430 478 620 500" fill="none" stroke="#FFE3D0" stroke-width="4" opacity=".45" filter="url(#hs)"/>
 </svg></div>
+      <div class="wrap">
       <div class="land-top">
         <div class="about">
-          <a class="brand" href="#top" aria-label="refract home"><img src="assets/brand/mark.svg" alt="" style="width:34px;height:34px"><img src="assets/brand/wordmark.svg" alt="refract" style="height:20px"></a>
-          <p>See what a pull request really touches, and give AI reviewers the facts in a fraction of the tokens.</p>
-          <div class="socials"><a href="https://github.com/kirananto/refract" aria-label="GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></a><a href="https://github.com/kirananto/refract/issues" aria-label="Issues"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></a><a href="https://github.com/kirananto/refract/stargazers" aria-label="Star"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></a></div>
+          <a class="brand" href="#top" aria-label="refract home"><img src="assets/brand/mark.svg" alt="" style="width:32px;height:32px"><img src="assets/brand/wordmark.svg" alt="refract" style="height:19px"></a>
+          <p>See what a pull request breaks, and give AI reviewers the facts in a fraction of the tokens.</p>
         </div>
-        <div><h4>Product</h4><ul><li><a href="#features">Features</a></li><li><a href="#outputs">Outputs</a></li><li><a href="#languages">Languages</a></li><li><a href="#ci">GitHub Action</a></li><li><a href="demo/report.html">Live report</a></li></ul></div>
-        <div><h4>Docs</h4><ul><li><a href="https://github.com/kirananto/refract#readme">README</a></li><li><a href="https://github.com/kirananto/refract#usage">CLI usage</a></li><li><a href="https://github.com/kirananto/refract#what-it-checks">What it checks</a></li><li><a href="https://github.com/kirananto/refract#accepting-findings">Accepting findings</a></li><li><a href="https://github.com/kirananto/refract#limits">Limits</a></li></ul></div>
+        <div><h4>Product</h4><ul><li><a href="#findings">What it finds</a></li><li><a href="#outputs">Outputs</a></li><li><a href="#languages">Languages</a></li><li><a href="demo/report.html">Live report</a></li></ul></div>
+        <div><h4>Docs</h4><ul><li><a href="https://github.com/kirananto/refract#readme">README</a></li><li><a href="https://github.com/kirananto/refract#usage">CLI usage</a></li><li><a href="https://github.com/kirananto/refract#what-it-checks">What it checks</a></li><li><a href="https://github.com/kirananto/refract#accepting-findings">Accepting findings</a></li></ul></div>
         <div><h4>Project</h4><ul><li><a href="https://github.com/kirananto/refract">Source</a></li><li><a href="https://github.com/kirananto/refract/issues">Issues</a></li><li><a href="https://github.com/kirananto/refract/commits">Changelog</a></li><li><a href="brand/">Brand kit</a></li></ul></div>
-        <div><h4>Principles</h4><ul><li><a href="#faq">Offline</a></li><li><a href="#how">Deterministic</a></li><li><a href="#faq">No AI inside</a></li><li><a href="https://github.com/kirananto/refract/blob/HEAD/Cargo.toml">MIT licensed</a></li></ul></div>
       </div>
       <div class="land-bottom"><span>© 2026 refract contributors. MIT licensed.</span><span>Built with Rust <code>std</code> and nothing else.</span></div>
+      </div>
       <div class="land-word"><img src="assets/brand/wordmark-light.svg" alt=""></div>
     </div>
-  </div>
 </footer>
 
 <script>
@@ -774,13 +830,177 @@ document.querySelectorAll('.copy-btn').forEach(b=>b.addEventListener('click',asy
   if(await copyText(src.textContent)){b.classList.add('done');label.textContent='Copied';setTimeout(()=>{b.classList.remove('done');label.textContent=was},1800)}
   else{const r=document.createRange();r.selectNodeContents(src);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);label.textContent='Press ⌘C';setTimeout(()=>{label.textContent=was},2400)}
 }));
-// Reveal on scroll
-const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.15});
-document.querySelectorAll('.reveal,.prism-wrap').forEach(el=>io.observe(el));
+// Workflow: excerpt or whole file
+const wfBtn=document.querySelector('.wf-toggle');
+wfBtn.addEventListener('click',()=>{const full=document.getElementById('wf-full'),open=full.hidden;full.hidden=!open;document.getElementById('wf-short').hidden=open;document.getElementById('wf-label').hidden=open;wfBtn.textContent=open?'Show the excerpt':'Show the whole file';wfBtn.setAttribute('aria-expanded',open)});
+// Language demo tabs (arrow keys move between languages)
+const lts=[...document.querySelectorAll('.lt')];
+function pickLang(t){lts.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
+lts.forEach((t,i)=>{t.addEventListener('click',()=>pickLang(t));t.addEventListener('keydown',e=>{const d=(e.key==='ArrowDown'||e.key==='ArrowRight')?1:(e.key==='ArrowUp'||e.key==='ArrowLeft')?-1:0;if(d){e.preventDefault();const n=lts[(i+d+lts.length)%lts.length];pickLang(n);n.focus()}})});
 // Tabs (roving tabindex, arrow keys)
 const tabs=[...document.querySelectorAll('.tab')];
 function select(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
 tabs.forEach((t,i)=>{t.addEventListener('click',()=>select(t));t.addEventListener('keydown',e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){const n=tabs[(i+d+tabs.length)%tabs.length];select(n);n.focus()}})});
+</script>
+<script type="module">
+// Motion, with anime.js. Only animates what carries meaning, plays once, and stays out of the way:
+// nothing is hidden until anime.js has loaded, and "reduce motion" turns all of it off.
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!reduce) import('https://cdn.jsdelivr.net/npm/animejs@5.1.0/+esm').then(run).catch(() => {});
+
+function run({ animate, stagger, createTimeline, svg, splitText, utils }) {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const ease = 'outExpo';
+  // Run fn once, when el first scrolls into view.
+  const onView = (el, fn, margin = '0px 0px -15% 0px') => {
+    if (!el) return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); fn(); } }, { rootMargin: margin });
+    io.observe(el);
+  };
+  // Wrap each line of a <pre> so lines can arrive one after another.
+  const lines = pre => {
+    if (!pre.dataset.lines) { pre.innerHTML = pre.innerHTML.split('\n').map(l => `<span class="ln-a">${l}</span>`).join('\n'); pre.dataset.lines = '1'; }
+    return $$('.ln-a', pre);
+  };
+
+  // Hero: the headline word by word, then the prompt, then the map with the brief printing over it.
+  const words = splitText($('.hero h1'), { words: true }).words;
+  const term = lines($('.term pre'));
+  utils.set([...words, '.hero .lead', '.agent', '.manual', '.window', '.term', '.caption'], { opacity: 0 });
+  utils.set(term, { opacity: 0 });
+  document.documentElement.classList.remove('pre-motion');
+  createTimeline({ defaults: { ease } })
+    .add(words, { opacity: [0, 1], y: ['.45em', 0], duration: 800, delay: stagger(45) })
+    .add('.hero .lead', { opacity: [0, 1], y: [14, 0], duration: 700 }, '-=600')
+    .add('.agent', { opacity: [0, 1], y: [22, 0], duration: 800 }, '-=520')
+    .add('.manual', { opacity: [0, 1], duration: 500 }, '-=500')
+    .add('.window', { opacity: [0, 1], y: [48, 0], scale: [.985, 1], duration: 1000 }, '-=420')
+    .add('.term', { opacity: [0, 1], x: [-36, 0], y: [24, 0], duration: 900 }, '-=760')
+    .add(term, { opacity: [0, 1], duration: 260, delay: stagger(55) }, '-=520')
+    .add('.caption', { opacity: [0, 1], duration: 500 }, '-=300');
+
+  // Section headings rise word by word as they arrive.
+  $$('section .head h2, .final h2').forEach(h => {
+    const w = splitText(h, { words: true }).words;
+    utils.set(w, { opacity: 0 });
+    onView(h, () => animate(w, { opacity: [0, 1], y: ['.4em', 0], duration: 700, delay: stagger(35), ease }));
+  });
+
+  // What it finds: tiles settle in; the verdict lists its issues in order.
+  const tiles = $$('.bento .tile');
+  utils.set(tiles, { opacity: 0 });
+  onView($('.bento'), () => {
+    animate(tiles, { opacity: [0, 1], y: [28, 0], scale: [.98, 1], duration: 800, delay: stagger(70), ease });
+    animate('.rows > div', { opacity: [0, 1], x: [-10, 0], duration: 500, delay: stagger(90, { start: 250 }), ease });
+    animate('.rows .sev', { scale: [.6, 1], duration: 600, delay: stagger(90, { start: 300 }), ease: 'outBack(2)' });
+  });
+
+  // Blast radius: links reach out from pricing.ts, then break and mark each caller left behind.
+  const g = $('.graph');
+  if (g) {
+    const links = $$('.bad', g), src = $$('rect.src, text.src', g), hits = $$('rect.hot', g);
+    const names = $$('text:not(.src):not(.x)', g), xs = $$('text.x', g);
+    utils.set([...src, ...hits, ...names, ...xs], { opacity: 0 });
+    utils.set(xs, { transformBox: 'fill-box', transformOrigin: '50% 50%' });
+    const drawn = links.map(l => svg.createDrawable(l)[0]);
+    utils.set(drawn, { draw: '0 0' });
+    onView(g, () => createTimeline({ defaults: { ease } })
+      .add(src, { opacity: [0, 1], translateX: [-12, 0], duration: 500 }, 400)
+      .add(drawn, { draw: ['0 0', '0 1'], duration: 700, delay: stagger(110), ease: 'inOutQuad' })
+      .add([...hits, ...names], { opacity: [0, 1], translateX: [-8, 0], duration: 500, delay: stagger(60) }, '-=600')
+      .add(xs, { opacity: [0, 1], scale: [0, 1], duration: 600, delay: stagger(90), ease: 'outBack(3)' }, '-=300')
+      .call(() => links.forEach(l => { // the solid line becomes the dashed "not updated" link
+        ['stroke-dasharray', 'stroke-dashoffset', 'pathLength'].forEach(a => l.removeAttribute(a));
+        l.style.strokeDasharray = ''; l.style.strokeDashoffset = '';
+      })));
+  }
+
+  // Token band: the bars measure out and the counts run up to the real totals.
+  const bars = $$('.bar i'), nums = $$('.bar-row b'), facts = $$('.facts div');
+  const widths = bars.map(b => b.style.width);
+  const totals = nums.map(n => +n.textContent.replace(/,/g, ''));
+  utils.set(bars, { width: '0%' });
+  nums.forEach(n => { n.textContent = '0'; });
+  utils.set(facts, { opacity: 0 });
+  onView($('#tokens'), () => {
+    bars.forEach((b, i) => animate(b, { width: ['0%', widths[i]], duration: 1600, delay: 200 + i * 180, ease: 'outQuart' }));
+    nums.forEach((n, i) => {
+      const o = { v: 0 };
+      animate(o, { v: totals[i], duration: 1600, delay: 200 + i * 180, ease: 'outQuart', modifier: utils.round(0), onUpdate: () => { n.textContent = o.v.toLocaleString('en-US'); } });
+    });
+    animate(facts, { opacity: [0, 1], y: [14, 0], duration: 700, delay: stagger(120, { start: 500 }), ease });
+  });
+
+  // How it works: the steps arrive in order and each command types itself out.
+  const steps = $$('.steps li');
+  utils.set(steps, { opacity: 0 });
+  const cmds = $$('.steps code.cmd').map(c => { const t = c.lastChild, full = t.textContent; t.textContent = ''; return { t, full }; });
+  onView($('.steps'), () => {
+    animate(steps, { opacity: [0, 1], y: [24, 0], duration: 800, delay: stagger(120), ease });
+    cmds.forEach(({ t, full }, i) => {
+      const o = { n: 0 };
+      animate(o, { n: full.length, duration: full.length * 32, delay: 650 + i * 260, ease: 'linear', modifier: utils.round(0), onUpdate: () => { t.textContent = full.slice(0, o.n); } });
+    });
+  });
+
+  // Outputs: the chosen format slides in.
+  $$('.tab').forEach(t => ['click', 'keyup'].forEach(ev => t.addEventListener(ev, () => {
+    const p = $('.panel:not([hidden])');
+    if (p) animate(p, { opacity: [0, 1], y: [10, 0], duration: 450, ease });
+  })));
+
+  // Languages: replay the resolution, top to bottom, for the chosen language.
+  const resolve = panel => {
+    if (!panel) return;
+    const st = $$('.step', panel), dots = $$('.dot', panel), hit = $('.step.hit .dot', panel);
+    const pill = $('.pill', panel), m = $('.m', panel), rt = $('.routes', panel), tags = $$('.fwt > span', panel);
+    utils.set(st, { opacity: 0 });
+    utils.set([rt, ...tags], { opacity: 0 });
+    const tl = createTimeline({ defaults: { ease } })
+      .add(st, { opacity: [0, 1], x: [-14, 0], duration: 520, delay: stagger(260) })
+      .add(dots, { scale: [0, 1], duration: 500, delay: stagger(260), ease: 'outBack(2.5)' }, 0);
+    if (m) tl.add(m, { backgroundColor: ['rgba(255,138,61,0)', 'rgba(255,138,61,.45)', 'rgba(255,138,61,.18)'], duration: 900 }, 180);
+    tl.add(hit, { scale: [1, 1.7, 1], duration: 700, ease: 'inOutQuad' }, 640);
+    if (pill) tl.add(pill, { opacity: [0, 1], scale: [.7, 1], duration: 500, ease: 'outBack(2)' }, 760);
+    tl.add(rt, { opacity: [0, 1], y: [12, 0], duration: 600 }, 860)
+      .add(tags, { opacity: [0, 1], y: [8, 0], duration: 450, delay: stagger(60) }, 980);
+  };
+  const ltabs = $$('.lt');
+  utils.set(ltabs, { opacity: 0 });
+  onView($('.ldemo'), () => {
+    animate(ltabs, { opacity: [0, 1], x: [-12, 0], duration: 500, delay: stagger(40), ease });
+    resolve($('.lp:not([hidden])'));
+  });
+  ltabs.forEach(t => ['click', 'keyup'].forEach(ev => t.addEventListener(ev, e => {
+    if (ev === 'keyup' && !e.key.startsWith('Arrow')) return;
+    resolve($('.lp:not([hidden])'));
+  })));
+
+  // CI: the workflow prints line by line; the checklist ticks off in order.
+  const wf = lines($('#wf-short')), checks = $$('.checks li');
+  utils.set(wf, { opacity: 0 });
+  utils.set(checks, { opacity: 0 });
+  onView($('#ci'), () => {
+    animate(wf, { opacity: [0, 1], duration: 300, delay: stagger(35), ease });
+    animate(checks, { opacity: [0, 1], x: [12, 0], duration: 600, delay: stagger(140, { start: 300 }), ease });
+  });
+  $('.wf-toggle')?.addEventListener('click', () => {
+    const p = $('#wf-full:not([hidden])') || $('#wf-short');
+    animate(lines(p), { opacity: [0, 1], duration: 240, delay: stagger(12), ease });
+  });
+
+  // Closing card: lifts in; its buttons follow.
+  const fin = $('.final .tile');
+  utils.set(fin, { opacity: 0 });
+  onView(fin, () => {
+    animate(fin, { opacity: [0, 1], y: [40, 0], scale: [.98, 1], duration: 900, ease });
+    animate('.final .cta > *', { opacity: [0, 1], y: [10, 0], duration: 600, delay: stagger(100, { start: 450 }), ease });
+  });
+
+  // Copy buttons: a small confirmation pop.
+  $$('.copy-btn').forEach(b => b.addEventListener('click', () => animate(b, { scale: [1, .94, 1.04, 1], duration: 500, ease: 'outQuad' })));
+}
 </script>
 </body>
 </html>
