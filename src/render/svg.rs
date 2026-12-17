@@ -135,6 +135,10 @@ fn lang_badge(path: &str) -> (String, &'static str) {
         "cs" => "#178600",
         "php" => "#4f5d95",
         "rb" => "#cc342d",
+        "swift" => "#f05138",
+        "dart" => "#0175c2",
+        "scala" | "sc" => "#c22d40",
+        "ex" | "exs" => "#6e4a7e",
         "sql" => "#e38c00",
         _ => "#6e7781",
     };

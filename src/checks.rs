@@ -186,6 +186,8 @@ fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, guards: &[Str
     let lines: Vec<&str> = head.lines().collect();
     // Unguarded Rails routes: (line, the first route, the actions).
     let mut open: Vec<(usize, String, Vec<String>)> = Vec::new();
+    // Other unguarded routes: (line, the first route, how many more on that line).
+    let mut bare: Vec<(usize, String, usize)> = Vec::new();
     for r in &f.head_parsed.routes {
         if f.base_parsed.routes.iter().any(|b| b.method == r.method && b.path == r.path) {
             continue;
@@ -197,6 +199,7 @@ fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, guards: &[Str
         // annotations (`@app.route`, `@GetMapping`) keep the lines around them.
         let window = match route_call(&lines, i, &r.path) {
             Some(call) => call.to_ascii_lowercase(),
+            None if f.path.ends_with(".swift") => vapor_group(&lines, i).to_ascii_lowercase(),
             None => lines[i.saturating_sub(3)..(i + 2).min(lines.len())].join("\n").to_ascii_lowercase(),
         };
         // A router- or group-level guard (`.use(auth)`, gin `.Group("/x", Auth())`), or a
@@ -210,9 +213,11 @@ fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, guards: &[Str
             let laravel_group = (low.contains("->group(") || low.contains("::group(")) && enclosing;
             // Ruby blocks: Devise `authenticate :user do`, Sinatra `namespace '/admin' do`.
             let block = (t.trim_end().ends_with(" do") || t.contains(" do |")) && enclosing;
-            (low.contains(".use(") || low.contains(".group(") || laravel_group || block || ((t.starts_with('@') || t.starts_with('[')) && enclosing))
+            // http4s: routes inside `AuthedRoutes.of[User, IO] {` receive an authenticated user.
+            let http4s = low.contains("routes.of") && enclosing;
+            (low.contains(".use(") || low.contains(".group(") || laravel_group || block || http4s || ((t.starts_with('@') || t.starts_with('[')) && enclosing))
                 && has_auth(&low)
-        });
+        }) || phoenix_pipeline(&lines, i, guards);
         // Rails: authentication lives in the controller the route names.
         let rails = rails_target(r).and_then(|(ctrl, action)| {
             let text = extra.get(&ctrl)?;
@@ -232,14 +237,19 @@ fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, guards: &[Str
         // An explicit opt-out (`[AllowAnonymous]`, `@PermitAll`) overrides class-level guards.
         let anonymous = ["allowanonymous", "permitall"].iter().any(|w| window.contains(w));
         if anonymous || (!has_auth(&window) && !router_guard) {
-            add(
-                Severity::High,
-                "unauth-route",
-                r.line,
-                format!("New route `{} {}` has no auth/guard/middleware nearby", r.method, r.path),
-                clip(lines[i]),
-            );
+            // Phoenix `resources "/orders", OrderController` declares its routes on one line.
+            match bare.last_mut().filter(|(line, _, _)| *line == r.line) {
+                Some((_, _, more)) => *more += 1,
+                None => bare.push((r.line, format!("{} {}", r.method, r.path), 0)),
+            }
         }
+    }
+    for (line, first, more) in bare {
+        let message = match more {
+            0 => format!("New route `{first}` has no auth/guard/middleware nearby"),
+            n => format!("{} new routes on this line (`{first}` and {n} more) have no auth/guard/middleware nearby", n + 1),
+        };
+        add(Severity::High, "unauth-route", line, message, clip(lines[line - 1]));
     }
     for (line, first, actions) in open {
         let message = match actions.len() {
@@ -248,6 +258,38 @@ fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, guards: &[Str
         };
         add(Severity::High, "unauth-route", line, message, clip(lines[line - 1]));
     }
+}
+
+/// Vapor: a route answers for the builder it is registered on, so the text to judge is the
+/// route's own line plus the line that made that builder
+/// (`let protected = app.grouped(UserAuthenticator())`).
+fn vapor_group(lines: &[&str], i: usize) -> String {
+    let receiver = lines[i].trim_start().split('.').next().unwrap_or("").trim();
+    let made = lines[..i].iter().rev().find(|l| {
+        let t = l.trim_start();
+        t.strip_prefix("let ").or_else(|| t.strip_prefix("var ")).is_some_and(|r| r.split(['=', ':', ' ']).next() == Some(receiver))
+    });
+    format!("{}\n{}", lines[i], made.copied().unwrap_or(""))
+}
+
+/// Phoenix: a route is guarded by a `pipe_through` naming an authentication plug, in its own
+/// `scope` block or one around it (never one in a neighbouring scope).
+fn phoenix_pipeline(lines: &[&str], i: usize, guards: &[String]) -> bool {
+    let depth = |l: &str| l.len() - l.trim_start().len();
+    let mut level = depth(lines[i]);
+    for above in lines[..i].iter().rev() {
+        let t = above.trim_start();
+        let d = depth(above);
+        if t.is_empty() || d > level {
+            continue;
+        }
+        if t.starts_with("pipe_through") && has_auth(&t.to_ascii_lowercase(), guards) {
+            return true;
+        }
+        // The line that opens the enclosing block: carry on among its siblings.
+        level = d;
+    }
+    false
 }
 
 pub const RAILS_APP_CONTROLLER: &str = "app/controllers/application_controller.rb";
@@ -645,7 +687,10 @@ fn shell_exec(low: &str) -> bool {
 /// string, PHP `"…" . $x` concatenation, C# `$"…{x}"`.
 fn templated(lang: Lang, line: &str) -> bool {
     match lang {
-        Lang::Kt => dollar_in_string(line),
+        Lang::Kt | Lang::Scala => dollar_in_string(line),
+        // Dart interpolates in single-quoted strings too.
+        Lang::Dart => dollar_in_string(line) || dollar_in_string(&line.replace('\'', "\"")),
+        Lang::Swift => line.contains("\\("),
         Lang::Php => dollar_in_string(line) || ["\" . $", "' . $", "\".$", "'.$", " . \"", " . '"].iter().any(|p| line.contains(p)),
         Lang::Cs => line.contains("$\"") || line.contains("$@\""),
         _ => false,
@@ -697,6 +742,26 @@ fn lang_shell_exec(lang: Lang, line: &str, low: &str) -> bool {
             let called = ["system(", "exec(", "spawn(", "io.popen(", "open3.capture2(", "open3.capture3(", "open3.popen3(", "%x("];
             called.iter().any(|n| args(n).into_iter().any(|a| a.contains("#{"))) || backticks(line, "#{")
         }
+        // `System.cmd("sh", ["-c", cmd])`, `System.shell("ls #{dir}")`, `:os.cmd(…)`.
+        Lang::Ex => {
+            args("system.cmd(").into_iter().any(|a| shell(a) && a.contains("\"-c\""))
+                || ["system.shell(", ":os.cmd("].iter().any(|n| args(n).into_iter().any(|a| a.contains("#{") || !a.trim_start().starts_with(['"', '\''])))
+        }
+        // `Process.run('sh', ['-c', cmd])`, or `runInShell: true` with a built command.
+        Lang::Dart => {
+            let sh = |a: &str| ["'sh'", "\"sh\"", "'bash'", "\"bash\"", "'/bin/sh'", "\"/bin/sh\""].iter().any(|s| a.contains(s));
+            ["process.run(", "process.start(", "process.runsync("].iter().any(|n| {
+                args(n).into_iter().any(|a| (sh(a) && (a.contains("'-c'") || a.contains("\"-c\""))) || (a.contains("runinshell: true") && dynamic(a)))
+            })
+        }
+        // `s"ls $dir".!`, `Seq("sh", "-c", cmd).!`, `Process(s"…")`, `Runtime.getRuntime.exec(cmd)`.
+        Lang::Scala => {
+            let run = [".!", ".!!", ".lazylines", ".run()"].iter().any(|r| low.contains(r));
+            (run && (dollar_in_string(line) || (shell(low) && low.contains("\"-c\""))))
+                || args("getruntime.exec(").into_iter().chain(args("getruntime().exec(")).any(dynamic)
+        }
+        // `task.arguments = ["-c", command]` for a shell launched through `Process`.
+        Lang::Swift => low.contains("\"-c\"") && (low.contains("arguments") || low.contains("/bin/sh") || low.contains("/bin/bash") || low.contains("/bin/zsh")),
         _ => false,
     }
 }

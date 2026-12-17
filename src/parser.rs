@@ -1,4 +1,5 @@
-//! Line-based lexical parser for TypeScript/JavaScript, Python, Rust and Go.
+//! Line-based lexical parser for TypeScript/JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP,
+//! Ruby, Swift, Dart, Scala and Elixir.
 //!
 //! Reads imports, exported/public symbols (with signature and a body hash) and
 //! HTTP route registrations. It is deliberately not a full AST: it reads
@@ -17,6 +18,10 @@ pub enum Lang {
     Cs,
     Php,
     Rb,
+    Swift,
+    Dart,
+    Scala,
+    Ex,
 }
 
 impl Lang {
@@ -32,6 +37,10 @@ impl Lang {
             "cs" => Some(Lang::Cs),
             "php" => Some(Lang::Php),
             "rb" => Some(Lang::Rb),
+            "swift" => Some(Lang::Swift),
+            "dart" => Some(Lang::Dart),
+            "scala" | "sc" => Some(Lang::Scala),
+            "ex" | "exs" => Some(Lang::Ex),
             _ => None,
         }
     }
@@ -110,16 +119,20 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
         Lang::Py => py_imports(&lines),
         Lang::Rs => rs_imports(&lines),
         Lang::Go => go_imports(&lines),
-        Lang::Java | Lang::Kt => jvm_imports(&lines),
+        Lang::Java | Lang::Kt | Lang::Scala => jvm_imports(&lines),
         Lang::Cs => cs_imports(&lines),
         Lang::Php => php_imports(&lines),
         Lang::Rb => rb_imports(&lines),
+        Lang::Dart => dart_imports(&lines),
+        // Swift files of a module and Elixir modules see each other without naming a file:
+        // `mod::` stands for the declarations of other files that this one names.
+        Lang::Swift | Lang::Ex => vec!["mod::".to_string()],
     };
     // Go files of one package (its directory) use each other without importing.
     if lang == Lang::Go {
         imports.push("pkg::".to_string());
     }
-    let jvm = matches!(lang, Lang::Java | Lang::Kt | Lang::Cs | Lang::Php);
+    let jvm = matches!(lang, Lang::Java | Lang::Kt | Lang::Cs | Lang::Php | Lang::Swift | Lang::Dart | Lang::Scala);
     // Brace depth at the start of each line: class members are declared at depth 1. A C# block
     // `namespace X { ... }` does not count as a level.
     let depths: Vec<i32> = if jvm {
@@ -154,13 +167,17 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
             Lang::Java | Lang::Kt | Lang::Cs => jvm_decl(lang, lines[i], depths[i], &mut impl_ty),
             Lang::Php => php_decl(lines[i], depths[i], &mut impl_ty),
             Lang::Rb => rb_decl(lines[i], &mut rb_scope),
+            Lang::Swift => swift_decl(lines[i], depths[i], &mut impl_ty),
+            Lang::Dart => dart_decl(lines[i], depths[i], &mut impl_ty),
+            Lang::Scala => scala_decl(lines[i], depths[i], &mut impl_ty),
+            Lang::Ex => ex_decl(lines[i], &mut rb_scope),
         };
         let Some((mut kind, name)) = decl else { continue };
         let (mut sig, end) = extent(lang, &lines, i);
         if kind == "const" && (sig.contains("=>") || sig.contains("function")) {
             kind = "fn";
         }
-        if matches!(lang, Lang::Kt | Lang::Cs | Lang::Rb) && matches!(kind, "fn" | "method") {
+        if matches!(lang, Lang::Kt | Lang::Cs | Lang::Rb | Lang::Dart | Lang::Scala) && matches!(kind, "fn" | "method") {
             // An expression body (`fun f(a: Int) = a + 1`, `int F(int a) => a;`) is not part of
             // the signature.
             sig = without_expr_body(&sig).to_string();
@@ -200,17 +217,22 @@ pub fn parse(lang: Lang, path: &str, src: &str) -> Parsed {
             symbols[k].shape = Some(fnv(&masked.iter().map(String::as_str).collect::<Vec<_>>()));
         }
     }
-    let mut routes = if lang == Lang::Rb { rb_routes(&lines) } else { find_routes(&lines) };
-    if jvm {
-        let extra = match lang {
-            Lang::Cs => cs_routes(&lines),
-            Lang::Php => php_routes(&lines),
-            _ => jvm_routes(&lines),
-        };
-        for r in extra {
-            if !routes.contains(&r) {
-                routes.push(r);
-            }
+    let mut routes = match lang {
+        Lang::Rb => rb_routes(&lines),
+        Lang::Ex => ex_routes(&lines),
+        _ => find_routes(&lines),
+    };
+    let extra = match lang {
+        Lang::Cs => cs_routes(&lines),
+        Lang::Php => php_routes(&lines),
+        Lang::Java | Lang::Kt => jvm_routes(&lines),
+        Lang::Scala => scala_routes(&lines),
+        Lang::Swift => swift_routes(&lines),
+        _ => Vec::new(),
+    };
+    for r in extra {
+        if !routes.contains(&r) {
+            routes.push(r);
         }
     }
     // Next.js app router: `app/**/route.ts` exporting GET/POST/... handlers.
@@ -411,12 +433,22 @@ fn params(sig: &str) -> Vec<&str> {
 
 /// The name of one raw parameter: `a: number` → `a`, `int a` → `a`, Go `a int` → `a`.
 fn param_name<'a>(sig: &str, raw: &'a str) -> &'a str {
+    // An Elixir pattern (`%Order{status: s}`, `{:ok, value}`, `[head | tail]`) is shown whole.
+    if sig.starts_with("def") && raw.starts_with(['%', '{', '[', ':', '"']) {
+        return raw;
+    }
     let p = raw.split('=').next().unwrap_or("").trim();
     match p.find(':') {
+        // Swift `amount cents: Int` is called as `amount:`; `_ id: Int` has no label.
+        Some(i) if sig.contains("func ") && p[..i].contains(' ') => {
+            let mut words = p[..i].split_whitespace();
+            words.next().filter(|w| *w != "_").or_else(|| words.next()).unwrap_or("")
+        }
         Some(i) if !p.starts_with('{') => p[..i].trim(),
         _ if p.starts_with('{') => p.split(':').next().unwrap_or(p).trim(),
-        // Go writes `name Type`; Java and C-likes write `Type name`.
-        _ if sig.starts_with("func") => p.split_whitespace().next().unwrap_or(p),
+        // Go writes `name Type`, as do `def` headers (`currency \\ "USD"` in Elixir); Java and
+        // C-likes write `Type name`.
+        _ if sig.starts_with("func") || sig.starts_with("def") => p.split_whitespace().next().unwrap_or(p),
         _ => {
             let w = p.split_whitespace().last().unwrap_or(p);
             // PHP: `int &$a`, `...$rest`.
@@ -432,7 +464,23 @@ pub fn short_params(sig: &str) -> String {
     if !sig[from..].contains('(') {
         return String::new();
     }
-    let names: Vec<&str> = params(sig).into_iter().map(|p| param_name(sig, p)).filter(|p| !p.is_empty()).collect();
+    let names: Vec<String> = params(sig)
+        .into_iter()
+        .map(|p| {
+            // Dart named and optional parameters, `{int discount = 0, required String code}`:
+            // a group of `Type name` entries, shown as `{discount, code}`.
+            let group = p.strip_prefix(['{', '[']).and_then(|r| r.strip_suffix(['}', ']'])).filter(|_| !p.contains(':'));
+            let typed = |part: &&str| part.split('=').next().unwrap_or("").split_whitespace().count() > 1;
+            match group.map(split_top).filter(|parts| parts.iter().any(typed)) {
+                Some(parts) => {
+                    let inner: Vec<&str> = parts.iter().map(|x| param_name(sig, x.trim())).filter(|x| !x.is_empty()).collect();
+                    format!("{}{}{}", &p[..1], inner.join(", "), &p[p.len() - 1..])
+                }
+                None => param_name(sig, p).to_string(),
+            }
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
     format!("({})", names.join(", "))
 }
 
@@ -802,6 +850,260 @@ fn php_decl(line: &str, depth: i32, cls: &mut Option<String>) -> Option<(&'stati
     (!mods.contains(&"private") && !mods.contains(&"protected") && !name.starts_with("__")).then(|| ("method", format!("{owner}.{name}")))
 }
 
+/// Strips leading `@Attribute` / `@attribute(args)` annotations (Swift, Dart, Scala).
+fn without_annotations(mut t: &str) -> Option<&str> {
+    while let Some(r) = t.strip_prefix('@') {
+        let name = ident(r);
+        let mut rest = &r[name.len()..];
+        while let Some(x) = rest.strip_prefix('.') {
+            rest = &x[ident(x).len()..];
+        }
+        if rest.starts_with('(') {
+            rest = &rest[rest.find(')')? + 1..];
+        }
+        t = rest.trim_start();
+    }
+    Some(t)
+}
+
+/// Swift: types (and the type an `extension` extends), top-level functions and constants, and
+/// the functions of the current type as `Type.name`. Everything not `private`/`fileprivate` is
+/// visible to the rest of its module.
+fn swift_decl(line: &str, depth: i32, cls: &mut Option<String>) -> Option<(&'static str, String)> {
+    if depth > 1 {
+        return None;
+    }
+    let mut t = without_annotations(line.trim())?;
+    const MODS: [&str; 19] = [
+        "public", "open", "internal", "fileprivate", "private", "final", "static", "override", "mutating",
+        "nonmutating", "nonisolated", "indirect", "convenience", "required", "lazy", "weak", "dynamic", "distributed",
+        "package",
+    ];
+    let mut private = false;
+    loop {
+        let w = t.split_whitespace().next().unwrap_or("");
+        // `class func` and `class var` are type members; `class Name` is a type.
+        let class_member = w == "class" && (t.starts_with("class func ") || t.starts_with("class var "));
+        if !MODS.contains(&w) && !class_member {
+            break;
+        }
+        private |= matches!(w, "private" | "fileprivate");
+        t = t[w.len()..].trim_start();
+    }
+    const TYPES: [(&str, &str); 6] =
+        [("class ", "class"), ("struct ", "struct"), ("enum ", "enum"), ("protocol ", "protocol"), ("actor ", "actor"), ("extension ", "extension")];
+    if let Some((kind, rest)) = TYPES.iter().find_map(|(p, k)| t.strip_prefix(p).map(|r| (*k, r))) {
+        if depth > 0 {
+            return None;
+        }
+        // `extension Shop.Price: Codable where ...` extends `Price`.
+        let full = rest.trim_start().split(|c: char| c.is_whitespace() || matches!(c, ':' | '{' | '<')).next()?;
+        let name = full.rsplit('.').next()?;
+        if name.is_empty() {
+            return None;
+        }
+        *cls = Some(name.to_string());
+        return (kind != "extension" && !private).then(|| (kind, name.to_string()));
+    }
+    if private {
+        return None;
+    }
+    if let Some(r) = t.strip_prefix("func ") {
+        let name = ident(r.trim_start());
+        if name.is_empty() {
+            return None;
+        }
+        return match (depth, cls.as_deref()) {
+            (0, _) => Some(("fn", name.to_string())),
+            (_, Some(owner)) => Some(("method", format!("{owner}.{name}"))),
+            _ => None,
+        };
+    }
+    if depth > 0 {
+        return None;
+    }
+    let (kind, rest) = if let Some(r) = t.strip_prefix("let ").or_else(|| t.strip_prefix("var ")) {
+        ("const", r)
+    } else {
+        ("type", t.strip_prefix("typealias ")?)
+    };
+    let name = ident(rest.trim_start());
+    (!name.is_empty()).then(|| (kind, name.to_string()))
+}
+
+/// Dart: classes, mixins, enums, named extensions and typedefs; top-level functions and
+/// variables; and the methods of the current type as `Type.name`. A leading underscore makes
+/// a name private to its library.
+fn dart_decl(line: &str, depth: i32, cls: &mut Option<String>) -> Option<(&'static str, String)> {
+    if depth > 1 {
+        return None;
+    }
+    let mut t = without_annotations(line.trim())?;
+    if t.starts_with([':', ')', '.', '?', '}', ']']) {
+        return None;
+    }
+    let public = |name: &str| !name.is_empty() && !name.starts_with('_');
+    if depth == 0 {
+        // `abstract interface class`, `base mixin class`, `final class`, `sealed class`.
+        let mut head = t;
+        while let Some(w) = head.split_whitespace().next().filter(|w| ["abstract", "base", "interface", "final", "sealed"].contains(w)) {
+            head = head[w.len()..].trim_start();
+        }
+        const TYPES: [(&str, &str); 6] =
+            [("mixin class ", "class"), ("class ", "class"), ("mixin ", "mixin"), ("enum ", "enum"), ("extension type ", "extension"), ("extension ", "extension")];
+        if let Some((kind, rest)) = TYPES.iter().find_map(|(p, k)| head.strip_prefix(p).map(|r| (*k, r))) {
+            let name = ident(rest.trim_start());
+            // `extension on String` has no name of its own.
+            if name == "on" && kind == "extension" {
+                *cls = None;
+                return None;
+            }
+            *cls = Some(name.to_string());
+            return public(name).then(|| (kind, name.to_string()));
+        }
+        if let Some(r) = t.strip_prefix("typedef ") {
+            // `typedef Json = Map<..>` and the older `typedef void Callback(int x)`.
+            let head = &r[..r.find(['=', '(']).unwrap_or(r.len())];
+            let name = ident(head.split_whitespace().last()?);
+            return public(name).then(|| ("type", name.to_string()));
+        }
+    }
+    while let Some(w) = t.split_whitespace().next().filter(|w| ["static", "external", "late", "covariant", "abstract"].contains(w)) {
+        t = t[w.len()..].trim_start();
+    }
+    let code = t.split("//").next().unwrap_or(t).trim_end();
+    let before_eq = &code[..code.find('=').unwrap_or(code.len())];
+    let open = before_eq.find('(');
+    if depth == 0 && open.is_none() {
+        // `final price = Price(1);`, `const kLimit = 20;`, `var count;`
+        if !["final ", "const ", "var "].iter().any(|k| code.starts_with(k)) {
+            return None;
+        }
+        let name = ident(before_eq.trim_end().trim_end_matches(';').split_whitespace().last()?);
+        return public(name).then(|| ("const", name.to_string()));
+    }
+    // `ReturnType name(params) {`, `name(params) => expr;`: the word before the parenthesis.
+    let head = &code[..open?];
+    let last = head.split_whitespace().last()?;
+    let name = ident(last);
+    const NOT_NAMES: [&str; 13] = ["if", "for", "while", "switch", "return", "assert", "catch", "super", "this", "Function", "factory", "operator", "await"];
+    if name.len() != last.len() || NOT_NAMES.contains(&name) || head.split_whitespace().any(|w| w == "factory" || w == "operator") {
+        return None;
+    }
+    // Enum values with arguments (`active(1),`) are not methods.
+    if code.ends_with(',') || !public(name) {
+        return None;
+    }
+    match (depth, cls.as_deref()) {
+        (0, _) => Some(("fn", name.to_string())),
+        // A constructor is not a method.
+        (_, Some(owner)) if owner != name => Some(("method", format!("{owner}.{name}"))),
+        _ => None,
+    }
+}
+
+/// Scala (brace syntax): classes, case classes, objects, traits, enums and type aliases;
+/// top-level `def`/`val`; and the `def`s of the current type as `Type.name`.
+fn scala_decl(line: &str, depth: i32, cls: &mut Option<String>) -> Option<(&'static str, String)> {
+    if depth > 1 {
+        return None;
+    }
+    let mut t = without_annotations(line.trim())?;
+    const MODS: [&str; 13] =
+        ["private", "protected", "final", "sealed", "abstract", "implicit", "lazy", "override", "inline", "opaque", "transparent", "open", "infix"];
+    let mut private = false;
+    loop {
+        let w = t.split_whitespace().next().unwrap_or("");
+        // `private[shop]` is visible to the package: not private here.
+        let scoped = w.starts_with("private[") || w.starts_with("protected[");
+        if !MODS.contains(&w) && !scoped {
+            break;
+        }
+        private |= matches!(w, "private" | "protected");
+        t = t[w.len()..].trim_start();
+    }
+    const TYPES: [(&str, &str); 7] = [
+        ("case class ", "class"),
+        ("case object ", "object"),
+        ("class ", "class"),
+        ("object ", "object"),
+        ("trait ", "trait"),
+        ("enum ", "enum"),
+        ("type ", "type"),
+    ];
+    if let Some((kind, rest)) = TYPES.iter().find_map(|(p, k)| t.strip_prefix(p).map(|r| (*k, r))) {
+        let name = ident(rest.trim_start());
+        if depth > 0 || name.is_empty() {
+            return None;
+        }
+        if kind != "type" {
+            *cls = Some(name.to_string());
+        }
+        return (!private).then(|| (kind, name.to_string()));
+    }
+    if private {
+        return None;
+    }
+    if let Some(r) = t.strip_prefix("def ") {
+        let name = ident(r.trim_start());
+        if name.is_empty() {
+            return None;
+        }
+        return match (depth, cls.as_deref()) {
+            (0, _) => Some(("fn", name.to_string())),
+            (_, Some(owner)) => Some(("method", format!("{owner}.{name}"))),
+            _ => None,
+        };
+    }
+    if depth > 0 {
+        return None;
+    }
+    let name = ident(t.strip_prefix("val ").or_else(|| t.strip_prefix("var "))?.trim_start());
+    (!name.is_empty()).then(|| ("const", name.to_string()))
+}
+
+/// Elixir: modules (by their last name: `Shop.Pricing` → `Pricing`), and their public
+/// functions, macros, delegates and guards as `Module.name`. `defp` and friends are private.
+/// Scopes close at the `end` aligned with them, as `mix format` writes it.
+fn ex_decl(line: &str, scope: &mut Vec<RbScope>) -> Option<(&'static str, String)> {
+    let t = line.trim();
+    if t.is_empty() || t.starts_with('#') {
+        return None;
+    }
+    let ind = indent(line);
+    while scope.last().is_some_and(|s| s.indent > ind) {
+        scope.pop();
+    }
+    if t == "end" {
+        if scope.last().is_some_and(|s| s.indent == ind) {
+            scope.pop();
+        }
+        return None;
+    }
+    if let Some(r) = t.strip_prefix("defmodule ") {
+        let full = r.split(|c: char| c.is_whitespace() || c == ',').next()?;
+        let name = full.rsplit('.').next()?.to_string();
+        if !t.contains(", do:") {
+            scope.push(RbScope { indent: ind, name: name.clone(), private: false });
+        }
+        return (!name.is_empty()).then_some(("module", name));
+    }
+    let r = ["def ", "defmacro ", "defdelegate ", "defguard "].iter().find_map(|k| t.strip_prefix(k))?.trim_start();
+    let base = ident(r);
+    if base.is_empty() || base == "unquote" {
+        return None;
+    }
+    // `valid?`, `save!`.
+    let name = match r[base.len()..].chars().next() {
+        Some(c @ ('?' | '!')) => format!("{base}{c}"),
+        _ => base.to_string(),
+    };
+    match scope.last() {
+        Some(s) => Some(("fn", format!("{}.{name}", s.name))),
+        None => Some(("fn", name)),
+    }
+}
+
 /// An open Ruby `class`/`module`: its indentation, name, and whether a bare `private` or
 /// `protected` has been seen in it.
 struct RbScope {
@@ -925,7 +1227,7 @@ impl Lex {
                     self.block = true;
                     i += 1;
                 }
-                b'#' if matches!(lang, Lang::Py | Lang::Rb) => break,
+                b'#' if matches!(lang, Lang::Py | Lang::Rb | Lang::Ex) => break,
                 // PHP: `#` comments, but `#[Attribute]` is code.
                 b'#' if lang == Lang::Php && next != Some(b'[') => break,
                 b'`' if matches!(lang, Lang::Ts | Lang::Go) => self.tmpl = true,
@@ -970,7 +1272,7 @@ fn extent(lang: Lang, lines: &[&str], i: usize) -> (String, usize) {
     let mut par = 0i32;
     let last = lines.len().min(i + 5000) - 1;
 
-    if lang == Lang::Rb {
+    if matches!(lang, Lang::Rb | Lang::Ex) {
         // The header runs to the end of its parameter list; the body to the aligned `end`.
         let mut head_end = i;
         for (j, line) in lines.iter().enumerate().take(last + 1).skip(i) {
@@ -984,9 +1286,24 @@ fn extent(lang: Lang, lines: &[&str], i: usize) -> (String, usize) {
             }
             sig.push(' ');
         }
+        let ind = indent(lines[i]);
+        if lang == Lang::Ex {
+            // `def f(x), do: x` (the `do:` may sit on the next lines), or `def f(x) do … end`.
+            let keyword = sig.contains(", do:") || sig.trim_end().ends_with(',');
+            let head = sig.split(", do:").next().unwrap_or(&sig).trim_end().trim_end_matches(',');
+            let head = head.strip_suffix(" do").unwrap_or(head).to_string();
+            let block = lines[head_end].trim_end().ends_with(" do") || lines[head_end].trim() == "do";
+            let end = if block {
+                (head_end + 1..=last).find(|&j| indent(lines[j]) == ind && lines[j].trim() == "end").unwrap_or(last)
+            } else if keyword {
+                (head_end + 1..=last).take_while(|&j| indent(lines[j]) > ind && !lines[j].trim().is_empty()).last().unwrap_or(head_end)
+            } else {
+                head_end
+            };
+            return (norm(&head), end);
+        }
         let sig = sig.trim_end().trim_end_matches("; end").trim_end_matches(";end").to_string();
         let one_line = lines[i].trim_end().ends_with(" end") || without_expr_body(&sig).len() < sig.len();
-        let ind = indent(lines[i]);
         let end = if one_line {
             head_end
         } else {
@@ -1235,7 +1552,17 @@ fn jvm_imports(lines: &[&str]) -> Vec<String> {
         } else if let Some(r) = t.strip_prefix("import ") {
             let r = r.strip_prefix("static ").unwrap_or(r);
             let spec = r.split(" as ").next().unwrap_or(r).trim().trim_end_matches(';').trim();
-            if !spec.is_empty() {
+            // Scala: `a.b.{C, D => E}` names several members, `a.b._` the whole package.
+            if let Some((pkg, list)) = spec.split_once(".{") {
+                for item in list.trim_end_matches('}').split(',') {
+                    let name = item.split("=>").next().unwrap_or(item).trim();
+                    if !name.is_empty() {
+                        out.push(format!("{pkg}.{}", if name == "_" { "*" } else { name }));
+                    }
+                }
+            } else if let Some(pkg) = spec.strip_suffix("._") {
+                out.push(format!("{pkg}.*"));
+            } else if !spec.is_empty() {
                 out.push(spec.to_string());
             }
         }
@@ -1243,6 +1570,23 @@ fn jvm_imports(lines: &[&str]) -> Vec<String> {
     if !out.iter().any(|i| i.starts_with("pkg::")) {
         out.push("pkg::".to_string());
     }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Dart `import`, `export` and `part` URIs, except the SDK's `dart:` libraries.
+fn dart_imports(lines: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = lines
+        .iter()
+        .filter_map(|l| {
+            let t = l.trim_start();
+            let r = ["import ", "export ", "part "].iter().find_map(|k| t.strip_prefix(k))?.trim_start();
+            let q = r.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+            let spec = &r[1..1 + r[1..].find(q)?];
+            (!spec.starts_with("dart:")).then(|| spec.to_string())
+        })
+        .collect();
     out.sort();
     out.dedup();
     out
@@ -1653,6 +1997,133 @@ fn rb_plural(name: &str) -> String {
     }
 }
 
+/// Phoenix and Plug routers: `get "/orders", OrderController, :index`, `live`, `forward`,
+/// `resources "/orders", OrderController` (with `only:`/`except:`), inside `scope "/api" do`.
+fn ex_routes(lines: &[&str]) -> Vec<Route> {
+    let mut scopes: Vec<(usize, String)> = Vec::new();
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let ind = indent(line);
+        while scopes.last().is_some_and(|(p, _)| *p >= ind) {
+            scopes.pop();
+        }
+        let word = ident(t);
+        let rest = t[word.len()..].trim_start().trim_start_matches('(').trim_start();
+        let string = |s: &str| s.strip_prefix('"').and_then(|r| r.find('"').map(|e| r[..e].to_string()));
+        let opens = t.ends_with(" do");
+        if word == "scope" && opens {
+            let seg = string(rest).or_else(|| string(rest.split("path: ").nth(1)?)).unwrap_or_default();
+            scopes.push((ind, seg));
+            continue;
+        }
+        let Some(path) = string(rest).filter(|p| p.starts_with('/')) else { continue };
+        let url = |tail: &str| {
+            let parts: Vec<&str> = scopes.iter().map(|(_, p)| p.trim_matches('/')).chain([tail.trim_matches('/')]).filter(|p| !p.is_empty()).collect();
+            format!("/{}", parts.join("/"))
+        };
+        let mut add = |method: &str, tail: &str| out.push(Route { method: method.to_string(), path: url(tail), line: i + 1, handler: String::new() });
+        match word {
+            "resources" => {
+                let list = |key: &str| -> Option<Vec<&str>> {
+                    let v = rest.split(key).nth(1)?.trim_start();
+                    let end = if v.starts_with('[') { v.find(']') } else { v.find(',') }.unwrap_or(v.len());
+                    Some(v[..end].split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty() && *w != "do").collect())
+                };
+                let (only, except) = (list("only: "), list("except: "));
+                let actions = [("index", "GET", ""), ("create", "POST", ""), ("new", "GET", "new"), ("edit", "GET", ":id/edit"), ("show", "GET", ":id"), ("update", "PATCH", ":id"), ("delete", "DELETE", ":id")];
+                for (action, method, tail) in actions {
+                    if only.as_ref().is_none_or(|o| o.contains(&action)) && !except.as_ref().is_some_and(|e| e.contains(&action)) {
+                        add(method, &format!("{path}/{tail}"));
+                    }
+                }
+                if opens {
+                    scopes.push((ind, format!("{path}/:id")));
+                }
+            }
+            "live" => add("GET", &path),
+            "forward" | "match" => add("ANY", &path),
+            w if VERBS.contains(&w) => add(&w.to_ascii_uppercase(), &path),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// http4s: `case GET -> Root / "orders" / IntVar(id) =>`.
+fn scala_routes(lines: &[&str]) -> Vec<Route> {
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let Some(r) = line.trim_start().strip_prefix("case ") else { continue };
+        let verb = ident(r);
+        if verb.is_empty() || verb != verb.to_ascii_uppercase() || !VERBS.contains(&verb.to_ascii_lowercase().as_str()) {
+            continue;
+        }
+        let Some(rest) = r[verb.len()..].trim_start().strip_prefix("->") else { continue };
+        // Up to the arrow, an `as user` binding or a `:? Query(q)` matcher.
+        let pattern = ["=>", " as ", ":?", " if "].iter().fold(rest, |p, cut| p.split(cut).next().unwrap_or(p));
+        let segs: Vec<String> = pattern
+            .split('/')
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "Root")
+            .map(|s| match s.strip_prefix('"').and_then(|x| x.strip_suffix('"')) {
+                Some(text) => text.to_string(),
+                // `IntVar(id)`, `UUIDVar(id)` or a bare `id`.
+                None => format!(":{}", ident(s.rsplit('(').next().unwrap_or(s))),
+            })
+            .collect();
+        out.push(Route { method: verb.to_string(), path: format!("/{}", segs.join("/")), line: i + 1, handler: String::new() });
+    }
+    out
+}
+
+/// Vapor: `app.get("orders", ":id") { req in`, `routes.post("orders", use: create)`,
+/// `app.on(.POST, "orders")`. Path components are separate string arguments.
+fn swift_routes(lines: &[&str]) -> Vec<Route> {
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim_end();
+        // A route takes a closure or a `use:` handler.
+        if !(t.contains('{') || t.contains("use:")) {
+            continue;
+        }
+        for (k, _) in t.match_indices('.') {
+            let word = ident(&t[k + 1..]);
+            let Some(mut args) = t[k + 1 + word.len()..].strip_prefix('(') else { continue };
+            let method = if VERBS.contains(&word) {
+                word.to_ascii_uppercase()
+            } else if word == "on" {
+                // `.on(.POST, "orders")`
+                let Some(v) = args.trim_start().strip_prefix('.') else { continue };
+                let verb = ident(v);
+                args = v[verb.len()..].trim_start().trim_start_matches(',');
+                verb.to_string()
+            } else {
+                continue;
+            };
+            if !VERBS.contains(&method.to_ascii_lowercase().as_str()) || CLIENTS.contains(&receiver(&t[..k]).to_ascii_lowercase().as_str()) {
+                continue;
+            }
+            let mut segs = Vec::new();
+            while let Some(r) = args.trim_start().strip_prefix('"') {
+                let Some(end) = r.find('"') else { break };
+                segs.push(r[..end].trim_matches('/'));
+                args = r[end + 1..].trim_start().trim_start_matches(',');
+            }
+            // A URL is a client call, not a route.
+            if segs.iter().any(|s| s.contains("://")) {
+                continue;
+            }
+            out.push(Route { method, path: format!("/{}", segs.join("/")), line: i + 1, handler: String::new() });
+            break;
+        }
+    }
+    out
+}
+
 fn receiver(before: &str) -> &str {
     let start = before
         .char_indices()
@@ -1853,6 +2324,166 @@ mod tests {
             got,
             ["GET /posts/:id posts#show", "POST /posts/:post_id/comments comments#create", "POST /posts/:id/publish posts#publish", "GET /posts/stats posts#stats", "GET /profile profiles#show", "PATCH /profile profiles#update"]
         );
+    }
+
+    #[test]
+    fn swift() {
+        let src = "import Vapor\n@testable import App\n\n@MainActor\npublic final class OrderService: Service {\n    private let repo: Repo\n\n\
+            public init(repo: Repo) {\n        self.repo = repo\n    }\n\n    @discardableResult\n    public func refund(_ id: Int, amount cents: Int = 0,\n\
+            reason: String) async throws -> Bool {\n        let x = { (a: Int) in a }\n        return true\n    }\n\n    static func make() -> OrderService { fatalError() }\n\
+            class func shared() -> OrderService { fatalError() }\n    private func hidden() {}\n    fileprivate func alsoHidden() {}\n}\n\n\
+            extension OrderService {\n    func cancel(id: Int) {}\n}\n\nprotocol Service {}\nenum Status { case open, closed }\nprivate struct Secret {}\n\
+            func formatMoney(_ cents: Int) -> String { \"\" }\nlet limit = 20\ntypealias ID = Int\n\n\
+            func routes(_ app: Application) throws {\n    app.get(\"orders\", \":id\") { req in\n        \"ok\"\n    }\n    app.post(\"orders\", use: create)\n\
+            app.on(.DELETE, \"orders\", \":id\") { req in \"gone\" }\n    let res = try await client.get(\"https://example.com\") { req in }\n}\n";
+        let p = parse(Lang::Swift, "Sources/App/OrderService.swift", src);
+        assert_eq!(p.imports, vec!["mod::"]);
+        assert_eq!(
+            names(&p),
+            vec!["OrderService", "OrderService.refund", "OrderService.make", "OrderService.shared", "OrderService.cancel", "Service", "Status", "formatMoney", "limit", "ID", "routes"]
+        );
+        assert_eq!(p.symbols[1].sig, "public func refund(_ id: Int, amount cents: Int = 0, reason: String) async throws -> Bool");
+        assert_eq!(short_params(&p.symbols[1].sig), "(id, amount, reason)");
+        let routes: Vec<(&str, &str, usize)> = p.routes.iter().map(|r| (r.method.as_str(), r.path.as_str(), r.line)).collect();
+        assert_eq!(routes, vec![("GET", "/orders/:id", 37), ("POST", "/orders", 40), ("DELETE", "/orders/:id", 41)]);
+    }
+
+    #[test]
+    fn dart() {
+        let src = "import 'dart:async';\nimport 'package:shop/src/price.dart' show Price;\nimport \"../util/money.dart\" as money;\nexport 'src/cart.dart';\npart 'order.g.dart';\n\n\
+            @immutable\nabstract class OrderService extends Base<Order> implements Service {\n  final Repo _repo;\n  static const int limit = 20;\n\n\
+            OrderService(this._repo);\n  OrderService.empty() : _repo = Repo();\n  factory OrderService.of(Repo r) => OrderService(r);\n\n\
+            @override\n  Future<List<Order>> list(int page, {int size = 20, required String sort}) async {\n    if (page < 0) {\n      return [];\n    }\n    return _repo.list(page);\n  }\n\n\
+            int get count => 1;\n  static OrderService create() => OrderService(Repo());\n  bool operator ==(Object other) => true;\n  void _hidden() {}\n  Map<String, int> totals(\n    int a,\n    int b,\n  ) =>\n      {};\n}\n\n\
+            mixin Logging on Base {}\nenum Status { open, closed }\nextension MoneyText on int {\n  String asMoney() => '';\n}\nextension on String {\n  int size() => 0;\n}\n\
+            typedef Json = Map<String, dynamic>;\ntypedef void Callback(int x);\nfinal defaultPrice = Price(1);\nconst kLimit = 20;\nint _private() => 1;\n\
+            Future<void> main(List<String> args) async {\n  final app = Router();\n  app.get('/orders/<id>', handler);\n}\nString formatMoney(int cents, [String currency = 'USD']) => '';\n";
+        let p = parse(Lang::Dart, "lib/order_service.dart", src);
+        assert_eq!(p.imports, vec!["../util/money.dart", "order.g.dart", "package:shop/src/price.dart", "src/cart.dart"]);
+        assert_eq!(
+            names(&p),
+            vec![
+                "OrderService", "OrderService.list", "OrderService.create", "OrderService.totals", "Logging", "Status", "MoneyText", "MoneyText.asMoney", "Json", "Callback",
+                "defaultPrice", "kLimit", "main", "formatMoney"
+            ]
+        );
+        assert_eq!(p.symbols[1].sig, "Future<List<Order>> list(int page, {int size = 20, required String sort}) async");
+        assert_eq!(short_params(&p.symbols[1].sig), "(page, {size, sort})");
+        assert_eq!(short_params(&p.symbols[3].sig), "(a, b)");
+        assert_eq!(short_params(&p.symbols[13].sig), "(cents, [currency])");
+        assert_eq!(p.routes, vec![Route { method: "GET".into(), path: "/orders/<id>".into(), line: 50, handler: String::new() }]);
+    }
+
+    #[test]
+    fn scala() {
+        let src = "package com.shop.orders\n\nimport com.shop.pricing.{Money, PriceCalculator => Calc}\nimport com.shop.util._\nimport scala.concurrent.Future\n\n\
+            @Singleton\nfinal case class Order(id: Int, total: Money)\n\nsealed trait Status\ncase object Open extends Status\n\n\
+            class OrderService @Inject() (repo: Repo)(implicit ec: ExecutionContext) extends Service {\n  private val cache = Map.empty[Int, Order]\n\n\
+            def refund(id: Int, cents: Int = 0)(implicit user: User): Future[Boolean] = {\n    val f = (a: Int) => a\n    Future.successful(true)\n  }\n\n\
+            override def find(id: Int): Option[Order] = cache.get(id)\n  private def hidden(): Unit = ()\n  private[orders] def packageWide(): Unit = ()\n  protected def forSubclasses(): Unit = ()\n}\n\n\
+            object OrderService {\n  type Id = Int\n  def apply(repo: Repo): OrderService = new OrderService(repo)\n}\n\n\
+            object Routes {\n  val routes = HttpRoutes.of[IO] {\n    case GET -> Root / \"orders\" / IntVar(id) => Ok()\n    case req @ POST -> Root / \"orders\" => Ok()\n    case DELETE -> Root / \"orders\" / id :? Force(f) => Ok()\n  }\n}\n";
+        let p = parse(Lang::Scala, "src/main/scala/com/shop/orders/OrderService.scala", src);
+        assert_eq!(p.imports, vec!["com.shop.pricing.Money", "com.shop.pricing.PriceCalculator", "com.shop.util.*", "pkg::com.shop.orders", "scala.concurrent.Future"]);
+        assert_eq!(
+            names(&p),
+            vec![
+                "Order", "Status", "Open", "OrderService", "OrderService.refund", "OrderService.find", "OrderService.packageWide", "OrderService", "OrderService.apply", "Routes"
+            ]
+        );
+        assert_eq!(p.symbols[4].sig, "def refund(id: Int, cents: Int = 0)(implicit user: User): Future[Boolean]");
+        assert_eq!(short_params(&p.symbols[4].sig), "(id, cents)");
+        assert_eq!(p.symbols[5].sig, "override def find(id: Int): Option[Order]");
+        let routes: Vec<(&str, &str, usize)> = p.routes.iter().map(|r| (r.method.as_str(), r.path.as_str(), r.line)).collect();
+        assert_eq!(routes, vec![("GET", "/orders/:id", 34), ("DELETE", "/orders/:id", 36)]);
+    }
+
+    #[test]
+    fn elixir() {
+        // Indentation closes Elixir scopes, so the source is written line by line.
+        let src = [
+            "defmodule Shop.Orders do",
+            "  @moduledoc \"\"\"",
+            "  Orders.",
+            "  \"\"\"",
+            "  alias Shop.{Pricing, Repo}",
+            "  import Ecto.Query, only: [from: 2]",
+            "",
+            "  @spec refund(integer, keyword) :: :ok",
+            "  def refund(id, opts \\\\ []) do",
+            "    case id do",
+            "      0 -> :error",
+            "      _ -> :ok",
+            "    end",
+            "  end",
+            "",
+            "  def paid?(%Order{status: status}), do: status == :paid",
+            "",
+            "  def total(order),",
+            "    do: Pricing.total(order.cents)",
+            "",
+            "  def save!(order) when is_map(order) do",
+            "    order",
+            "  end",
+            "",
+            "  defp hidden(x), do: x",
+            "  defmacro traced(do: block), do: block",
+            "  defdelegate get(id), to: Repo",
+            "  defguard is_id(x) when is_integer(x)",
+            "",
+            "  defmodule Line do",
+            "    defstruct [:sku]",
+            "    def sku(line), do: line.sku",
+            "  end",
+            "",
+            "  def after_nested(x), do: x # not Line's",
+            "end",
+            "",
+            "defmodule ShopWeb.Router do",
+            "  scope \"/api\", ShopWeb do",
+            "    pipe_through :api",
+            "",
+            "    get \"/orders/:id\", OrderController, :show",
+            "    resources \"/carts\", CartController, except: [:new, :edit, :delete] do",
+            "      post \"/items\", ItemController, :create",
+            "    end",
+            "    live \"/dashboard\", DashboardLive",
+            "  end",
+            "",
+            "  forward \"/health\", HealthPlug",
+            "end",
+        ]
+        .join("\n");
+        let p = parse(Lang::Ex, "lib/shop/orders.ex", &src);
+        assert_eq!(p.imports, vec!["mod::"]);
+        assert_eq!(
+            names(&p),
+            vec![
+                "Orders", "Orders.refund", "Orders.paid?", "Orders.total", "Orders.save!", "Orders.traced", "Orders.get", "Orders.is_id", "Line", "Line.sku", "Orders.after_nested",
+                "Router"
+            ]
+        );
+        assert_eq!(p.symbols[1].sig, "def refund(id, opts \\\\ [])");
+        assert_eq!(short_params(&p.symbols[1].sig), "(id, opts)");
+        assert_eq!(short_params(&p.symbols[2].sig), "(%Order{status: status})");
+        assert_eq!(p.symbols[3].sig, "def total(order)");
+        assert_eq!(p.symbols[4].sig, "def save!(order) when is_map(order)");
+        let routes: Vec<(&str, &str, usize)> = p.routes.iter().map(|r| (r.method.as_str(), r.path.as_str(), r.line)).collect();
+        assert_eq!(
+            routes,
+            vec![
+                ("GET", "/api/orders/:id", 42),
+                ("GET", "/api/carts", 43),
+                ("POST", "/api/carts", 43),
+                ("GET", "/api/carts/:id", 43),
+                ("PATCH", "/api/carts/:id", 43),
+                ("POST", "/api/carts/:id/items", 44),
+                ("GET", "/api/dashboard", 46),
+                ("ANY", "/health", 49),
+            ]
+        );
+        let plug = parse(Lang::Ex, "lib/api.ex", "defmodule Api do\n  use Plug.Router\n\n  get \"/hello\" do\n    send_resp(conn, 200, \"hi\")\n  end\nend\n");
+        assert_eq!(plug.routes, vec![Route { method: "GET".into(), path: "/hello".into(), line: 4, handler: String::new() }]);
     }
 
     #[test]

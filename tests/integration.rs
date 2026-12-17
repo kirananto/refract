@@ -1277,3 +1277,184 @@ fn comments_inside_route_calls_are_not_code() {
     assert!(issue(&b, "unauth-route", "src/api.ts:11 New route GET /open"), "a comment is not a guard: {b}");
     assert!(!b.contains("GET /docs"), "a real guard before a comment still counts: {b}");
 }
+
+/// What `--format agent` says about the last commit of `r`.
+fn last_commit_brief(r: &Repo) -> String {
+    r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"])
+}
+
+/// Swift: files of a module name each other's types without importing; Vapor routes.
+#[test]
+fn swift_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("swift");
+    let calc = |sig: &str| format!("import Foundation\n\npublic struct PriceCalculator {{\n    public func total({sig}) -> Int {{\n        return cents\n    }}\n\n    private func round(_ value: Int) -> Int {{\n        return value\n    }}\n}}\n\nfunc formatMoney(_ cents: Int) -> String {{\n    return \"total\"\n}}\n");
+    let routes = |more: &str| format!("import Vapor\n\nfunc routes(_ app: Application) throws {{\n    let protected = app.grouped(UserAuthenticator())\n    protected.get(\"orders\", \":id\") {{ req in\n        return \"ok\"\n    }}\n{more}}}\n");
+    r.write("Package.swift", "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(name: \"App\")\n");
+    r.write("Sources/App/PriceCalculator.swift", &calc("cents: Int"));
+    r.write("Sources/App/Checkout.swift", "struct Checkout {\n    let calculator = PriceCalculator()\n\n    func pay(cents: Int) -> Int {\n        return calculator.total(cents: cents)\n    }\n}\n");
+    r.write("Sources/App/Banner.swift", "struct Banner {\n    let title: String\n}\n");
+    r.write("Sources/App/routes.swift", &routes(""));
+    r.write("Tests/AppTests/PriceCalculatorTests.swift", "import XCTest\n@testable import App\n\nfinal class PriceCalculatorTests: XCTestCase {\n    func testTotal() {\n        XCTAssertEqual(PriceCalculator().total(cents: 100), 100)\n    }\n}\n");
+    r.commit("base");
+    r.write("Sources/App/PriceCalculator.swift", &calc("cents: Int, currency: String"));
+    r.write(
+        "Sources/App/routes.swift",
+        &routes("    protected.delete(\"orders\", \":id\") { req in\n        return \"gone\"\n    }\n    app.post(\"admin\", \"refund\") { req in\n        let task = Process()\n        task.arguments = [\"-c\", \"refund \\(req.id)\"]\n        return \"done\"\n    }\n"),
+    );
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    assert!(
+        issue(&b, "breaking-change", "PriceCalculator.total signature changed (cents) → (cents, currency) but 2 callers not updated: Sources/App/Checkout.swift:5, Tests/AppTests/PriceCalculatorTests.swift:6"),
+        "{b}"
+    );
+    assert!(b.contains("M Sources/App/PriceCalculator.swift [core] !PriceCalculator.total(cents)->(cents, currency) | 2 dependents"), "private members and untouched functions stay out: {b}");
+    assert!(b.contains("tests: PriceCalculatorTests.swift") && !b.contains("Banner.swift"), "{b}");
+    assert!(issue(&b, "unauth-route", "Sources/App/routes.swift:11 New route POST /admin/refund"), "{b}");
+    assert!(!b.contains("DELETE /orders/:id"), "the route on the authenticated group is guarded: {b}");
+    assert!(issue(&b, "dangerous-sink", "Sources/App/routes.swift:13 Shell command built dynamically"), "{b}");
+}
+
+/// Dart: `package:` and relative imports, methods and top-level functions, shelf_router routes.
+#[test]
+fn dart_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("dart");
+    let price = |total: &str, money: &str| format!("class Price {{\n  final int cents;\n  const Price(this.cents);\n\n  int total({total}) {{\n    return cents * quantity;\n  }}\n\n  int _round(int v) => v;\n}}\n\nString formatMoney({money}) => 'total';\n");
+    let server = |more: &str| format!("import 'package:shelf_router/shelf_router.dart';\nimport 'package:shop/cart.dart';\n\nRouter build() {{\n  final router = Router();\n  router.get('/health', authenticated(health));\n{more}  return router;\n}}\n");
+    r.write("pubspec.yaml", "name: shop\nenvironment:\n  sdk: ^3.0.0\n");
+    r.write("lib/src/price.dart", &price("int quantity", "int cents"));
+    r.write("lib/cart.dart", "import 'package:shop/src/price.dart';\n\nint cartTotal(Price p) {\n  return p.total(2);\n}\n");
+    r.write("lib/src/label.dart", "import 'price.dart';\n\nString label(int c) => formatMoney(c);\n");
+    r.write("lib/src/other.dart", "int unrelated() => 1;\n");
+    r.write("bin/server.dart", &server(""));
+    r.write("test/price_test.dart", "import 'package:shop/src/price.dart';\nimport 'package:test/test.dart';\n\nvoid main() {\n  test('sums', () {\n    expect(const Price(100).total(2), 200);\n  });\n}\n");
+    r.commit("base");
+    r.write("lib/src/price.dart", &price("int quantity, {int discount = 0}", "int cents, String currency"));
+    r.write(
+        "bin/server.dart",
+        &server("  router.get('/orders', authenticated(listOrders));\n  router.post('/admin/refund', (Request request) async {\n    await Process.run('sh', ['-c', 'refund $id']);\n    return Response.ok('done');\n  });\n"),
+    );
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    assert!(
+        issue(&b, "breaking-change", "Price.total signature changed (quantity) → (quantity, {discount}) but 2 callers not updated: lib/cart.dart:4, test/price_test.dart:6"),
+        "through `package:shop/`: {b}"
+    );
+    assert!(issue(&b, "breaking-change", "formatMoney signature changed (cents) → (cents, currency) but 1 caller not updated: lib/src/label.dart:3"), "through a relative import: {b}");
+    assert!(b.contains("M lib/src/price.dart [core] !Price.total(quantity)->(quantity, {discount}) !formatMoney(cents)->(cents, currency) | 4 dependents"), "{b}");
+    assert!(b.contains("tests: price_test.dart") && !b.contains("other.dart") && !b.contains("_round"), "{b}");
+    assert!(issue(&b, "unauth-route", "bin/server.dart:8 New route POST /admin/refund"), "{b}");
+    assert!(!b.contains("GET /orders"), "wrapped in an auth handler: {b}");
+    assert!(issue(&b, "dangerous-sink", "bin/server.dart:9 Shell command built dynamically"), "{b}");
+}
+
+/// Scala: imports with braces, same-package use without an import, http4s routes.
+#[test]
+fn scala_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("scala");
+    let calc = |sig: &str| format!("package com.shop.pricing\n\nobject PriceCalculator {{\n  def total({sig}): Int = {{\n    cents\n  }}\n\n  private def round(v: Int): Int = v\n}}\n\ncase class Money(cents: Int)\n");
+    let routes = |open: &str, secured: &str| {
+        format!("package com.shop.api\n\nimport org.http4s._\nimport org.http4s.dsl.io._\n\nobject Routes {{\n  val open: HttpRoutes[IO] = HttpRoutes.of[IO] {{\n    case GET -> Root / \"health\" => Ok(\"ok\")\n{open}  }}\n\n  val secured: AuthedRoutes[User, IO] = AuthedRoutes.of[User, IO] {{\n    case GET -> Root / \"orders\" / IntVar(id) as user => Ok(\"one\")\n{secured}  }}\n}}\n")
+    };
+    r.write("build.sbt", "name := \"shop\"\n");
+    r.write("src/main/scala/com/shop/pricing/PriceCalculator.scala", &calc("cents: Int"));
+    r.write("src/main/scala/com/shop/orders/OrderService.scala", "package com.shop.orders\n\nimport com.shop.pricing.{Money, PriceCalculator}\n\nclass OrderService {\n  def pay(cents: Int): Int = PriceCalculator.total(cents)\n}\n");
+    r.write("src/main/scala/com/shop/pricing/Discounts.scala", "package com.shop.pricing\n\nobject Discounts {\n  def apply(cents: Int): Int = PriceCalculator.total(cents) - 1\n}\n");
+    r.write("src/main/scala/com/shop/web/Banner.scala", "package com.shop.web\n\ncase class Banner(title: String)\n");
+    r.write("src/main/scala/com/shop/api/Routes.scala", &routes("", ""));
+    r.write("src/test/scala/com/shop/pricing/PriceCalculatorSpec.scala", "package com.shop.pricing\n\nclass PriceCalculatorSpec extends munit.FunSuite {\n  test(\"sums\") {\n    assertEquals(PriceCalculator.total(100), 100)\n  }\n}\n");
+    r.commit("base");
+    r.write("src/main/scala/com/shop/pricing/PriceCalculator.scala", &calc("cents: Int, currency: String"));
+    r.write(
+        "src/main/scala/com/shop/api/Routes.scala",
+        &routes("    case POST -> Root / \"admin\" / \"refund\" => Ok(s\"refund $id\".!!)\n", "    case DELETE -> Root / \"orders\" / IntVar(id) as user => Ok(\"gone\")\n"),
+    );
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    let dir = "src/main/scala/com/shop";
+    assert!(
+        issue(&b, "breaking-change", &format!("PriceCalculator.total signature changed (cents) → (cents, currency) but 3 callers not updated: {dir}/orders/OrderService.scala:6, {dir}/pricing/Discounts.scala:4, src/test/scala/com/shop/pricing/PriceCalculatorSpec.scala:5")),
+        "{b}"
+    );
+    assert!(b.contains(&format!("M {dir}/pricing/PriceCalculator.scala [core] !PriceCalculator.total(cents)->(cents, currency) | 3 dependents")), "{b}");
+    assert!(b.contains("tests: PriceCalculatorSpec.scala") && !b.contains("Banner.scala"), "{b}");
+    assert!(issue(&b, "unauth-route", &format!("{dir}/api/Routes.scala:9 New route POST /admin/refund")), "{b}");
+    assert!(!b.contains("DELETE /orders/:id"), "routes of AuthedRoutes.of are guarded: {b}");
+    assert!(issue(&b, "dangerous-sink", &format!("{dir}/api/Routes.scala:9 Shell command built dynamically")), "{b}");
+}
+
+/// Elixir: modules reached by alias or by full name, `defp` private, Phoenix routes guarded by
+/// the `pipe_through` of their own scope.
+#[test]
+fn elixir_projects_get_callers_routes_and_test_hints() {
+    let r = Repo::new("elixir");
+    let pricing = |args: &str| format!("defmodule Shop.Pricing do\n  @moduledoc \"Prices.\"\n\n  def total({args}) do\n    cents\n  end\n\n  def free?(cents), do: cents == 0\n\n  defp round(v), do: v\nend\n");
+    let router = |guarded: &str, open: &str| {
+        format!("defmodule ShopWeb.Router do\n  use ShopWeb, :router\n\n  pipeline :browser do\n    plug :accepts, [\"html\"]\n  end\n\n  scope \"/\", ShopWeb do\n    pipe_through [:browser, :require_authenticated_user]\n\n    get \"/settings\", SettingsController, :edit\n{guarded}  end\n\n  scope \"/\", ShopWeb do\n    pipe_through :browser\n\n    get \"/\", PageController, :home\n{open}  end\nend\n")
+    };
+    r.write("mix.exs", "defmodule Shop.MixProject do\n  use Mix.Project\nend\n");
+    r.write("lib/shop/pricing.ex", &pricing("cents"));
+    r.write("lib/shop/checkout.ex", "defmodule Shop.Checkout do\n  alias Shop.Pricing\n\n  def pay(cents) do\n    Pricing.total(cents)\n  end\nend\n");
+    r.write("lib/shop/report.ex", "defmodule Shop.Report do\n  def line(cents), do: Shop.Pricing.total(cents)\nend\n");
+    r.write("lib/shop/banner.ex", "defmodule Shop.Banner do\n  def title, do: \"hello\"\nend\n");
+    r.write("lib/shop_web/router.ex", &router("", ""));
+    r.write("test/shop/pricing_test.exs", "defmodule Shop.PricingTest do\n  use ExUnit.Case\n  alias Shop.Pricing\n\n  test \"sums\" do\n    assert Pricing.total(100) == 100\n  end\nend\n");
+    r.commit("base");
+    r.write("lib/shop/pricing.ex", &pricing("cents, currency"));
+    r.write(
+        "lib/shop_web/router.ex",
+        &router(
+            "    resources \"/orders\", OrderController, only: [:index, :show]\n",
+            "    post \"/admin/refund\", AdminController, :refund\n    resources \"/exports\", ExportController, only: [:index, :create]\n",
+        ),
+    );
+    r.write("lib/shop/banner.ex", "defmodule Shop.Banner do\n  def title, do: \"hello\"\n\n  def render(path) do\n    System.cmd(\"sh\", [\"-c\", \"convert #{path} out.png\"])\n  end\nend\n");
+    r.commit("change");
+    let b = last_commit_brief(&r);
+    assert!(
+        issue(&b, "breaking-change", "Pricing.total signature changed (cents) → (cents, currency) but 3 callers not updated: lib/shop/checkout.ex:5, lib/shop/report.ex:2, test/shop/pricing_test.exs:6"),
+        "{b}"
+    );
+    assert!(b.contains("M lib/shop/pricing.ex [core] !Pricing.total(cents)->(cents, currency) | 3 dependents"), "{b}");
+    assert!(b.contains("tests: pricing_test.exs") && !b.contains("round"), "{b}");
+    assert!(issue(&b, "unauth-route", "lib/shop_web/router.ex:19 New route POST /admin/refund"), "{b}");
+    assert!(issue(&b, "unauth-route", "lib/shop_web/router.ex:20 2 new routes on this line (GET /exports and 1 more) have no auth/guard/middleware nearby"), "{b}");
+    assert!(!issue(&b, "unauth-route", "router.ex:12"), "resources under pipe_through :require_authenticated_user are guarded: {b}");
+    assert!(issue(&b, "dangerous-sink", "lib/shop/banner.ex:5 Shell command built dynamically"), "{b}");
+}
+
+/// SQL and shell calls in each newer language's own idiom; literals and bound parameters pass.
+#[test]
+fn dangerous_calls_in_swift_dart_scala_and_elixir() {
+    let r = Repo::new("newer-sinks");
+    for f in ["Sources/App/Tools.swift", "lib/tools.dart", "src/main/scala/app/Tools.scala", "lib/app/tools.ex"] {
+        r.write(f, "\n");
+    }
+    r.commit("base");
+    r.write(
+        "Sources/App/Tools.swift",
+        "struct Tools {\n    func a(db: Database, id: String) throws {\n        try db.execute(\"select * from users where id = \\(id)\")\n        try db.execute(\"select * from users where id = ?\", [id])\n        let task = Process()\n        task.arguments = [\"-c\", \"convert \" + id]\n        task.arguments = [\"--version\"]\n    }\n}\n",
+    );
+    r.write(
+        "lib/tools.dart",
+        "Future<void> a(Database db, String id, String dir) async {\n  await db.rawQuery('select * from users where id = $id');\n  await db.rawQuery('select * from users where id = ?', [id]);\n  await Process.run('sh', ['-c', 'ls $dir']);\n  await Process.run('ls', ['-la']);\n  await Process.run(command, [], runInShell: true);\n}\n",
+    );
+    r.write(
+        "src/main/scala/app/Tools.scala",
+        "package app\n\nimport scala.sys.process._\n\nobject Tools {\n  def a(db: Db, id: String, dir: String): Unit = {\n    db.query(s\"select * from users where id = $id\")\n    db.query(\"select * from users where id = ?\", id)\n    s\"ls $dir\".!!\n    \"uptime\".!!\n    Seq(\"sh\", \"-c\", dir).!\n    Runtime.getRuntime.exec(dir)\n  }\n}\n",
+    );
+    r.write(
+        "lib/app/tools.ex",
+        "defmodule App.Tools do\n  def a(id, dir) do\n    Repo.query(\"select * from users where id = #{id}\")\n    Repo.query(\"select * from users where id = $1\", [id])\n    System.shell(\"ls #{dir}\")\n    System.cmd(\"ls\", [\"-la\"])\n    System.cmd(\"sh\", [\"-c\", dir])\n    :os.cmd(dir)\n  end\nend\n",
+    );
+    r.commit("sinks");
+    let b = last_commit_brief(&r);
+    for at in [
+        "Tools.swift:3", "Tools.swift:6", "tools.dart:2", "tools.dart:4", "tools.dart:6", "Tools.scala:7", "Tools.scala:9", "Tools.scala:11", "Tools.scala:12", "tools.ex:3",
+        "tools.ex:5", "tools.ex:7", "tools.ex:8",
+    ] {
+        assert!(issue(&b, "dangerous-sink", at), "{at} should be flagged: {b}");
+    }
+    for at in ["Tools.swift:4", "Tools.swift:7", "tools.dart:3", "tools.dart:5", "Tools.scala:8", "Tools.scala:10", "tools.ex:4", "tools.ex:6"] {
+        assert!(!issue(&b, "dangerous-sink", at), "{at} is a literal or a bound parameter: {b}");
+    }
+}

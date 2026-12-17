@@ -103,7 +103,7 @@ radius and diagram (GitHub Markdown + Mermaid, animated SVG, agent text brief, H
 | --- | --- |
 | `src/main.rs` | Arg parsing, orchestration |
 | `src/git.rs` | `git` invocations: base detection, diff, file contents |
-| `src/parser.rs` | Line-based lexical parser for TS/JS, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby: imports + exported symbols |
+| `src/parser.rs` | Line-based lexical parser for TS/JS, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, Dart, Scala, Elixir: imports + exported symbols + routes |
 | `src/graph.rs` | Repo walk, reverse-import map, blast radius, cycles, layer classification |
 | `src/report.rs` | Orchestration: diff → file changes → graph → findings → `Report` |
 | `src/checks.rs` | Security / regression findings and the overall risk score |
@@ -125,7 +125,7 @@ A change is not done until the places that describe it agree:
   update the README's examples.
 - **New language, framework, check or flag:** update the README tables and
   lists, the `HELP` text in `src/main.rs`, the site's languages section and
-  any count the site states (9 languages, 20 frameworks, 17 secret formats).
+  any count the site states (13 languages, 25 frameworks, 17 secret formats).
 - **New measurement:** the token and timing numbers in the README and on the
   site must be the same and must come from a real run. Never estimate them.
 - **Roadmap item shipped:** move it to "Shipped" in `ROADMAP.md`.
@@ -179,11 +179,14 @@ Rules:
   by line. Keep it that way unless a test shows a real miss.
 - "Callers" means files that import the changed module and mention the symbol
   by name.
-- Cycle detection skips Rust, Java, Kotlin, C#, PHP and Ruby (module/class cycles are legal).
+- Cycle detection covers TS/JS, Python and Go only (module/class cycles are legal elsewhere).
 - Go files of one package (a directory) need no import: a `pkg::` edge goes to each sibling
   file whose exported declarations the file names. Those edges never count as cycles.
 - Java/Kotlin packages map to directories; same-package classes need no import,
   so `pkg::` edges come from the file naming a sibling class or declaration.
+- Swift and Elixir need no file import: a `mod::` edge goes to each file of the language whose
+  top-level declarations (Swift) or modules (Elixir) the file names. Scala resolves like Java.
+- Dart `package:` URIs resolve through the `name` of each `pubspec.yaml` to that package's `lib/`.
 - C# `using`/`ns::` edges go to parsed files declaring that namespace whose
   types the importer names (namespaces are not paths).
 - Changed files inside a `SKIP_DIRS` directory (`node_modules`, `vendor`, `dist`, …) are

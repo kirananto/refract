@@ -16,7 +16,8 @@
 </p>
 
 `refract` is a single Rust binary with **zero dependencies** (only `std`). It shells out to `git`, parses
-TypeScript/JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP and Ruby, builds a repo-wide import graph (following
+TypeScript/JavaScript, Python, Rust, Go, Java, Kotlin, C#, PHP, Ruby, Swift, Dart, Scala and Elixir, builds a repo-wide
+import graph (following
 tsconfig `paths` aliases, monorepo package names and their `exports` maps), and projects the diff into:
 
 | Format | For |
@@ -217,13 +218,17 @@ resolved the way that language's build resolves them, so a changed file leads to
 | C# | Namespaces (files declaring the namespace whose types the importer names) | ASP.NET controllers and minimal APIs |
 | PHP | Composer PSR-4 roots | Laravel, Symfony |
 | Ruby | `require_relative`, `require` from `lib/`, Rails/Zeitwerk autoloading | Rails, Sinatra |
+| Swift | The module's other files, by the types and functions a file names | Vapor |
+| Dart | Relative paths and `package:` URIs (through `pubspec.yaml`), `export` and `part` | shelf_router |
+| Scala | Packages mapped to directories, `{A, B}` and `_` imports | http4s |
+| Elixir | Module names (`alias`, `import` or the full name) | Phoenix, Plug.Router |
 
 The [website](https://kirananto.github.io/refract/#languages) walks through one import per language.
 
 ## What it checks
 
 **Security**
-- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS, Spring, JAX-RS, Ktor, Javalin, ASP.NET controllers and minimal APIs, Laravel, Symfony, Rails, Sinatra) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session`/`@Secured`/`@RolesAllowed`/`[Authorize]` in the route's own registration call (`router.get('/x', requireAuth, h)`), nearby for decorators and annotations, on the class, or on the router/group (`.use(auth)`, `.Group("/x", Auth())`, Laravel `Route::middleware('auth')->group(...)`, Devise `authenticate :user do`). Rails routes count as guarded when their controller (or `ApplicationController`) has an authentication `before_action` not skipped for that action; `[AllowAnonymous]`/`@PermitAll` overrides a class-level guard
+- New routes (Express, Fastify, Next.js, Flask, FastAPI, actix, axum, gin, chi, net/http, NestJS, Spring, JAX-RS, Ktor, Javalin, ASP.NET controllers and minimal APIs, Laravel, Symfony, Rails, Sinatra, Vapor, shelf_router, http4s, Phoenix, Plug.Router) with no `auth`/`guard`/`protect`/`require…`/`middleware`/`jwt`/`session`/`@Secured`/`@RolesAllowed`/`[Authorize]` in the route's own registration call (`router.get('/x', requireAuth, h)`), nearby for decorators and annotations, on the class, or on the router/group (`.use(auth)`, `.Group("/x", Auth())`, Laravel `Route::middleware('auth')->group(...)`, Devise `authenticate :user do`, a Vapor `grouped(...)` builder, http4s `AuthedRoutes.of`, a Phoenix `pipe_through` in the route's `scope`). Rails routes count as guarded when their controller (or `ApplicationController`) has an authentication `before_action` not skipped for that action; `[AllowAnonymous]`/`@PermitAll` overrides a class-level guard
 - Hardcoded secrets: AWS keys, private key headers, provider tokens (GitHub, GitLab, Slack, Stripe live,
   OpenAI, Anthropic, Google, npm, SendGrid), JWTs, database/queue URLs with an embedded password,
   bearer tokens, high-entropy values assigned to secret-like names. UUIDs, git SHAs, placeholders, lockfiles and test fixtures are ignored, and evidence is masked.
@@ -313,7 +318,8 @@ before it reaches GitHub's size limit. Add `--sarif` to also upload the findings
 - The parser is lexical rather than a full AST: it reads declarations at the start of a line and
   counts brackets. A "caller" is a file that imports the changed module and names the symbol.
   A module whose name is only digits (`0.js`) is not searched for.
-- Cycle detection skips Rust, Java, Kotlin, C#, PHP and Ruby, where modules and classes may reference each other.
+- Cycle detection covers TypeScript/JavaScript, Python and Go. In the other languages modules and
+  classes may reference each other.
 - C# namespaces are not paths: a `using` links to the files declaring that namespace whose types the
   importer names, among the files refract reached from the change.
 - PHP classes resolve through composer.json PSR-4 roots, or else by matching the namespace's
@@ -324,7 +330,16 @@ before it reaches GitHub's size limit. Add `--sarif` to also upload the findings
   nesting and `namespace`); `shallow:`, `concerns` and a custom `path:` are not followed.
 - Java/Kotlin packages are matched to directories (`com/shop/api`), the usual layout. Same-package
   classes count as dependencies when the file names them. Go files of one package are linked the
-  same way, by the exported declarations they name.
+  same way, by the exported declarations they name. Scala follows the Java rules and reads the
+  brace syntax; Scala 3's indentation-only syntax, Play's `conf/routes` file and Akka HTTP
+  directives are not read.
+- Swift needs no import inside a module, so a Swift file depends on the files whose top-level
+  types and functions it names, and Elixir files link through the modules they name. A Swift
+  member is public unless marked `private` or `fileprivate`. Vapor routes are judged by the group
+  they are registered on (`app.grouped(UserAuthenticator())`); Phoenix routes by the
+  `pipe_through` of their own `scope`.
+- Dart `package:` imports resolve through the `name` in each `pubspec.yaml`; names starting with
+  an underscore are private. Constructors, getters and setters are not listed as symbols.
 
 ## Development
 
