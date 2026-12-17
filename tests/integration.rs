@@ -1004,3 +1004,22 @@ fn dangerous_calls_in_java_kotlin_csharp_php_and_ruby() {
         assert!(!issue(&b, "dangerous-sink", at), "{at} is a literal or a bound parameter: {b}");
     }
 }
+
+/// The headline counts every file the change reaches; the map draws the direct importers.
+/// Whatever is not drawn is stated, so the two always add up.
+#[test]
+fn impact_map_accounts_for_every_dependent_in_the_headline() {
+    let r = Repo::new("indirect");
+    r.write("src/price.ts", "export function price(n: number): number {\n  return n;\n}\n");
+    r.write("src/cart.ts", "import { price } from './price';\nexport function cart(n: number): number {\n  return price(n);\n}\n");
+    r.write("src/checkout.ts", "import { cart } from './cart';\nexport function checkout(n: number): number {\n  return cart(n);\n}\n");
+    r.commit("base");
+    r.write("src/price.ts", "export function price(n: number): number {\n  return n * 2;\n}\n");
+    r.commit("change");
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "github-md"]);
+    assert!(md.contains("2 other files depend on them"), "{md}");
+    assert!(md.contains("<b>cart.ts</b>") && !md.contains("<b>checkout.ts</b>"), "only the direct importer is drawn: {md}");
+    assert!(md.contains("dmore[\"+1 file more\"]"), "the indirect dependent is accounted for: {md}");
+    let svg = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "svg"]);
+    assert!(svg.contains("+1 file more"), "{svg}");
+}

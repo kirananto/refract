@@ -147,7 +147,6 @@ pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
     // Broken dependents first, then the most connected.
     let mut deps: Vec<(&str, Vec<(usize, Vec<String>, bool)>)> = per_dep.into_iter().collect();
     deps.sort_by_key(|(path, links)| (!links.iter().any(|l| l.2), std::cmp::Reverse(links.len()), *path));
-    let hidden_dependents = deps.len().saturating_sub(max_dependents);
     deps.truncate(max_dependents);
 
     let mut dependents = Vec::new();
@@ -162,6 +161,10 @@ pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
         }
         dependents.push(Dependent { path: path.to_string(), uses, broken });
     }
+    // Everything the change reaches that is not drawn: dependents past the limit, files that
+    // import only through another dependent, and importers of cards past the limit. Drawn plus
+    // hidden always equals the count in the headline.
+    let hidden_dependents = r.blast.len().saturating_sub(dependents.len());
     View { cards, dependents, links, inner, hidden_cards, hidden_dependents }
 }
 
