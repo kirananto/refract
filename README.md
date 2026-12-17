@@ -54,7 +54,7 @@ Measured on 16 real merge commits from two private repositories (3 to 25 files e
 | refract brief | 9,678 (**−83%**) |
 
 That excludes the caller lookups the brief also saves. On a tiny PR the brief can be *larger* than the
-diff (the test fixture's is ~840 vs ~640 tokens), because it adds the caller and issue facts. The same
+diff (the test fixture's is ~866 vs ~640 tokens), because it adds the caller and issue facts. The same
 16 runs take about 4 seconds in total, roughly a quarter of a second per pull request.
 
 ```
