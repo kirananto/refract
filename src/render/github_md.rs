@@ -27,6 +27,9 @@ pub fn render(r: &Report) -> String {
         plural(r.files.len(), "file", "files"),
         depend(r.blast.len(), "other file", "them"),
     );
+    if let Some(v) = super::vendored_note(r) {
+        let _ = writeln!(o, "_Also in this change: {v}._\n");
+    }
     if r.files.is_empty() {
         o.push_str("No changes.\n");
         return o;

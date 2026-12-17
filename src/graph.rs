@@ -16,6 +16,26 @@ pub fn skipped(path: &str) -> bool {
     path.split('/').any(|s| SKIP_DIRS.contains(&s))
 }
 
+/// For a file inside a vendored or generated directory: the path of that directory
+/// (`web/node_modules`). Such files are counted, never read.
+pub fn vendored_dir(path: &str) -> Option<&str> {
+    let (dirs, _) = path.rsplit_once('/')?;
+    let mut end = 0;
+    for seg in dirs.split('/') {
+        end += seg.len();
+        if SKIP_DIRS.contains(&seg) {
+            return Some(&path[..end]);
+        }
+        end += 1;
+    }
+    None
+}
+
+/// Pathspecs that keep those directories out of a `git diff` or `git grep`.
+pub fn vendored_excludes() -> Vec<String> {
+    SKIP_DIRS.iter().map(|d| format!(":(exclude,glob)**/{d}/**")).collect()
+}
+
 /// A UTF-8 text file under 1 MiB, or `None`.
 pub fn read_text(path: &Path) -> Option<String> {
     if fs::metadata(path).ok()?.len() > MAX_FILE_BYTES {
@@ -129,19 +149,24 @@ impl Graph {
         }
         let mut reached: BTreeSet<String> = frontier.iter().cloned().collect();
         let mut pending: BTreeSet<String> = BTreeSet::new();
+        // Names already searched for: every file mentioning one is parsed or was ruled out.
+        let mut searched: BTreeSet<(&[&str], String)> = BTreeSet::new();
         while !frontier.is_empty() {
             // One search per language family, so a TS module name does not pull in Kotlin files.
             let mut by_specs: BTreeMap<&[&str], BTreeSet<String>> = BTreeMap::new();
             for p in &frontier {
                 let Some(lang) = Lang::of(p) else { continue };
-                let tokens = by_specs.entry(importer_specs(lang)).or_default();
-                tokens.extend(module_token(p));
+                let specs = importer_specs(lang);
+                let mut tokens: Vec<String> = module_token(p).into_iter().collect();
                 // Rails code names the constant (`PriceCalculator`), not the file.
                 tokens.extend(rb_constant(p));
                 // Other workspace packages import it by package name (`@acme/ui`).
                 if lang == Lang::Ts {
                     tokens.extend(g.ws.package_of(p).map(String::from));
                 }
+                // A package's files share one name (`pricing`), as do the files of a directory
+                // module: search for it once.
+                by_specs.entry(specs).or_default().extend(tokens.into_iter().filter(|t| searched.insert((specs, t.clone()))));
             }
             let needles: Vec<&str> = by_specs.values().flatten().map(String::as_str).collect();
             // Go files of the same package need no import (and no search): every file in the
@@ -151,9 +176,16 @@ impl Graph {
                 let prefix = if d.is_empty() { String::new() } else { format!("{d}/") };
                 g.paths.range(prefix.clone()..).take_while(move |p| p.starts_with(&prefix)).filter(|p| p.ends_with(".go") && parent(p) == *d).cloned()
             });
-            let hits: Vec<String> = by_specs
-                .iter()
-                .flat_map(|(specs, tokens)| git::grep_files(root, source, &tokens.iter().map(String::as_str).collect::<Vec<_>>(), specs))
+            // The families are searched side by side: a round costs one search, not one each.
+            let found: Vec<String> = std::thread::scope(|s| {
+                let searches: Vec<_> = by_specs
+                    .iter()
+                    .map(|(specs, tokens)| s.spawn(move || git::grep_files(root, source, &tokens.iter().map(String::as_str).collect::<Vec<_>>(), specs)))
+                    .collect();
+                searches.into_iter().flat_map(|h| h.join().expect("git thread")).collect()
+            });
+            let hits: Vec<String> = found
+                .into_iter()
                 .chain(siblings)
                 .filter(|p| g.paths.contains(p) && !g.nodes.contains_key(p))
                 .collect::<BTreeSet<_>>()
@@ -580,12 +612,15 @@ fn module_token(path: &str) -> Option<String> {
     let dir_name = parent(path).rsplit('/').next().filter(|d| !d.is_empty());
     // Kotlin importers name the package (`import a.util.slugify`), not the file.
     let by_dir = file.ends_with(".go") || file.ends_with(".kt") || matches!(stem, "index" | "__init__" | "mod" | "lib" | "main");
-    match (by_dir, dir_name) {
+    let token = match (by_dir, dir_name) {
         (true, Some(d)) => Some(d.to_string()),
         // Root-level Rust crate files are reached through `crate::`.
         (true, None) if file.ends_with(".rs") => Some("crate".to_string()),
         _ => (!stem.is_empty()).then(|| stem.to_string()),
-    }
+    };
+    // A name like `0` (chunked or generated output: `0.js`, `1.js`) is in nearly every file:
+    // searching for it would pull in the whole repository.
+    token.filter(|t| !t.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The constant Zeitwerk expects a Ruby file to define: `price_calculator.rb` → `PriceCalculator`.
@@ -761,5 +796,30 @@ pub fn classify(path: &str, parsed: &Parsed) -> Layer {
         Layer::Api
     } else {
         Layer::Core
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn module_tokens() {
+        assert_eq!(module_token("src/pricing.ts").as_deref(), Some("pricing"));
+        assert_eq!(module_token("src/cart/index.ts").as_deref(), Some("cart"));
+        assert_eq!(module_token("pricing/total.go").as_deref(), Some("pricing"));
+        assert_eq!(module_token("src/v2.ts").as_deref(), Some("v2"));
+        assert_eq!(module_token("third_party/chunks/0.js"), None, "numeric names match everything");
+        assert_eq!(module_token("third_party/1234/index.js"), None);
+    }
+
+    #[test]
+    fn vendored_directories() {
+        assert_eq!(vendored_dir("node_modules/pkg/a.js"), Some("node_modules"));
+        assert_eq!(vendored_dir("web/node_modules/pkg/a.js"), Some("web/node_modules"));
+        assert_eq!(vendored_dir("a/b/dist/main.js"), Some("a/b/dist"));
+        assert_eq!(vendored_dir("scripts/build"), None, "a file, not a directory");
+        assert_eq!(vendored_dir("src/vendor.ts"), None);
+        assert_eq!(vendored_dir("src/distribution/a.ts"), None);
     }
 }

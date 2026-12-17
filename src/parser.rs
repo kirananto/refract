@@ -892,15 +892,17 @@ struct Lex {
 }
 
 impl Lex {
+    /// Works on bytes: every character it tests is ASCII, and an ASCII byte never occurs inside
+    /// a multi-byte UTF-8 character, so other bytes are copied or skipped as they are.
     fn code(&mut self, lang: Lang, line: &str) -> String {
-        let cs: Vec<char> = line.chars().collect();
-        let mut out = String::with_capacity(line.len());
+        let cs = line.as_bytes();
+        let mut out: Vec<u8> = Vec::with_capacity(cs.len());
         let mut i = 0;
         while i < cs.len() {
             let c = cs[i];
             let next = cs.get(i + 1).copied();
             if self.block {
-                if c == '*' && next == Some('/') {
+                if c == b'*' && next == Some(b'/') {
                     self.block = false;
                     i += 1;
                 }
@@ -908,48 +910,55 @@ impl Lex {
                 continue;
             }
             if self.tmpl {
-                if c == '\\' {
+                if c == b'\\' {
                     i += 1;
-                } else if c == '`' {
+                } else if c == b'`' {
                     self.tmpl = false;
-                    out.push_str("``");
+                    out.extend_from_slice(b"``");
                 }
                 i += 1;
                 continue;
             }
             match c {
-                '/' if lang != Lang::Py && next == Some('/') => break,
-                '/' if lang != Lang::Py && next == Some('*') => {
+                b'/' if lang != Lang::Py && next == Some(b'/') => break,
+                b'/' if lang != Lang::Py && next == Some(b'*') => {
                     self.block = true;
                     i += 1;
                 }
-                '#' if matches!(lang, Lang::Py | Lang::Rb) => break,
+                b'#' if matches!(lang, Lang::Py | Lang::Rb) => break,
                 // PHP: `#` comments, but `#[Attribute]` is code.
-                '#' if lang == Lang::Php && next != Some('[') => break,
-                '`' if matches!(lang, Lang::Ts | Lang::Go) => self.tmpl = true,
+                b'#' if lang == Lang::Php && next != Some(b'[') => break,
+                b'`' if matches!(lang, Lang::Ts | Lang::Go) => self.tmpl = true,
                 // Rust: a quote is a lifetime unless it closes a one-char literal.
-                '\'' if lang == Lang::Rs => {
-                    if cs.get(i + 2) == Some(&'\'') {
-                        i += 2;
+                b'\'' if lang == Lang::Rs => {
+                    let width = match next {
+                        Some(b) if b >= 0xF0 => 4,
+                        Some(b) if b >= 0xE0 => 3,
+                        Some(b) if b >= 0xC0 => 2,
+                        _ => 1,
+                    };
+                    if cs.get(i + 1 + width) == Some(&b'\'') {
+                        i += 1 + width;
                     } else {
                         out.push(c);
                     }
                 }
-                '"' | '\'' => {
+                b'"' | b'\'' => {
                     i += 1;
                     while i < cs.len() && cs[i] != c {
-                        if cs[i] == '\\' {
+                        if cs[i] == b'\\' {
                             i += 1;
                         }
                         i += 1;
                     }
-                    out.push_str("\"\"");
+                    out.extend_from_slice(b"\"\"");
                 }
                 _ => out.push(c),
             }
             i += 1;
         }
-        out
+        // Only whole ASCII-delimited runs were dropped, so this is still UTF-8.
+        String::from_utf8(out).unwrap_or_default()
     }
 }
 
@@ -1844,6 +1853,17 @@ mod tests {
             got,
             ["GET /posts/:id posts#show", "POST /posts/:post_id/comments comments#create", "POST /posts/:id/publish posts#publish", "GET /posts/stats posts#stats", "GET /profile profiles#show", "PATCH /profile profiles#update"]
         );
+    }
+
+    #[test]
+    fn lexer_strips_strings_and_comments_around_non_ascii_text() {
+        let code = |lang, lines: &[&str]| {
+            let mut lex = Lex::default();
+            lines.iter().map(|l| lex.code(lang, l)).collect::<Vec<_>>()
+        };
+        assert_eq!(code(Lang::Ts, &["let s = 'é{'; f(\"ünï}\"); // çomment {", "`tmpl ${é} {", "still` + '漢' /* ü { */ x"]), ["let s = \"\"; f(\"\"); ", "", "`` + \"\"  x"]);
+        assert_eq!(code(Lang::Rs, &["let c = '√'; let l: &'a str = \"\\\"q{\"; let e = '😀';"]), ["let c = ; let l: &'a str = \"\"; let e = ;"]);
+        assert_eq!(code(Lang::Py, &["x = 'né' # çomment 'x"]), ["x = \"\" "]);
     }
 
     #[test]

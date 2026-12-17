@@ -443,6 +443,19 @@ fn vendored_and_generated_files_do_not_seed_the_graph() {
     assert!(!b.contains("circular-import"), "{b}");
     assert!(b.contains("0 unchanged dependents"), "{b}");
     assert!(!b.lines().any(|l| l.contains("node_modules/pkg/a.js") && l.contains("dependent")), "{b}");
+    // They are counted, never read or listed.
+    assert!(b.contains("\n1 files +1/-1 | ") && b.contains("\nalso: 3 vendored or generated files not read (dist/ 1, node_modules/ 2)\n"), "{b}");
+    assert!(!b.contains("pkg/a.js") && !b.contains("dist/main.js"), "{b}");
+    let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(md.contains("1 file changed (+1 −1)") && md.contains("_Also in this change: 3 vendored or generated files not read (dist/ 1, node_modules/ 2)._"), "{md}");
+    let svg = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "svg"]);
+    assert!(svg.contains(" · 3 vendored files not read</text>"), "{svg}");
+    // A file that only shares a name with such a directory is ordinary.
+    r.write("scripts/build", "#!/bin/sh\necho build\n");
+    r.write("src/vendor.ts", "export const vendor = 1;\n");
+    r.commit("lookalikes");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(b.contains("\n2 files +3/-0 | ") && !b.contains("vendored"), "{b}");
 }
 
 #[test]
@@ -795,6 +808,11 @@ fn budget_shrinks_the_brief_and_says_what_was_cut() {
     let issues = |b: &str| b.lines().filter(|l| l.starts_with('#')).count();
     let budgeted = |n: &str| r.ok(&[&args[..], &["--budget", n]].concat());
     assert_eq!(budgeted("100000"), full, "a brief that fits is unchanged");
+    // The size is an estimate, so the brief is kept 10% under the budget.
+    let size = full.len() / 4;
+    assert_eq!(budgeted(&(size * 12 / 10).to_string()), full, "well under the budget");
+    let near = budgeted(&(size * 105 / 100).to_string());
+    assert!(near.len() < full.len() && near.contains("; cut: diff"), "within 10% of the budget is cut: {near}");
 
     let fit = budgeted("600");
     assert!(fit.len() / 4 <= 600 && fit.len() < full.len(), "{} tokens: {fit}", fit.len() / 4);
@@ -1233,4 +1251,22 @@ fn exports_maps_and_tsconfig_references_resolve() {
             "{symbol} → {caller}: {b}"
         );
     }
+}
+
+/// A `//` comment inside a route registration is not code: an apostrophe in it does not hide
+/// the call's closing parenthesis, and a guard word in it does not guard the route.
+#[test]
+fn comments_inside_route_calls_are_not_code() {
+    let r = Repo::new("route-comments");
+    r.write("src/api.ts", "import { Router } from 'express';\nimport { requireAuth } from './auth';\nexport const router = Router();\n\nrouter.get('/me', requireAuth, (req, res) => res.json({}));\n");
+    r.commit("base");
+    r.write(
+        "src/api.ts",
+        "import { Router } from 'express';\nimport { requireAuth } from './auth';\nexport const router = Router();\n\nrouter.get('/me', requireAuth, (req, res) => res.json({}));\nrouter.post('/export', // don't cache this one\n  (req, res) => {\n    res.json({ ok: true });\n  },\n);\nrouter.get('/open', // TODO: add auth\n  (req, res) => res.json({}),\n);\nrouter.get('/docs', requireAuth, // see https://example.com/it's-fine\n  (req, res) => res.json({}),\n);\n",
+    );
+    r.commit("routes");
+    let b = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "agent"]);
+    assert!(issue(&b, "unauth-route", "src/api.ts:6 New route POST /export"), "the guarded route above must not vouch for it: {b}");
+    assert!(issue(&b, "unauth-route", "src/api.ts:11 New route GET /open"), "a comment is not a guard: {b}");
+    assert!(!b.contains("GET /docs"), "a real guard before a comment still counts: {b}");
 }

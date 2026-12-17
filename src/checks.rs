@@ -307,40 +307,48 @@ fn route_call(lines: &[&str], i: usize, path: &str) -> Option<String> {
         return None;
     }
     let open = l[..q].trim_end().strip_suffix('(').map(str::len)?;
-    // Find the call's closing parenthesis, skipping string literals, across lines.
+    // Find the call's closing parenthesis, skipping string literals and `//` comments, across
+    // lines. Comments are left out of the result: `// TODO: add auth` is not a guard.
     let mut text = String::new();
     let mut depth = 0i32;
     let mut in_str: Option<char> = None;
     for (j, line) in lines.iter().enumerate().skip(i) {
         let start = if j == i { open } else { 0 };
-        let mut chars = line[start..].chars();
-        while let Some(c) = chars.next() {
+        // Only template literals span lines.
+        in_str = in_str.filter(|q| *q == '`');
+        let (mut end, mut closed) = (line.len(), false);
+        let mut chars = line[start..].char_indices().peekable();
+        while let Some((k, c)) = chars.next() {
             match (in_str, c) {
                 (Some(_), '\\') => {
                     chars.next();
                 }
                 (Some(qc), c) if c == qc => in_str = None,
                 (Some(_), _) => {}
+                (None, '/') if chars.peek().is_some_and(|(_, n)| *n == '/') => {
+                    end = start + k;
+                    break;
+                }
                 (None, '\'' | '"' | '`') => in_str = Some(c),
-                (None, '(') => depth += 1,
-                (None, ')') => {
+                (None, '(') if !closed => depth += 1,
+                (None, ')') if !closed => {
                     depth -= 1;
-                    if depth == 0 {
-                        // The whole line: chained calls after the parenthesis count too.
-                        text.push_str(line);
-                        // `.RequireAuthorization()`, PHP `->middleware('auth')`.
-                        let chained = lines[j + 1..].iter().take_while(|n| n.trim_start().starts_with(['.', '-']));
-                        for n in chained {
-                            text.push('\n');
-                            text.push_str(n);
-                        }
-                        return Some(text);
-                    }
+                    closed = depth == 0;
                 }
                 _ => {}
             }
         }
-        text.push_str(line);
+        // The whole line: chained calls after the parenthesis count too.
+        text.push_str(&line[..end]);
+        if closed {
+            // `.RequireAuthorization()`, PHP `->middleware('auth')`.
+            let chained = lines[j + 1..].iter().take_while(|n| n.trim_start().starts_with(['.', '-']));
+            for n in chained {
+                text.push('\n');
+                text.push_str(n);
+            }
+            return Some(text);
+        }
         text.push('\n');
         if j > i + 200 {
             break;

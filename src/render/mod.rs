@@ -218,6 +218,20 @@ pub fn change_words(d: &SymbolDelta) -> String {
     }
 }
 
+/// `60000 vendored or generated files not read (node_modules/ 59800, dist/ 200)`: the changed
+/// files refract counted without opening, or `None` when there are none.
+pub fn vendored_note(r: &Report) -> Option<String> {
+    let total: usize = r.vendored.values().sum();
+    if total == 0 {
+        return None;
+    }
+    let mut dirs: Vec<String> = r.vendored.iter().take(3).map(|(d, n)| format!("{d}/ {n}")).collect();
+    if r.vendored.len() > 3 {
+        dirs.push(format!("+{} more", plural(r.vendored.len() - 3, "directory", "directories")));
+    }
+    Some(format!("{} not read ({})", plural(total, "vendored or generated file", "vendored or generated files"), dirs.join(", ")))
+}
+
 pub fn status_word(s: Status) -> &'static str {
     match s {
         Status::Added => "NEW",

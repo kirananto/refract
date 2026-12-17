@@ -117,9 +117,14 @@ pub fn changed_files(root: &Path, base: &str, head: Option<&str>) -> Result<Vec<
     Ok(files)
 }
 
-/// Added and removed lines per file, keyed by new path (old path for deletions).
+/// Added and removed lines per file, keyed by new path (old path for deletions). Vendored and
+/// generated directories are left out: git never reads their blobs.
 pub fn hunks(root: &Path, base: &str, head: Option<&str>) -> Result<BTreeMap<String, Hunks>, String> {
-    let out = run(root, &diff_args(&["--unified=0", "--src-prefix=a/", "--dst-prefix=b/"], base, head))?;
+    let excludes = crate::graph::vendored_excludes();
+    let mut args = diff_args(&["--unified=0", "--src-prefix=a/", "--dst-prefix=b/"], base, head);
+    args.push(".");
+    args.extend(excludes.iter().map(String::as_str));
+    let out = run(root, &args)?;
     let mut map: BTreeMap<String, Hunks> = BTreeMap::new();
     let (mut minus, mut cur): (Option<String>, Option<String>) = (None, None);
     let (mut header, mut line_no) = (false, 0usize);
@@ -167,7 +172,11 @@ pub fn hunks(root: &Path, base: &str, head: Option<&str>) -> Result<BTreeMap<Str
 
 /// Size in bytes of the plain `git diff` an agent would otherwise read (untracked files included).
 pub fn diff_bytes(root: &Path, base: &str, head: Option<&str>) -> usize {
-    let tracked = run(root, &diff_args(&[], base, head)).map_or(0, |s| s.len());
+    let excludes = crate::graph::vendored_excludes();
+    let mut args = diff_args(&[], base, head);
+    args.push(".");
+    args.extend(excludes.iter().map(String::as_str));
+    let tracked = run(root, &args).map_or(0, |s| s.len());
     let untracked = match head {
         Some(_) => 0,
         None => run(root, &["ls-files", "--others", "--exclude-standard", "-z"])
@@ -235,7 +244,8 @@ pub fn grep_files(root: &Path, source: Source, needles: &[&str], pathspecs: &[&s
         Source::WorkTree { .. } => None,
     };
     cmd.args(rev);
-    cmd.arg("--").args(pathspecs);
+    // Vendored and generated directories never join the graph: do not search them.
+    cmd.arg("--").args(pathspecs).args(crate::graph::vendored_excludes());
     // Exit status 1 means "no match"; anything unexpected also yields no files.
     let Ok(out) = cmd.output() else { return Vec::new() };
     let prefix = rev.map(|r| format!("{r}:"));

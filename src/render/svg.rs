@@ -255,7 +255,9 @@ fn header(o: &mut String, r: &Report, head: &str) {
         PAD as f64 + 14.5,
         PAD + 28
     );
-    let _ = writeln!(o, r#"<text class="ref" x="{}" y="35" text-anchor="end">{} → {}</text>"#, W - PAD, xml(&r.base), xml(&r.head));
+    let vendored: usize = r.vendored.values().sum();
+    let also = if vendored > 0 { format!(" · {} not read", plural(vendored, "vendored file", "vendored files")) } else { String::new() };
+    let _ = writeln!(o, r#"<text class="ref" x="{}" y="35" text-anchor="end">{} → {}{also}</text>"#, W - PAD, xml(&r.base), xml(&r.head));
 
     // Verdict: risk pill and headline.
     let risk = r.risk.name();

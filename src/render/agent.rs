@@ -52,7 +52,9 @@ pub fn render(r: &Report, budget: Option<usize>) -> String {
         let cuts = limits.cuts();
         let note = if cuts.is_empty() { String::new() } else { format!("budget: {budget} tokens; cut: {}\n", cuts.join(", ")) };
         out = render_with(r, limits, &note);
-        if tokens(&out) <= budget {
+        // The estimate (four characters per token) runs low for code, which tokenizes
+        // closer to 3.3: keep a 10% margin so the brief fits a real tokenizer's count.
+        if tokens(&out) * 10 <= budget * 9 {
             return out;
         }
     }
@@ -170,6 +172,9 @@ fn render_with(r: &Report, limits: Limits, note: &str) -> String {
     let mut head = String::new();
     let _ = writeln!(head, "REFRACT BRIEF {}..{} risk={}", r.base, r.head, r.risk.name());
     let _ = writeln!(head, "{} files +{adds}/-{dels} | {} unchanged dependents | {tests}", r.files.len(), r.blast.len());
+    if let Some(v) = super::vendored_note(r) {
+        let _ = writeln!(head, "also: {v}");
+    }
     head.push_str("key: A/M/D/R file status; symbols +added ~changed !signature-changed -removed; #n = issue\n");
     head.push_str(note);
     let size = (head.len() + body.len() + 60) / 4;

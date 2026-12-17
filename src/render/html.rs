@@ -91,14 +91,15 @@ pub fn render(r: &Report) -> String {
     let _ = writeln!(o, "<style>{CSS}</style>\n</head>\n<body>");
     let _ = writeln!(
         o,
-        "<header><h1>refract</h1><span class=\"pill\" style=\"background:{}\">RISK {}</span><span class=\"meta\">{} → {} · {} files · {} impacted · {} findings</span></header>",
+        "<header><h1>refract</h1><span class=\"pill\" style=\"background:{}\">RISK {}</span><span class=\"meta\">{} → {} · {} files · {} impacted · {} findings{}</span></header>",
         r.risk.color(),
         r.risk.name(),
         xml(&r.base),
         xml(&r.head),
         r.files.len(),
         r.blast.len(),
-        r.findings.len()
+        r.findings.len(),
+        super::vendored_note(r).map(|v| format!(" · {}", xml(&v))).unwrap_or_default()
     );
     o.push_str("<main>\n<section class=\"stage\">\n<div class=\"controls\"><button data-zoom=\"in\" aria-label=\"Zoom in\">+</button><button data-zoom=\"out\" aria-label=\"Zoom out\">−</button><button data-zoom=\"reset\">Reset</button></div>\n");
     o.push_str("<div id=\"viewport\"><div id=\"canvas\">\n");

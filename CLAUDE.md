@@ -186,6 +186,10 @@ Rules:
   so `pkg::` edges come from the file naming a sibling class or declaration.
 - C# `using`/`ns::` edges go to parsed files declaring that namespace whose
   types the importer names (namespaces are not paths).
+- Changed files inside a `SKIP_DIRS` directory (`node_modules`, `vendor`, `dist`, …) are
+  counted per directory in `Report::vendored` and never read, diffed or searched.
+- The release profile stays at `opt-level = 3`: `s` and `z` were measured (13% and 28% smaller,
+  17% and 20% slower on parsing-bound work).
 - The graph is built lazily: `git grep` finds files of the same language family
   that mention a changed module's name, and only those are parsed, expanding until no new importer
   joins. With `--head` it reads the commit's tree; otherwise the working tree

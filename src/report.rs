@@ -46,6 +46,9 @@ pub struct Report {
     /// They do not count toward the risk or `--fail-on`.
     pub accepted: Vec<(Finding, String)>,
     pub risk: Risk,
+    /// Changed files in vendored or generated directories, counted per directory
+    /// (`web/node_modules` → 60000). They are not read and not in `files`.
+    pub vendored: BTreeMap<String, usize>,
     pub tests_touched: bool,
     /// Unchanged files reached by the change.
     pub blast: Vec<String>,
@@ -71,7 +74,17 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         let changed = git::changed_files(root, &fork, head_ref);
         (changed, hunks.join().expect("git thread"), paths.join().expect("git thread"), diff_bytes.join().expect("git thread"))
     });
-    let (changed, mut hunks) = (changed?, hunks?);
+    let (mut changed, mut hunks) = (changed?, hunks?);
+    // Vendored and generated files are counted, not read: a commit that vendors a package can
+    // touch tens of thousands of them.
+    let mut vendored: BTreeMap<String, usize> = BTreeMap::new();
+    changed.retain(|c| match graph::vendored_dir(&c.path) {
+        Some(dir) => {
+            *vendored.entry(dir.to_string()).or_default() += 1;
+            false
+        }
+        None => true,
+    });
 
     // All base and head versions in one `git cat-file` (the working tree is read from disk).
     let mut specs = Vec::new();
@@ -196,6 +209,7 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         findings,
         accepted,
         risk,
+        vendored,
         tests_touched,
         blast: blast.into_iter().collect(),
         diff_bytes,

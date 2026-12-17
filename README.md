@@ -171,7 +171,8 @@ refract --version | --help
 - `--format` defaults to `github-md`.
 - `--base` defaults to `origin/main`, then `origin/master`, then `HEAD~1`. The diff starts at the merge base.
 - Without `--head`, refract compares against the working tree: staged, unstaged and untracked files.
-- `--budget <tokens>` (agent brief only) fits the brief in about that many tokens. It cuts diff lines
+- `--budget <tokens>` (agent brief only) fits the brief in about that many tokens, keeping a 10%
+  margin because the size is an estimate (4 characters per token). It cuts diff lines
   first, then evidence lines, then files without issues, and only then the least severe issues, and says
   what it cut so the agent can fetch it with `git diff`.
 - `--fail-on critical|high|medium|info` exits with status 1 when any issue reaches that severity
@@ -306,8 +307,12 @@ before it reaches GitHub's size limit. Add `--sarif` to also upload the findings
 
 - The brief summarizes low-risk files instead of showing them. It cannot judge logic: an agent that
   needs to review a summarized file's behavior must read that file's hunks.
+- Changed files inside `node_modules`, `vendor`, `dist`, `build`, `target`, `.next` or
+  `__pycache__` directories are counted, not read: the report says how many there were and where,
+  and no finding comes from them. A commit that vendors tens of thousands of files stays fast.
 - The parser is lexical rather than a full AST: it reads declarations at the start of a line and
   counts brackets. A "caller" is a file that imports the changed module and names the symbol.
+  A module whose name is only digits (`0.js`) is not searched for.
 - Cycle detection skips Rust, Java, Kotlin, C#, PHP and Ruby, where modules and classes may reference each other.
 - C# namespaces are not paths: a `using` links to the files declaring that namespace whose types the
   importer names, among the files refract reached from the change.
@@ -318,7 +323,8 @@ before it reaches GitHub's size limit. Add `--sarif` to also upload the findings
   `resource` expand to their routes (honoring `only:`/`except:`, `member do`, `collection do`,
   nesting and `namespace`); `shallow:`, `concerns` and a custom `path:` are not followed.
 - Java/Kotlin packages are matched to directories (`com/shop/api`), the usual layout. Same-package
-  classes count as dependencies when the file names them.
+  classes count as dependencies when the file names them. Go files of one package are linked the
+  same way, by the exported declarations they name.
 
 ## Development
 

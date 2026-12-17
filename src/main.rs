@@ -33,8 +33,9 @@ Options:
                    unstaged and untracked files)
   --format <fmt>   github-md (default) | svg | agent | html | sarif
   --out <path>     Write to a file instead of stdout
-  --budget <n>     With --format agent: fit the brief in about n tokens, cutting
-                   diff lines, evidence, then low-priority lines (it says what)
+  --budget <n>     With --format agent: fit the brief in about n tokens (with a
+                   10% margin, as the size is an estimate), cutting diff lines,
+                   evidence, then low-priority lines (it says what)
   --fail-on <sev>  Exit with status 1 when any issue is at or above <sev>:
                    critical | high | medium | info (output is still written)
   -V, --version    Print the version
