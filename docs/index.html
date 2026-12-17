@@ -202,12 +202,16 @@ section.white + section{padding-top:96px}
 
 /* ci */
 .split{display:grid;grid-template-columns:1.4fr 1fr;gap:56px;align-items:start}
-.split .sticky{position:sticky;top:112px}
-.checks{margin:28px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:14px}
-.checks li{position:relative;padding-left:28px;font-size:15.5px}
-.checks li::before{content:"";position:absolute;left:2px;top:7px;width:12px;height:7px;border-left:2px solid var(--ink);border-bottom:2px solid var(--ink);transform:rotate(-45deg)}
+.split{align-items:center}
+.checks{margin:32px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:18px}
+.checks li{position:relative;padding-left:40px;font-size:15.5px;min-height:26px}
+.checks li::before{content:"";position:absolute;left:0;top:0;width:26px;height:26px;border-radius:7px;background:#DCF3E3 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2315803D' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/15px no-repeat}
 .code{border-radius:8px;background:var(--code);overflow:hidden}
-.code .file{padding:11px 18px;font:400 13px var(--mono);color:#A3A6B2;border-bottom:1px solid rgba(255,255,255,.08)}
+.code .file{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 8px 8px 18px;font:400 13px var(--mono);color:#A3A6B2;border-bottom:1px solid rgba(255,255,255,.08)}
+.code .file em{font-style:normal;color:#6E717C}
+.wf-toggle{white-space:nowrap;margin-left:auto;border:0;border-radius:6px;padding:7px 11px;background:rgba(255,255,255,.08);color:#E6E7EB;font:500 13px/1 var(--sans);cursor:pointer}
+.wf-toggle:hover{background:rgba(255,255,255,.14)}
+.code pre[hidden]{display:none}
 .code pre{margin:0;padding:20px 22px;font-size:12.5px;line-height:1.65;color:#D8D9DE;white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* faq */
@@ -259,6 +263,7 @@ footer{padding:112px 0 0}
   .faq-grid .head{position:static}
   .split .sticky{position:static}
   .split .code{order:2}
+  .code pre{font-size:11.5px;padding:16px}
   .langs{grid-template-columns:1fr 1fr}
   .final .tile{padding:44px}
   .bento{grid-template-columns:1fr 1fr}
@@ -607,8 +612,24 @@ A src/services/discount.ts [core] +discount | 2 dependents
 <section id="ci">
   <div class="wrap split">
     <div class="code">
-      <div class="file">.github/workflows/refract.yml</div>
-<pre><span class="y-k">name</span>:<span class="y-s"> refract</span>
+      <div class="file"><span>.github/workflows/refract.yml <em id="wf-label">· excerpt</em></span><button class="wf-toggle" type="button" aria-controls="wf-full" aria-expanded="false">Show the whole file</button></div>
+<pre id="wf-short">    <span class="y-k">steps</span>:<span class="y-s"></span>
+<span class="y-c">      # checkout, install and comment steps: see the whole file</span>
+      - <span class="y-k">name</span>:<span class="y-s"> Project the PR</span>
+        <span class="y-k">env</span>:<span class="y-s"></span>
+          <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          refract --base &quot;origin/$BASE_REF&quot; --head HEAD \
+            --format github-md --out refract.md
+
+      - <span class="y-k">name</span>:<span class="y-s"> Gate on severity</span>
+        <span class="y-k">env</span>:<span class="y-s"></span>
+          <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
+          <span class="y-k">FAIL_ON</span>:<span class="y-s"> ${{ vars.REFRACT_FAIL_ON || &#x27;critical&#x27; }}</span>
+        <span class="y-k">run</span>:<span class="y-s"> |</span>
+          refract --base &quot;origin/$BASE_REF&quot; --head HEAD \
+            --format agent --out /dev/null --fail-on &quot;$FAIL_ON&quot;</pre>
+<pre id="wf-full" hidden><span class="y-k">name</span>:<span class="y-s"> refract</span>
 
 <span class="y-k">on</span>:<span class="y-s"></span>
   <span class="y-k">pull_request</span>:<span class="y-s"></span>
@@ -745,6 +766,9 @@ document.querySelectorAll('.copy-btn').forEach(b=>b.addEventListener('click',asy
   if(await copyText(src.textContent)){b.classList.add('done');label.textContent='Copied';setTimeout(()=>{b.classList.remove('done');label.textContent=was},1800)}
   else{const r=document.createRange();r.selectNodeContents(src);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);label.textContent='Press ⌘C';setTimeout(()=>{label.textContent=was},2400)}
 }));
+// Workflow: excerpt or whole file
+const wfBtn=document.querySelector('.wf-toggle');
+wfBtn.addEventListener('click',()=>{const full=document.getElementById('wf-full'),open=full.hidden;full.hidden=!open;document.getElementById('wf-short').hidden=open;document.getElementById('wf-label').hidden=open;wfBtn.textContent=open?'Show the excerpt':'Show the whole file';wfBtn.setAttribute('aria-expanded',open)});
 // Tabs (roving tabindex, arrow keys)
 const tabs=[...document.querySelectorAll('.tab')];
 function select(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
