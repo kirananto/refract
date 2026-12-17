@@ -15,6 +15,14 @@ use crate::graph::{self, Layer};
 use crate::parser::{short_params, Change, SymbolDelta};
 use crate::report::{FileChange, Report};
 
+/// Where refract lives, and its mark as an image a pull request comment can show. A comment
+/// only names the image: GitHub fetches it through its own proxy, refract fetches nothing.
+pub const HOME: &str = env!("CARGO_PKG_REPOSITORY");
+pub const MARK: &str = "https://kirananto.github.io/refract/assets/brand/mark.svg";
+/// The level tags (`critical.svg` to `low.svg`) and the priority tags: `p1.svg` to `p4.svg` for
+/// a table cell, and the wider `p1-critical.svg` to `p4-note.svg` for a label line.
+pub const TAGS: &str = "https://kirananto.github.io/refract/assets/brand/tag";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     GithubMd,

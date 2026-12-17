@@ -10,7 +10,7 @@ use crate::git;
 
 const SKILL: &str = r#"---
 name: refract
-description: Deterministic PR projection (risk score, blast radius, symbol changes, security and regression findings, Mermaid diagram) for the current git diff. Use when reviewing a pull request or branch, writing or updating a PR description, or posting PR review comments.
+description: Deterministic facts about the current git diff (changed symbols, the files that depend on them, security and regression findings, a Mermaid impact map) and the format for posting them. Use when reviewing a pull request or branch, writing or updating a PR description, or posting PR review comments, summary or inline.
 ---
 
 # refract: ground PR reviews in facts
@@ -50,15 +50,116 @@ with the `git diff` command the brief prints.
 
 Do not run `git diff` over the whole change before reading the brief.
 
-## 2. Lead with Critical and High issues
+## 2. Check every issue before you repeat it
 
-Put every `CRITICAL` and `HIGH` issue at the top of your review, each with its
-`file:line`. Check the code at that location before you repeat an issue; if it
-is a false positive, say so and why. Then add your own review below.
+Open the code at each `CRITICAL` and `HIGH` issue's `file:line`. Either confirm
+it, or call it a false positive and say why. Then do your own review.
 
-## 3. Embed the visual projection
+## 3. Post the review
 
-For a PR description:
+One review per push: a summary, and inline comments on the lines they are about.
+Keep both in exactly this shape, so every refract review reads the same.
+
+**Priorities.** Every point carries one of four tags. An issue refract reported
+keeps its own: Critical is P1, High is P2, Medium is P3. Grade your own findings
+the same way:
+
+| Tag | In a table | On a label line | Means |
+| :-- | :-- | :-- | :-- |
+| P1 Critical | `p1.svg` | `p1-critical.svg` | Do not merge: it breaks a caller, leaks a secret or loses data |
+| P2 High | `p2.svg` | `p2-high.svg` | Fix before merging: a likely bug, regression or missing check |
+| P3 Medium | `p3.svg` | `p3-medium.svg` | Should be fixed, here or in a follow-up: an edge case, a missing test |
+| P4 Note | `p4.svg` | `p4-note.svg` | No change needed to merge: docs, naming, a question |
+
+The images are at `https://kirananto.github.io/refract/assets/brand/tag/`. Use
+the short one in a table: GitHub shrinks a wider image there.
+
+**The summary.** Start it with this line, unchanged except for the conclusion:
+
+```markdown
+<a href="https://github.com/kirananto/refract"><img src="https://kirananto.github.io/refract/assets/brand/mark.svg" width="20" height="20" align="absmiddle" alt="refract"></a>&nbsp; **refract review** · <your conclusion in one sentence>
+```
+
+Then, in this order, leaving out a part that would be empty:
+
+```markdown
+| Priority | Where | What | From |
+| :-- | :-- | :-- | :-- |
+| <img src="https://kirananto.github.io/refract/assets/brand/tag/p1.svg" height="20" alt="P1 Critical"> | `src/config.ts:1` | AWS access key ID committed | `secret` |
+| <img src="https://kirananto.github.io/refract/assets/brand/tag/p3.svg" height="20" alt="P3 Medium"> | `src/services/cart.ts:14` | The total is rounded before the discount is applied | review |
+
+<sub>Not an issue: `src/routes/admin.ts:6` `unauth-route`, the router is guarded in `src/app.ts:12`.</sub>
+
+<img src="<the picture's address>" alt="Impact map">
+
+<details>
+<summary>Full refract report</summary>
+
+(the whole output of `refract --format github-md`, unchanged)
+
+</details>
+```
+
+- The table has one row for each point that stands: the issues refract reported
+  that you confirmed, then your own, most urgent first. `What` is a few words;
+  the inline comment carries the detail. `From` is refract's rule, or `review`
+  for a finding of your own.
+- "Not an issue" names each issue refract reported that you checked and
+  dismissed, with the reason in a few words.
+- The picture is optional: see "The picture" below. Without it, leave the line
+  out; the folded report has the same map as a diagram.
+- When nothing stands, the conclusion is "no issues found" and the summary is
+  that line, the picture and the folded report.
+- No greeting, no retelling of what the change does, no praise, no sign-off,
+  and no emoji.
+
+**Inline comments.** One for each row of the table whose line is part of the
+diff. Each starts with a label line: the mark, the tag, and refract's rule when
+the issue is refract's.
+
+```markdown
+<img src="https://kirananto.github.io/refract/assets/brand/mark.svg" width="20" height="20" align="absmiddle" alt="refract">&nbsp; <img src="https://kirananto.github.io/refract/assets/brand/tag/p2-high.svg" height="20" align="absmiddle" alt="P2 High">&nbsp; `unauth-route`
+
+`DELETE /admin/users/:id` has no auth check, so anyone can delete a user.
+```
+
+- Then one or two sentences: what is wrong and what it breaks. Do not quote the
+  line; the comment already sits on it.
+- When the fix is a few lines on exactly the commented lines, end with a
+  GitHub `suggestion` block.
+- At most ten. Never one for a dismissed issue, and never the same point twice.
+
+**The picture.** `refract --format svg` draws the same map as an animated
+picture. GitHub shows a picture only from an address, so it has to be pushed.
+Do this only if you may push to the repository; it adds one ref outside the
+branches, replaced on each push, and touches no branch:
+
+```bash
+refract --format svg --out /tmp/refract.svg
+blob=$(git hash-object -w /tmp/refract.svg)
+tree=$(printf '100644 blob %s\tmap.svg\n' "$blob" | git mktree)
+commit=$(git commit-tree "$tree" -m "refract: impact map for #<number>")
+git push --force origin "$commit:refs/refract/pr-<number>"
+```
+
+The picture's address is
+`https://github.com/<owner>/<repo>/raw/<the commit's full hash>/map.svg`.
+
+**Send it as one review**, so the author gets one notification:
+
+```bash
+refract --format json --out /tmp/refract.json    # the exact file and line of every issue
+gh api repos/{owner}/{repo}/pulls/<number>/reviews --input /tmp/review.json
+```
+
+`/tmp/review.json` is
+`{"event": "COMMENT", "body": "<the summary>", "comments": [{"path": "<file>", "line": <line>, "side": "RIGHT", "body": "<inline comment>"}]}`.
+GitHub rejects the whole review if a `line` is not in the diff: an issue with
+line 0, or on a line the change did not touch, goes in the summary table only.
+With no inline comments, post the summary with
+`gh pr comment <number> --body-file <file>`.
+
+## 4. Put the report in the PR description
 
 ```bash
 refract --format github-md --out /tmp/refract.md
@@ -66,14 +167,8 @@ gh pr create --title "<title>" --body-file /tmp/refract.md     # new PR
 gh pr edit <number> --body-file /tmp/refract.md                # existing PR
 ```
 
-Put your own summary above the refract section when you write the body.
-
-For a review comment:
-
-```bash
-refract --format github-md --out /tmp/refract.md
-gh pr comment <number> --body-file /tmp/refract.md
-```
+Write your own summary above the refract section. Leave refract's first line
+(its mark and the refs), its tags and its last line as they are.
 
 ## Rules
 

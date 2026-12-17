@@ -6,6 +6,18 @@ What changed in each release of refract. Newest first.
 
 - `--format json`: the files, symbols, dependents and findings in a documented shape, for
   workflows and tools to read.
+- `--format github-md` opens with refract's mark and the two refs, shows the level as a tag
+  instead of an emoji heading, and its last line links to the project, so a pull request comment
+  or description says whose it is.
+- Each issue in that comment carries a priority tag: Critical is P1, High P2, Medium P3.
+- The Mermaid map reads on GitHub's dark pages as well as its light ones, leaves out a changed
+  file that nothing links to (the file list still has it), and labels an arrow only where the box
+  it points at does not already say the same.
+- The Agent Skill says how a review is posted: one review per push, a summary that opens with the
+  mark and a one-sentence conclusion, one table of the points that stand with a priority tag each
+  (P1 to P4), and inline comments that each open with the mark and the tag. It can also show the
+  animated picture, pushed to a ref outside the branches. The setup prompt tells the agent to
+  bring an existing review skill or command into the same shape.
 
 ## 0.1.0 (2026-12-17)
 

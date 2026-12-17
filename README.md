@@ -89,17 +89,24 @@ NOT SHOWN (the hunks of 2 other files; read one with `git diff main...feature --
 
 ## For humans: the impact map
 
-`refract --format github-md` on the test fixture leads with the verdict and the numbered issues
-(**🔴 CRITICAL · 2 breaking changes · 2 leaked secrets · 1 unprotected route · 1 dangerous call**), then:
+`refract --format github-md` on the test fixture opens with refract's mark and the two refs, then
+the level as a tag and what was found
+(<img src="docs/assets/brand/tag/critical.svg" height="20" align="absmiddle" alt="CRITICAL"> **2 breaking changes · 2 leaked secrets · 1 unprotected route · 1 dangerous call**),
+then the issues, each with its priority
+(<img src="docs/assets/brand/tag/p1-critical.svg" height="20" align="absmiddle" alt="P1 Critical">
+<img src="docs/assets/brand/tag/p2-high.svg" height="20" align="absmiddle" alt="P2 High">
+<img src="docs/assets/brand/tag/p3-medium.svg" height="20" align="absmiddle" alt="P3 Medium">), then the map.
+Its colours are tints that read on GitHub's light and dark pages, and a changed file that nothing
+links to is left to the file list below it:
 
 ```mermaid
 flowchart LR
-  classDef crit fill:#fef2f2,stroke:#ef4444,stroke-width:2px,color:#991b1b
-  classDef high fill:#fff7ed,stroke:#f97316,stroke-width:2px,color:#9a3412
-  classDef added fill:#f0fdf4,stroke:#22c55e,stroke-width:1.5px,color:#166534
-  classDef modified fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#92400e
-  classDef impacted fill:#f8fafc,stroke:#64748b,stroke-dasharray:4 3,color:#334155
-  classDef broken fill:#fef2f2,stroke:#ef4444,stroke-width:2px,stroke-dasharray:4 3,color:#991b1b
+  classDef crit fill:#ef4444,fill-opacity:0.14,stroke:#ef4444,stroke-width:2px
+  classDef high fill:#f97316,fill-opacity:0.14,stroke:#f97316,stroke-width:2px
+  classDef added fill:#22c55e,fill-opacity:0.12,stroke:#22c55e,stroke-width:1.5px
+  classDef modified fill:#f59e0b,fill-opacity:0.12,stroke:#f59e0b,stroke-width:1.5px
+  classDef impacted fill:#8b949e,fill-opacity:0.08,stroke:#8b949e,stroke-dasharray:4 3
+  classDef broken fill:#ef4444,fill-opacity:0.14,stroke:#ef4444,stroke-width:2px,stroke-dasharray:4 3
   subgraph changed["Changed in this PR"]
     c0["<b>utils.py</b> · edited<br/>− format_name<br/>⚠ issue 1"]
     c1["<b>config.ts</b> · new<br/>+ AWS_ACCESS_KEY_ID<br/>+ RELEASE_TOKEN_SHA<br/>+ REQUEST_NAMESPACE_TOKEN<br/>+1 more<br/>⚠ issues 2, 3"]
@@ -135,6 +142,8 @@ flowchart LR
   class dmore impacted
   class d0,d1,d2,d3,d4,d5 broken
   linkStyle 3,5,6,7,8,9 stroke:#ef4444,stroke-width:2.5px
+  style changed fill:none,stroke:#8b949e,stroke-opacity:0.5
+  style deps fill:none,stroke:#8b949e,stroke-opacity:0.5
 ```
 
 The SVG (shown at the top of this page) tells the same story left to right: what changed (each symbol
@@ -429,13 +438,41 @@ Set up refract (https://github.com/kirananto/refract) for pull request reviews i
 2. Run refract init in the repo root.
 3. For every PR you review or open, run refract --format agent --budget 3000 and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
 4. Lead your review with its Critical and High issues, and check each one in the code.
-5. When you create or edit a PR, put the output of refract --format github-md in the description.
+5. Post each review the way the refract skill says: a summary that starts with the refract mark, inline comments with its label line, all in one review.
+6. If this repo already has a pull request review skill, command or instructions (.claude/skills, .claude/commands, CLAUDE.md, AGENTS.md), edit it to start from the refract brief and to post in that format.
+7. When you create or edit a PR, put the output of refract --format github-md in the description.
 ```
 
 Or do it yourself: run `refract init` (add `--ci` for the GitHub Action). It writes the Agent Skill to
 `.agents/skills/refract/SKILL.md` and links it to `.claude/skills/refract`. The skill asks for the
 brief with `--budget 3000`: a ceiling that leaves ordinary briefs untouched and keeps a very large
 pull request from producing a very large brief.
+
+The skill also fixes how a review looks on GitHub, so every refract review reads the same:
+
+- **One review per push.** A summary and its inline comments go out together, so the author gets
+  one notification.
+- **Every point has a priority tag.** An issue refract reported keeps its own (Critical is
+  <img src="docs/assets/brand/tag/p1-critical.svg" height="20" align="absmiddle" alt="P1 Critical">, High
+  <img src="docs/assets/brand/tag/p2-high.svg" height="20" align="absmiddle" alt="P2 High">, Medium
+  <img src="docs/assets/brand/tag/p3-medium.svg" height="20" align="absmiddle" alt="P3 Medium">), and the
+  agent grades its own findings the same way, down to
+  <img src="docs/assets/brand/tag/p4-note.svg" height="20" align="absmiddle" alt="P4 Note"> for what
+  needs no change to merge.
+- **The summary** opens with refract's mark and a one-sentence conclusion, then one table of the
+  points that stand (tag, place, a few words, and refract's rule or "review"), then a line naming
+  the issues the agent checked and dismissed, then the full report folded away.
+- **Each inline comment** opens with a label line, the mark, the tag and the rule, then one or two
+  sentences and, where the fix is small, a GitHub suggestion.
+- **The animated picture** can sit in the summary. GitHub shows a picture only from an address, so
+  the skill has the agent push the SVG to a ref outside the branches (`refs/refract/pr-<number>`)
+  when it may push. The CI comment keeps the Mermaid map, since its token cannot push.
+- No greeting, no retelling of the change, no praise, no emoji.
+
+The mark and the tags are images on refract's site that the comment names; GitHub fetches them
+through its own image proxy, and refract itself still makes no network call. Where they cannot be
+fetched, the comment shows their text instead (`P1 Critical`). If the repository already has a
+review skill or command, the prompt above tells the agent to edit it to work this way.
 
 With `--ci`, `.github/workflows/refract.yml` comments the projection on every PR, then fails the
 check when an issue is Critical (set the `REFRACT_FAIL_ON` repository variable to `high` or `medium`

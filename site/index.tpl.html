@@ -195,6 +195,10 @@ section.white + section{padding-top:96px}
 .gh h4{font-size:21px;margin:0 0 6px;font-weight:600}
 .gh h5{font-size:16px;margin:22px 0 10px;font-weight:600}
 .gh .meta{color:#59636E}
+.gh .brandline{display:flex;align-items:center;gap:8px;margin:0 0 14px}
+.gh .brandline b{font-weight:600}
+.gh img.tag{display:inline-block;vertical-align:middle;max-width:none}
+.gh h4 img.tag{margin-right:8px;position:relative;top:-1px}
 .gh code{font:12.5px var(--mono);background:rgba(129,139,152,.12);padding:2px 5px;border-radius:6px}
 .gh table{border-collapse:collapse;width:100%;font-size:13.5px}
 .gh th,.gh td{border:1px solid #D1D9E0;padding:7px 11px;text-align:left;vertical-align:top}
@@ -395,7 +399,9 @@ footer{padding:112px 0 0}
 <span class="n">2.</span> Run <b>refract init</b> in the repo root.
 <span class="n">3.</span> For every PR you review or open, run <b>refract --format agent --budget 3000</b> and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
 <span class="n">4.</span> Lead your review with its Critical and High issues, and check each one in the code.
-<span class="n">5.</span> When you create or edit a PR, put the output of <b>refract --format github-md</b> in the description.</pre>
+<span class="n">5.</span> Post each review the way the refract skill says: a summary that starts with the refract mark, inline comments with its label line, all in one review.
+<span class="n">6.</span> If this repo already has a pull request review skill, command or instructions (<b>.claude/skills</b>, <b>.claude/commands</b>, <b>CLAUDE.md</b>, <b>AGENTS.md</b>), edit it to start from the refract brief and to post in that format.
+<span class="n">7.</span> When you create or edit a PR, put the output of <b>refract --format github-md</b> in the description.</pre>
     </div>
     <p class="manual">Or install it yourself: <code>curl -fsSL https://raw.githubusercontent.com/kirananto/refract/main/install.sh | sh</code>, then run <code>refract init</code>. On Windows, and for the other ways to install, see the <a href="https://github.com/kirananto/refract#install">README</a>.</p>
     <div class="stage" aria-label="Example output">

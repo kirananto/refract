@@ -152,7 +152,7 @@ generated: edit `site/index.tpl.html` (one file, CSS and JS inline) and rebuild.
 | `docs/demo/report.html` | Real `--format html` output for the test fixture |
 | `docs/assets/sample.svg` | Real `--format svg` output for the test fixture (the README shows it too) |
 | `docs/brand/index.html` | Brand kit page (edited directly) |
-| `docs/assets/brand/` | Logo, wordmark and glyph SVGs |
+| `docs/assets/brand/` | Logo, wordmark and glyph SVGs; `tag/` holds the level and priority tags that pull request comments show from the live site, so never rename or remove one |
 | `docs/assets/fonts/`, `devicon/`, `anime/` | Vendored IBM Plex (Latin subset), Devicon logos and anime.js, each with its license file |
 
 Rules:
