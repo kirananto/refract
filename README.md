@@ -1,8 +1,6 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/logo-light.svg">
-    <img src="docs/assets/brand/logo.svg" alt="refract" width="300">
-  </picture>
+  <img src="docs/assets/brand/logo.svg#gh-light-mode-only" alt="refract" width="300">
+  <img src="docs/assets/brand/logo-light.svg#gh-dark-mode-only" alt="refract" width="300">
 </p>
 
 # refract
