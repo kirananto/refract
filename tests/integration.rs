@@ -913,3 +913,53 @@ fn print_sample() {
         }
     }
 }
+
+/// Team policy in `.refract`: the repository's own guard names, paths guarded globally and
+/// severity overrides. A pull request that edits the policy is told when it takes effect,
+/// and a broken policy is caught before it merges.
+#[test]
+fn refract_policy_adds_guards_assumes_auth_and_overrides_severity() {
+    let r = Repo::new("policy");
+    r.write("src/api.ts", "import { Router } from 'express';\nexport const router = Router();\n");
+    r.write("services/gateway/routes.ts", "import { Router } from 'express';\nexport const gw = Router();\n");
+    r.write("package.json", "{\n  \"name\": \"shop\",\n  \"dependencies\": {\n    \"express\": \"^4\"\n  }\n}\n");
+    r.commit("base");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write(
+        "src/api.ts",
+        "import { Router } from 'express';\nexport const router = Router();\nrouter.post('/orders', withTenant(createOrder));\nrouter.get('/export', exportAll);\n",
+    );
+    r.write("services/gateway/routes.ts", "import { Router } from 'express';\nexport const gw = Router();\ngw.get('/status', status);\n");
+    r.write("package.json", "{\n  \"name\": \"shop\",\n  \"dependencies\": {\n    \"express\": \"^4\",\n    \"left-padx\": \"1.0.0\"\n  }\n}\n");
+    r.commit("routes");
+    let brief = |r: &Repo| r.ok(&["--base", "main", "--head", "feature", "--format", "agent"]);
+
+    // No policy: every new route is flagged and the new package is Medium.
+    let b = brief(&r);
+    assert!(issue(&b, "unauth-route", "POST /orders") && issue(&b, "unauth-route", "GET /status") && issue(&b, "unauth-route", "GET /export"), "{b}");
+    assert!(b.lines().any(|l| l.contains(" MEDIUM new-dependency ")), "{b}");
+
+    r.git(&["checkout", "-q", "main"]);
+    r.write(".refract", "auth withTenant\nassume-auth services/gateway/**\nseverity new-dependency high\n");
+    r.commit("policy");
+    r.git(&["checkout", "-q", "feature"]);
+    let b = brief(&r);
+    assert!(!b.contains("POST /orders"), "`auth withTenant` makes the wrapper a guard: {b}");
+    assert!(!b.contains("GET /status"), "`assume-auth` covers the gateway: {b}");
+    assert!(issue(&b, "unauth-route", "GET /export"), "an unguarded route elsewhere is still reported: {b}");
+    assert!(b.lines().any(|l| l.contains(" HIGH new-dependency ")) && b.contains("risk=HIGH"), "{b}");
+    assert!(!b.contains("policy-change"), "{b}");
+
+    // The pull request edits the policy: it is told, and the base policy still judges it.
+    r.write(".refract", "auth withTenant\n");
+    r.commit("loosen policy");
+    let b = brief(&r);
+    assert!(b.lines().any(|l| l.contains(" INFO policy-change .refract ") && l.contains("applies after merge")), "{b}");
+    assert!(!b.contains("GET /status") && b.lines().any(|l| l.contains(" HIGH new-dependency ")), "base policy still applies: {b}");
+
+    // A typo in the new policy would break every later run: reported now, as High.
+    r.write(".refract", "auth withTenant\nseverity new-dependency severe\n");
+    r.commit("typo");
+    let b = brief(&r);
+    assert!(b.lines().any(|l| l.contains(" HIGH policy-change .refract ") && l.contains("unknown severity severe")), "{b}");
+}

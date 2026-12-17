@@ -96,7 +96,15 @@ pub fn risk(findings: &[Finding]) -> Risk {
 const BLAST: &str = "untested-blast-radius";
 
 /// `extra` holds texts of unchanged files some rules read: Rails controllers named by routes.
-pub fn run(files: &[FileChange], graph: &Graph, cycles: &[Vec<String>], tests_touched: bool, extra: &BTreeMap<String, String>) -> Vec<Finding> {
+/// `guards` are the repository's own authentication names (`.refract` `auth <word>`), lowercased.
+pub fn run(
+    files: &[FileChange],
+    graph: &Graph,
+    cycles: &[Vec<String>],
+    tests_touched: bool,
+    extra: &BTreeMap<String, String>,
+    guards: &[String],
+) -> Vec<Finding> {
     let mut out = Vec::new();
     let changed: BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
     for f in files {
@@ -105,7 +113,7 @@ pub fn run(files: &[FileChange], graph: &Graph, cycles: &[Vec<String>], tests_to
         };
         let test_like = f.layer == Layer::Tests || is_fixture(&f.path);
         if !test_like {
-            unauth_routes(f, extra, &mut add);
+            unauth_routes(f, extra, guards, &mut add);
             secrets(f, &mut add);
             sinks(f, &mut add);
         }
@@ -172,7 +180,8 @@ fn clip(s: &str) -> String {
 
 // ---------------------------------------------------------------- security
 
-fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, add: &mut Add) {
+fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, guards: &[String], add: &mut Add) {
+    let has_auth = |s: &str| has_auth(s, guards);
     let Some(head) = &f.head else { return };
     let lines: Vec<&str> = head.lines().collect();
     for r in &f.head_parsed.routes {
@@ -206,7 +215,7 @@ fn unauth_routes(f: &FileChange, extra: &BTreeMap<String, String>, add: &mut Add
         let rails = rails_target(&lines, i).and_then(|(ctrl, action)| {
             let text = extra.get(&ctrl)?;
             let app = extra.get(RAILS_APP_CONTROLLER).filter(|_| text.contains("< ApplicationController"));
-            Some(rails_guarded(text, app.map(String::as_str), &action))
+            Some(rails_guarded(text, app.map(String::as_str), &action, guards))
         });
         if let Some(guarded) = rails {
             if !guarded && !router_guard {
@@ -267,7 +276,7 @@ pub fn rails_target(lines: &[&str], i: usize) -> Option<(String, String)> {
 /// Whether `action` runs behind an authentication `before_action` of the controller (or of
 /// `ApplicationController`, which `app` holds when the controller inherits from it) that no
 /// `skip_before_action` in the controller turns off for it.
-fn rails_guarded(controller: &str, app: Option<&str>, action: &str) -> bool {
+fn rails_guarded(controller: &str, app: Option<&str>, action: &str, guards: &[String]) -> bool {
     let applies = |l: &str| {
         let has = |key: &str| {
             l.find(key).is_some_and(|k| {
@@ -285,7 +294,7 @@ fn rails_guarded(controller: &str, app: Option<&str>, action: &str) -> bool {
     };
     let auth = |l: &str, kw: &str| {
         let t = l.trim_start();
-        t.starts_with(kw) && has_auth(&t.to_ascii_lowercase()) && applies(t)
+        t.starts_with(kw) && has_auth(&t.to_ascii_lowercase(), guards) && applies(t)
     };
     let before = |text: &str| text.lines().any(|l| auth(l, "before_action"));
     let skipped = controller.lines().any(|l| auth(l, "skip_before_action"));
@@ -355,10 +364,13 @@ fn route_call(lines: &[&str], i: usize, path: &str) -> Option<String> {
     None
 }
 
-fn has_auth(s: &str) -> bool {
+/// Whether lowercased code names an authentication guard: a common guard word, or one of the
+/// repository's own (`guards`).
+fn has_auth(s: &str, guards: &[String]) -> bool {
     ["auth", "guard", "protect", "middleware", "jwt", "session", "permission", "login", "current_user", "secured", "rolesallowed"]
         .iter()
         .any(|w| s.contains(w))
+        || guards.iter().any(|w| s.contains(w.as_str()))
         // `requireAuth`, `login_required`, but not `require('express')`
         || s.match_indices("require").any(|(i, _)| !s[i + 7..].starts_with('('))
 }
@@ -923,7 +935,8 @@ mod tests {
         assert!(!call("model.eval()", "eval("));
         assert!(is_sql("db.query(`delete from users where id = ${id}`)") && interpolated("`delete from users where id = ${id}`"));
         assert!(shell_exec("subprocess.run(cmd, shell=true)"));
-        assert!(has_auth("router.get('/x', requireauth, h)"));
-        assert!(!has_auth("const express = require('express')"));
+        assert!(has_auth("router.get('/x', requireauth, h)", &[]));
+        assert!(!has_auth("const express = require('express')", &[]));
+        assert!(!has_auth("router.get('/x', withtenant(h))", &[]) && has_auth("router.get('/x', withtenant(h))", &["withtenant".to_string()]));
     }
 }

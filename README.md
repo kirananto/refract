@@ -241,10 +241,15 @@ finding there. For repo-wide policy, add a `.refract` file:
 ignore generated/**            # drop all findings in these paths
 allow new-dependency           # accept a category everywhere
 allow secret docs/examples/**  # accept a category in these paths
+auth withTenant                # this name also counts as an authentication guard on a route
+assume-auth services/api/**    # routes here are guarded globally (a gateway, a filter chain)
+severity new-dependency high   # raise or lower a category: critical, high, medium or info
 ```
 
 `.refract` is read from the **base branch**, never from the pull request, so a PR cannot silence
-its own findings; a typo in it is an error, not a silent no-op. Accepted findings do not count toward
+its own findings; a typo in it is an error, not a silent no-op. A pull request that edits `.refract`
+gets a `policy-change` note saying the new policy applies after merge, raised to High when the new
+file has an error. Accepted findings do not count toward
 the risk or `--fail-on`, but every format still lists them under "accepted" so reviewers can
 see what was waved through.
 

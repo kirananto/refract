@@ -176,15 +176,17 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
             extra.insert(p, t);
         }
     }
-    let mut findings = checks::run(&files, &graph, &cycles, tests_touched, &extra);
     // `.refract` comes from the base branch (its tip, so policy updates apply to open pull
     // requests), never from the change itself: a pull request cannot silence its own findings.
     let config = match git::cat_files(root, &[format!("{base_ref}:.refract")]).pop().flatten() {
         Some(text) => suppress::Config::parse(&text)?,
         None => suppress::Config::default(),
     };
+    let mut findings = checks::run(&files, &graph, &cycles, tests_touched, &extra, &config.auth);
     let accepted;
     (findings, accepted) = suppress::apply(findings, &files, &config);
+    // Added after the policy is applied, so a policy cannot hide its own replacement.
+    findings.extend(files.iter().find(|f| f.path == ".refract").map(policy_change));
     findings.sort_by(|a, b| (a.severity, &a.file, a.line, a.category).cmp(&(b.severity, &b.file, b.line, b.category)));
     let risk = checks::risk(&findings);
 
@@ -200,6 +202,17 @@ pub fn analyze(root: &Path, base_ref: &str, head_ref: Option<&str>) -> Result<Re
         diff_bytes,
         graph,
     })
+}
+
+/// A pull request that edits `.refract` is still judged by the base branch's copy. Say so, and
+/// catch a mistake in the new one before it is merged and every later run fails on it.
+fn policy_change(f: &FileChange) -> Finding {
+    let (severity, message) = match f.head.as_deref().map(suppress::Config::parse) {
+        Some(Err(e)) => (Severity::High, format!("`.refract` has an error and refract will fail on every pull request once this merges: {e}")),
+        Some(Ok(_)) => (Severity::Info, "`.refract` changed: this pull request is judged by the base branch's policy; the new one applies after merge".to_string()),
+        None => (Severity::Info, "`.refract` removed: its policy still applies to this pull request and stops after merge".to_string()),
+    };
+    Finding { severity, category: "policy-change", file: f.path.clone(), line: 0, message, evidence: String::new() }
 }
 
 /// Which test files use the file's changed functions and methods (by name, among the files that import it

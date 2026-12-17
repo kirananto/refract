@@ -167,7 +167,7 @@ pub fn view(r: &Report, max_cards: usize, max_dependents: usize) -> View<'_> {
 
 /// One plain-English line: what the reviewer should worry about.
 pub fn headline(r: &Report) -> String {
-    const PHRASES: [(&str, &str, &str); 9] = [
+    const PHRASES: [(&str, &str, &str); 10] = [
         ("breaking-change", "breaking change", "breaking changes"),
         ("secret", "leaked secret", "leaked secrets"),
         ("unauth-route", "unprotected route", "unprotected routes"),
@@ -176,6 +176,7 @@ pub fn headline(r: &Report) -> String {
         ("circular-import", "import cycle", "import cycles"),
         ("untested-blast-radius", "wide change without tests", "wide changes without tests"),
         ("new-dependency", "new package to vet", "new packages to vet"),
+        ("policy-change", "policy change", "policy changes"),
         ("no-tests", "no test changes", "no test changes"),
     ];
     // Order by the most severe finding in each category.
