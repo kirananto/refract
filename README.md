@@ -118,13 +118,16 @@ cargo install --path .
 ## Usage
 
 ```
-refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html|sarif] [--out <path>] [--fail-on <severity>]
+refract [--base <ref>] [--head <ref>] [--format agent|github-md|svg|html|sarif] [--out <path>] [--fail-on <severity>] [--budget <tokens>]
 refract init [--ci]
 refract --version | --help
 ```
 
 - `--base` defaults to `origin/main`, then `origin/master`, then `HEAD~1`. The diff starts at the merge base.
 - Without `--head`, refract compares against the working tree: staged, unstaged and untracked files.
+- `--budget <tokens>` (agent brief only) fits the brief in about that many tokens. It cuts diff lines
+  first, then evidence lines, then files without issues, and only then the least severe issues, and says
+  what it cut so the agent can fetch it with `git diff`.
 - `--fail-on critical|high|medium|info` exits with status 1 when any issue reaches that severity
   (output is still written). Exit status 2 means refract itself failed.
 

@@ -737,6 +737,31 @@ fn ruby_projects_get_callers_routes_and_controller_auth() {
 }
 
 #[test]
+fn budget_shrinks_the_brief_and_says_what_was_cut() {
+    let r = feature_repo("budget");
+    let args = ["--base", "main", "--head", "feature", "--format", "agent"];
+    let full = r.ok(&args);
+    let issues = |b: &str| b.lines().filter(|l| l.starts_with('#')).count();
+    let budgeted = |n: &str| r.ok(&[&args[..], &["--budget", n]].concat());
+    assert_eq!(budgeted("100000"), full, "a brief that fits is unchanged");
+
+    let fit = budgeted("600");
+    assert!(fit.len() / 4 <= 600 && fit.len() < full.len(), "{} tokens: {fit}", fit.len() / 4);
+    assert!(fit.contains("\nbudget: 600 tokens; cut: diff"), "{fit}");
+    assert_eq!(issues(&fit), issues(&full), "issues are the last thing cut: {fit}");
+    assert!(fit.contains("NOT SHOWN") && fit.contains("src/lib/pricing.ts +"), "cut hunks are listed for `git diff`: {fit}");
+
+    let tiny = budgeted("50");
+    assert!(tiny.contains("budget: 50 tokens (over: this is the shortest brief); cut: diff, evidence, files without issues, issues past #3"), "{tiny}");
+    assert!(tiny.contains("\n#1 CRITICAL ") && issues(&tiny) == 3 && tiny.contains("more issues)"), "{tiny}");
+
+    for bad in [&["--budget", "0"][..], &["--budget", "many"], &["--budget", "500", "--format", "svg"]] {
+        let o = r.refract(&[&["--base", "main", "--head", "feature"][..], bad].concat());
+        assert_eq!(o.status.code(), Some(2), "{bad:?}");
+    }
+}
+
+#[test]
 fn default_base_falls_back_to_previous_commit() {
     let r = feature_repo("default-base");
     let md = r.ok(&[]);

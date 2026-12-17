@@ -36,11 +36,12 @@ impl Format {
     }
 }
 
-pub fn render(format: Format, r: &Report) -> String {
+/// `budget` (tokens) applies to the agent brief only.
+pub fn render(format: Format, r: &Report, budget: Option<usize>) -> String {
     match format {
         Format::GithubMd => github_md::render(r),
         Format::Svg => svg::render(r),
-        Format::Agent => agent::render(r),
+        Format::Agent => agent::render(r, budget),
         Format::Html => html::render(r),
         Format::Sarif => sarif::render(r),
     }

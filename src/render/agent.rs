@@ -15,33 +15,105 @@ use crate::parser::{short_params, Change};
 use crate::report::{FileChange, Report};
 
 const MAX_FILE_LINES: usize = 60;
-const MAX_DIFF_LINES: usize = 300;
-const MAX_ISSUES: usize = 30;
+
+/// What the brief includes. `--budget` walks `LADDER` until the brief fits.
+#[derive(Clone, Copy)]
+struct Limits {
+    diff_lines: usize,
+    evidence: bool,
+    /// List every changed file, or only those with issues or breaking symbol changes.
+    all_files: bool,
+    issues: usize,
+}
+
+const FULL: Limits = Limits { diff_lines: 300, evidence: true, all_files: true, issues: 30 };
+
+/// Least valuable first: diff lines (the agent can read them with `git diff`), evidence
+/// lines, file lines without issues, then the least severe issues.
+const LADDER: [Limits; 9] = [
+    FULL,
+    Limits { diff_lines: 150, ..FULL },
+    Limits { diff_lines: 60, ..FULL },
+    Limits { diff_lines: 0, ..FULL },
+    Limits { diff_lines: 0, evidence: false, ..FULL },
+    Limits { diff_lines: 0, evidence: false, all_files: false, ..FULL },
+    Limits { diff_lines: 0, evidence: false, all_files: false, issues: 15 },
+    Limits { diff_lines: 0, evidence: false, all_files: false, issues: 8 },
+    Limits { diff_lines: 0, evidence: false, all_files: false, issues: 3 },
+];
 /// Categories whose evidence line is worth printing even when the file's hunks are shown.
 const EVIDENCE_ALWAYS: [&str; 2] = ["breaking-change", "secret"];
 
-pub fn render(r: &Report) -> String {
-    let focus: BTreeSet<&str> = r.files.iter().filter(|f| is_focus(r, f)).map(|f| f.path.as_str()).collect();
+/// The brief; with a token `budget`, the fullest version that fits, saying what was cut.
+pub fn render(r: &Report, budget: Option<usize>) -> String {
+    let Some(budget) = budget else { return render_with(r, FULL, "") };
+    let mut out = String::new();
+    for limits in LADDER {
+        let cuts = limits.cuts();
+        let note = if cuts.is_empty() { String::new() } else { format!("budget: {budget} tokens; cut: {}\n", cuts.join(", ")) };
+        out = render_with(r, limits, &note);
+        if tokens(&out) <= budget {
+            return out;
+        }
+    }
+    // Even the shortest brief is over: say so rather than truncate mid-line.
+    out.replacen(&format!("budget: {budget} tokens;"), &format!("budget: {budget} tokens (over: this is the shortest brief);"), 1)
+}
+
+impl Limits {
+    /// What these limits leave out compared to the full brief.
+    fn cuts(self) -> Vec<String> {
+        let mut out = Vec::new();
+        match self.diff_lines {
+            0 => out.push("diff".to_string()),
+            n if n < FULL.diff_lines => out.push(format!("diff to {n} lines")),
+            _ => {}
+        }
+        if !self.evidence {
+            out.push("evidence".to_string());
+        }
+        if !self.all_files {
+            out.push("files without issues".to_string());
+        }
+        if self.issues < FULL.issues {
+            out.push(format!("issues past #{}", self.issues));
+        }
+        out
+    }
+}
+
+/// The brief's size estimate: about four characters per token.
+fn tokens(text: &str) -> usize {
+    text.len() / 4
+}
+
+fn render_with(r: &Report, limits: Limits, note: &str) -> String {
+    let focus: BTreeSet<&str> = if limits.diff_lines == 0 {
+        BTreeSet::new()
+    } else {
+        r.files.iter().filter(|f| is_focus(r, f)).map(|f| f.path.as_str()).collect()
+    };
     let mut body = String::new();
 
     if !r.findings.is_empty() {
         body.push_str("\nISSUES (most severe first; check each in the code)\n");
-        for (i, f) in r.findings.iter().enumerate().take(MAX_ISSUES) {
+        for (i, f) in r.findings.iter().enumerate().take(limits.issues) {
             let at = match (f.file.as_str(), f.line) {
                 ("", _) => String::new(),
                 (file, 0) => format!(" {file}"),
                 (file, line) => format!(" {file}:{line}"),
             };
             let _ = writeln!(body, "#{} {} {}{at} {}", i + 1, f.severity.name().to_uppercase(), f.category, plain(&f.message));
-            let show = !f.evidence.is_empty()
+            let show = limits.evidence
+                && !f.evidence.is_empty()
                 && f.category != "untested-blast-radius"
                 && (EVIDENCE_ALWAYS.contains(&f.category) || !focus.contains(f.file.as_str()));
             if show {
                 let _ = writeln!(body, "  > {}", f.evidence);
             }
         }
-        if r.findings.len() > MAX_ISSUES {
-            let _ = writeln!(body, "(+{} more issues)", r.findings.len() - MAX_ISSUES);
+        if r.findings.len() > limits.issues {
+            let _ = writeln!(body, "(+{} more issues)", r.findings.len() - limits.issues);
         }
     }
     if !r.accepted.is_empty() {
@@ -52,7 +124,13 @@ pub fn render(r: &Report) -> String {
     }
 
     body.push_str("\nFILES\n");
-    for f in &r.files {
+    let listed = |f: &&FileChange| {
+        limits.all_files
+            || r.findings.iter().take(limits.issues).any(|x| x.file == f.path)
+            || f.deltas.iter().any(|d| matches!(d.change, Change::Deleted | Change::SignatureChanged))
+    };
+    let unlisted = r.files.iter().filter(|f| !listed(f)).count();
+    for f in r.files.iter().filter(listed) {
         let symbols: Vec<String> = f.deltas.iter().take(10).map(delta).collect();
         let what = if symbols.is_empty() { format!("+{}/-{} lines", f.added.len(), f.removed) } else { symbols.join(" ") };
         let more = if f.deltas.len() > 10 { format!(" +{} more", f.deltas.len() - 10) } else { String::new() };
@@ -63,8 +141,11 @@ pub fn render(r: &Report) -> String {
         let tests = test_hint(r, f);
         let _ = writeln!(body, "{} {} {} {what}{more}{deps}{tests}{issues}", f.status.letter(), f.path, layer(f.layer));
     }
+    if unlisted > 0 {
+        let _ = writeln!(body, "(+{} without issues not listed)", super::plural(unlisted, "file", "files"));
+    }
 
-    let (diff, skipped_ws) = hunks(r, &focus);
+    let (diff, skipped_ws) = hunks(r, &focus, limits.diff_lines);
     if !diff.is_empty() {
         let ws = if skipped_ws > 0 { format!("; {skipped_ws} whitespace-only hunks dropped") } else { String::new() };
         let _ = write!(body, "\nDIFF (risky files only, no context lines{ws})\n{diff}");
@@ -72,7 +153,7 @@ pub fn render(r: &Report) -> String {
     let rest: Vec<String> = r
         .files
         .iter()
-        .filter(|f| !focus.contains(f.path.as_str()) && (f.added.len() + f.removed) > 0)
+        .filter(|f| !focus.contains(f.path.as_str()) && (f.added.len() + f.removed) > 0 && listed(f))
         .map(|f| format!("{} +{}/-{}", f.path, f.added.len(), f.removed))
         .collect();
     if !rest.is_empty() {
@@ -90,8 +171,9 @@ pub fn render(r: &Report) -> String {
     let _ = writeln!(head, "REFRACT BRIEF {}..{} risk={}", r.base, r.head, r.risk.name());
     let _ = writeln!(head, "{} files +{adds}/-{dels} | {} unchanged dependents | {tests}", r.files.len(), r.blast.len());
     head.push_str("key: A/M/D/R file status; symbols +added ~changed !signature-changed -removed; #n = issue\n");
-    let tokens = (head.len() + body.len() + 60) / 4;
-    let _ = writeln!(head, "size: ~{tokens} tokens; the full diff is ~{} tokens", r.diff_bytes / 4);
+    head.push_str(note);
+    let size = (head.len() + body.len() + 60) / 4;
+    let _ = writeln!(head, "size: ~{size} tokens; the full diff is ~{} tokens", r.diff_bytes / 4);
     head + &body
 }
 
@@ -113,7 +195,7 @@ fn is_generated(path: &str) -> bool {
 }
 
 /// Zero-context hunks for the focus files, with secrets masked and whitespace-only hunks dropped.
-fn hunks(r: &Report, focus: &BTreeSet<&str>) -> (String, usize) {
+fn hunks(r: &Report, focus: &BTreeSet<&str>, max_lines: usize) -> (String, usize) {
     let mut out = String::new();
     let (mut total, mut skipped_ws) = (0, 0);
     for f in r.files.iter().filter(|f| focus.contains(f.path.as_str())) {
@@ -125,13 +207,13 @@ fn hunks(r: &Report, focus: &BTreeSet<&str>) -> (String, usize) {
                 skipped_ws += 1;
                 continue;
             }
-            if total >= MAX_DIFF_LINES {
+            if total >= max_lines {
                 break;
             }
             let _ = writeln!(out, "@@ {}:{start}", f.path);
             let mut n = *start;
             for l in chunk {
-                if lines >= MAX_FILE_LINES || total >= MAX_DIFF_LINES {
+                if lines >= MAX_FILE_LINES || total >= max_lines {
                     break;
                 }
                 // Blank lines carry no review signal.

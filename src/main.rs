@@ -23,7 +23,7 @@ const HELP: &str = "\
 refract: project a git diff into a risk report, blast radius and diagram
 
 Usage:
-  refract [--base <ref>] [--head <ref>] [--format <fmt>] [--out <path>]
+  refract [--base <ref>] [--head <ref>] [--format <fmt>] [--out <path>] [--budget <n>]
   refract init [--ci]
 
 Options:
@@ -33,6 +33,8 @@ Options:
                    unstaged and untracked files)
   --format <fmt>   github-md (default) | svg | agent | html | sarif
   --out <path>     Write to a file instead of stdout
+  --budget <n>     With --format agent: fit the brief in about n tokens, cutting
+                   diff lines, evidence, then low-priority lines (it says what)
   --fail-on <sev>  Exit with status 1 when any issue is at or above <sev>:
                    critical | high | medium | info (output is still written)
   -V, --version    Print the version
@@ -75,7 +77,7 @@ fn run(args: Vec<String>) -> Result<Gate, String> {
         return emit(&init::run(ci)?).map(|_| Gate::Pass);
     }
 
-    let (mut base, mut head, mut out, mut fail_on) = (None, None, None, None);
+    let (mut base, mut head, mut out, mut fail_on, mut budget) = (None, None, None, None, None);
     let mut format = Format::GithubMd;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
@@ -90,11 +92,18 @@ fn run(args: Vec<String>) -> Result<Gate, String> {
             "--head" => head = Some(value(&flag, inline, &mut it)?),
             "--format" => format = Format::parse(&value(&flag, inline, &mut it)?)?,
             "--out" => out = Some(value(&flag, inline, &mut it)?),
+            "--budget" => {
+                let v = value(&flag, inline, &mut it)?;
+                budget = Some(v.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| format!("--budget needs a positive number of tokens, not `{v}`"))?);
+            }
             "--fail-on" => fail_on = Some(Severity::parse(&value(&flag, inline, &mut it)?)?),
             other => return Err(format!("unknown argument `{other}` (see --help)")),
         }
     }
 
+    if budget.is_some() && format != Format::Agent {
+        return Err("--budget applies to --format agent".to_string());
+    }
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let root = git::repo_root(&cwd)?;
     let base = match base {
@@ -109,7 +118,7 @@ fn run(args: Vec<String>) -> Result<Gate, String> {
     }
 
     let report = report::analyze(&root, &base, head.as_deref())?;
-    let text = render::render(format, &report);
+    let text = render::render(format, &report, budget);
     match out {
         Some(path) => fs::write(&path, text).map_err(|e| format!("cannot write {path}: {e}"))?,
         None => emit(&text)?,
