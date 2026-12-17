@@ -185,19 +185,39 @@ section.white + section{padding-top:96px}
 .c-add{color:#7FE0A8}.c-del{color:#FF8E9C}
 .y-k{color:#B7B9FF}.y-s{color:#F5C48E}.y-c{color:#80838F}
 
-/* languages */
-.langs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:0;padding:0;list-style:none}
-.langs li{display:grid;grid-template-columns:64px 1fr;grid-template-rows:min-content min-content;align-content:center;column-gap:12px;row-gap:3px;background:var(--white);border-radius:14px;padding:20px 22px}
-.langs .ic{grid-row:1 / 3;align-self:center;display:flex;align-items:center}
-.langs .ic img{width:28px;height:28px}
-.langs .ic img+img{margin-left:6px}
-.langs b{font-weight:600;color:var(--ink);font-size:16px}
-.langs li>span:last-child{font-size:14.5px;color:var(--muted)}
-.fw-title{margin:56px 0 16px}
-.fws{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none;font-size:15px;color:var(--ink)}
-.fws li{display:inline-flex;align-items:center;gap:8px;padding:8px 12px 8px 10px;border-radius:8px;background:#EDEAE1}
-.fws img{width:18px;height:18px}
-.mono-ic{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:4px;font:700 9px/1 var(--sans)}
+/* languages: resolution demo */
+.ldemo{display:grid;grid-template-columns:260px 1fr;gap:14px;align-items:stretch}
+.ltabs{display:flex;flex-direction:column;gap:4px;background:var(--white);border-radius:14px;padding:8px}
+.lt{display:flex;align-items:center;gap:12px;width:100%;padding:8px 12px 8px 8px;border:0;border-radius:9px;background:transparent;font:500 15px/1 var(--sans);color:var(--body);text-align:left;cursor:pointer}
+.lt:hover{background:#F3F2EE;color:var(--ink)}
+.lt[aria-selected=true]{background:color-mix(in srgb,var(--c) 10%,#fff);color:var(--ink);font-weight:600}
+.li{flex:none;display:flex;align-items:center;justify-content:center;gap:2px;width:36px;height:36px;border-radius:9px;background:color-mix(in srgb,var(--c) 12%,#fff)}
+.lt[aria-selected=true] .li{background:#fff}
+.ln{flex:1}
+.lc{font:500 12px/1 var(--mono);color:var(--muted)}
+.lpanel{padding:32px 36px;gap:0}
+.lp[hidden]{display:none}
+.lp small{display:block;font:500 12px/1 var(--sans);letter-spacing:.02em;color:#8B8E99;margin-bottom:8px}
+.step{position:relative;display:grid;grid-template-columns:22px 1fr;gap:14px;padding-bottom:26px}
+.step::before{content:"";position:absolute;left:5px;top:14px;bottom:0;width:2px;background:linear-gradient(#3A3C46,#3A3C46) center/2px 100% no-repeat}
+.step.hit::before{display:none}
+.step .dot{width:12px;height:12px;margin-top:2px;border-radius:50%;background:var(--code);box-shadow:inset 0 0 0 2px #6E717C}
+.step.rule .dot{box-shadow:inset 0 0 0 2px #A3A6B2}
+.step.hit .dot{background:#FF8A3D;box-shadow:0 0 0 4px rgba(255,138,61,.18)}
+.tile.dark.lpanel code.path{display:inline-block;font:400 13px var(--mono);color:#A3A6B2;background:none;padding:0}
+.lpanel pre{margin:8px 0 0;padding:12px 14px;border-radius:8px;background:rgba(255,255,255,.05);font:400 14px/1.5 var(--mono);color:#E6E7EB;white-space:pre-wrap;overflow-wrap:anywhere}
+.lpanel .k{color:#B7B9FF}.lpanel .s{color:#F5C48E}
+.lpanel .m{color:#fff;background:rgba(255,138,61,.18);box-shadow:inset 0 -2px 0 #FF8A3D;border-radius:3px;padding:0 2px}
+.step.rule p{font-size:15px;color:#B9BBC4}
+.step.rule b{color:#fff;font-weight:600;margin-right:6px}
+.step.rule p span{font:400 13.5px var(--mono);color:#D8D9DE}
+.tile.dark.lpanel .step.hit code.path{color:#fff;font-size:14px}
+.pill{display:inline-block;margin-left:10px;padding:3px 8px;border-radius:5px;background:rgba(255,138,61,.16);color:#FFB27A;font:600 11.5px/1.3 var(--sans);letter-spacing:.02em;vertical-align:1px}
+.routes{margin-top:6px;padding-top:24px;border-top:1px solid rgba(255,255,255,.08)}
+.fwt{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.fwt>span{display:inline-flex;align-items:center;gap:6px;padding:5px 9px 5px 7px;border-radius:6px;background:rgba(255,255,255,.07);font-size:13.5px;color:#E6E7EB}
+.fwt img{width:17px;height:17px;padding:2px;border-radius:4px;background:#fff}
+.mono-ic{display:inline-grid;place-items:center;min-width:14px;height:14px;padding:0 2px;border-radius:3px;font:700 8px/1 var(--sans);color:#fff;background:var(--c)}
 .fine{margin-top:22px;font-size:13.5px;color:var(--muted)}
 
 /* ci */
@@ -259,12 +279,17 @@ footer{padding:112px 0 0}
 @media (max-width:900px){
   .nav-links{display:none}
   .tokens,.split{grid-template-columns:1fr;gap:40px}
+  .ldemo{grid-template-columns:1fr}
+  .ltabs{flex-direction:row;flex-wrap:wrap;padding:6px}
+  .lt{width:auto;padding:6px 10px 6px 6px;font-size:14px;gap:8px}
+  .li{width:28px;height:28px}
+  .li img{max-width:20px;max-height:18px}
+  .lc{display:none}
   .hero-top,.faq-grid{grid-template-columns:1fr;gap:24px}
   .faq-grid .head{position:static}
   .split .sticky{position:static}
   .split .code{order:2}
   .code pre{font-size:11.5px;padding:16px}
-  .langs{grid-template-columns:1fr 1fr}
   .final .tile{padding:44px}
   .bento{grid-template-columns:1fr 1fr}
   .w2,.w3,.w4{grid-column:span 1}
@@ -287,7 +312,6 @@ footer{padding:112px 0 0}
   .lead{font-size:16.5px}
   .agent-bar>span{display:none}
   .agent pre{font-size:12.5px;padding:14px}
-  .langs{grid-template-columns:1fr}
   .final .tile{padding:32px 24px}
   .steps li{padding:22px}
   .bar-row{grid-template-columns:92px 1fr 60px}
@@ -300,6 +324,8 @@ footer{padding:112px 0 0}
   .bento{grid-template-columns:1fr}
   .bento .w2,.bento .w3,.bento .w4,.bento .dark{grid-column:span 1}
   .tile{padding:22px}
+  .lpanel{padding:24px 20px}
+  .lpanel pre{font-size:12.5px}
   .rows div{grid-template-columns:86px 1fr}
   .rows em{display:none}
   section.white{padding:72px 0;margin-top:88px}
@@ -568,44 +594,79 @@ A src/services/discount.ts [core] +discount | 2 dependents
 <section id="languages">
   <div class="wrap">
     <div class="head">
-      <h2>Use it on 9 languages.</h2>
-      <p class="lead">A parser per language reads imports, exported symbols and routes, and resolves them the way your build does.</p>
+      <h2>Follow imports the way your build does.</h2>
+      <p class="lead">refract parses 9 languages and resolves each import with that language's own rules, so a changed file leads to every caller. Pick one to see how.</p>
     </div>
-    <ul class="langs">
-      <li><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/javascript/javascript-original.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"></span><b>TypeScript, JavaScript</b><span>tsconfig paths, workspace packages</span></li>
-      <li><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/python/python-original.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"></span><b>Python</b><span>packages and relative imports</span></li>
-      <li><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rust/rust-original.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"></span><b>Rust</b><span>crate, super and mod paths</span></li>
-      <li><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original-wordmark.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"></span><b>Go</b><span>go.mod packages</span></li>
-      <li><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/java/java-original.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"></span><b>Java</b><span>packages and static imports</span></li>
-      <li><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/kotlin/kotlin-original.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"></span><b>Kotlin</b><span>packages and top-level functions</span></li>
-      <li><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/csharp/csharp-original.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"></span><b>C#</b><span>namespaces</span></li>
-      <li><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/php/php-original.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"></span><b>PHP</b><span>Composer PSR-4</span></li>
-      <li><span class="ic"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ruby/ruby-original.svg" alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer"></span><b>Ruby</b><span>Zeitwerk and require</span></li>
-    </ul>
-    <h3 class="fw-title">Route and auth checks in 20 frameworks</h3>
-    <ul class="fws">
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/express/express-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Express</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastify/fastify-plain.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Fastify</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nextjs/nextjs-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Next.js</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nestjs/nestjs-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">NestJS</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/flask/flask-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Flask</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastapi/fastapi-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">FastAPI</li>
-      <li><span class="mono-ic" style="background:#F6E3D6;color:#8A4B1F">ac</span>actix</li>
-      <li><span class="mono-ic" style="background:#F6E3D6;color:#8A4B1F">ax</span>axum</li>
-      <li><span class="mono-ic" style="background:#D9F3F9;color:#00657B">gin</span>gin</li>
-      <li><span class="mono-ic" style="background:#D9F3F9;color:#00657B">chi</span>chi</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">net/http</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/spring/spring-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Spring</li>
-      <li><span class="mono-ic" style="background:#F3E6D3;color:#7A4A0E">JX</span>JAX-RS</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ktor/ktor-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Ktor</li>
-      <li><span class="mono-ic" style="background:#F3E6D3;color:#7A4A0E">Jv</span>Javalin</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/dotnetcore/dotnetcore-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">ASP.NET</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/laravel/laravel-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Laravel</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/symfony/symfony-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Symfony</li>
-      <li><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rails/rails-plain.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer">Rails</li>
-      <li><span class="mono-ic" style="background:#F8DCDA;color:#962019">Si</span>Sinatra</li>
-    </ul>
-    <p class="fine">Logos belong to their owners and name what refract reads. Icons from Devicon.</p>
+    <div class="ldemo">
+      <div class="ltabs" role="tablist" aria-label="Languages">
+        <button class="lt" role="tab" id="lt-ts" aria-controls="lp-ts" aria-selected="true" style="--c:#3178C6"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/javascript/javascript-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">TypeScript</span><span class="lc">4</span></button>
+        <button class="lt" role="tab" id="lt-py" aria-controls="lp-py" aria-selected="false" tabindex="-1" style="--c:#3572A5"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/python/python-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Python</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-rs" aria-controls="lp-rs" aria-selected="false" tabindex="-1" style="--c:#B7410E"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rust/rust-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Rust</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-go" aria-controls="lp-go" aria-selected="false" tabindex="-1" style="--c:#00ADD8"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original-wordmark.svg" alt="" width="28" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Go</span><span class="lc">3</span></button>
+        <button class="lt" role="tab" id="lt-java" aria-controls="lp-java" aria-selected="false" tabindex="-1" style="--c:#B07219"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/java/java-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Java</span><span class="lc">3</span></button>
+        <button class="lt" role="tab" id="lt-kt" aria-controls="lp-kt" aria-selected="false" tabindex="-1" style="--c:#7F52FF"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/kotlin/kotlin-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Kotlin</span><span class="lc">1</span></button>
+        <button class="lt" role="tab" id="lt-cs" aria-controls="lp-cs" aria-selected="false" tabindex="-1" style="--c:#178600"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/csharp/csharp-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">C#</span><span class="lc">1</span></button>
+        <button class="lt" role="tab" id="lt-php" aria-controls="lp-php" aria-selected="false" tabindex="-1" style="--c:#4F5D95"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/php/php-original.svg" alt="" width="28" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">PHP</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-rb" aria-controls="lp-rb" aria-selected="false" tabindex="-1" style="--c:#CC342D"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ruby/ruby-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Ruby</span><span class="lc">2</span></button>
+      </div>
+      <div class="tile dark lpanel">
+      <div class="lp" role="tabpanel" id="lp-ts" aria-labelledby="lt-ts">
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/routes/orders.ts</code><pre><span class="k">import</span> { calculatePrice } <span class="k">from</span> <span class="m">&quot;@/lib/pricing&quot;</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>tsconfig paths</b> <span>@/* → src/*</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/lib/pricing.ts</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>router.<span class="k">delete</span>(<span class="s">&quot;/admin/users/:id&quot;</span>, removeUser);</pre><div class="fwt"><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/express/express-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Express</span><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastify/fastify-plain.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Fastify</span><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nextjs/nextjs-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Next.js</span><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nestjs/nestjs-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">NestJS</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-py" aria-labelledby="lt-py" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">app/api.py</code><pre><span class="k">from</span> <span class="m">app.utils</span> <span class="k">import</span> format_name</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package path</b> <span>app.utils → app/utils.py</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">app/utils.py</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>@app.<span class="k">delete</span>(<span class="s">&quot;/users/&lt;int:id&gt;&quot;</span>)</pre><div class="fwt"><span style="--c:#3572A5"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/flask/flask-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Flask</span><span style="--c:#3572A5"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastapi/fastapi-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">FastAPI</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-rs" aria-labelledby="lt-rs" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/routes/orders.rs</code><pre><span class="k">use</span> <span class="m">crate::billing::invoice</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>crate path</b> <span>billing/invoice.rs or invoice/mod.rs</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/billing/invoice.rs</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>.route(<span class="s">&quot;/users/:id&quot;</span>, <span class="k">delete</span>(remove_user))</pre><div class="fwt"><span style="--c:#B7410E"><span class="mono-ic">ac</span>actix</span><span style="--c:#B7410E"><span class="mono-ic">ax</span>axum</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-go" aria-labelledby="lt-go" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">cmd/api/main.go</code><pre><span class="k">import</span> <span class="m">&quot;example.com/shop/internal/pricing&quot;</span></pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>go.mod module</b> <span>example.com/shop → repo root</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">internal/pricing/pricing.go</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>http.HandleFunc(<span class="s">&quot;/admin/users&quot;</span>, removeUser)</pre><div class="fwt"><span style="--c:#00ADD8"><span class="mono-ic">gin</span>gin</span><span style="--c:#00ADD8"><span class="mono-ic">chi</span>chi</span><span style="--c:#00ADD8"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">net/http</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-java" aria-labelledby="lt-java" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/main/java/com/shop/api/OrderController.java</code><pre><span class="k">import</span> <span class="m">com.shop.pricing.PriceService</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package → directory</b> <span>com.shop.pricing → com/shop/pricing/</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/main/java/com/shop/pricing/PriceService.java</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>@<span class="k">DeleteMapping</span>(<span class="s">&quot;/users/{id}&quot;</span>)</pre><div class="fwt"><span style="--c:#B07219"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/spring/spring-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Spring</span><span style="--c:#B07219"><span class="mono-ic">JX</span>JAX-RS</span><span style="--c:#B07219"><span class="mono-ic">Jv</span>Javalin</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-kt" aria-labelledby="lt-kt" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/main/kotlin/com/shop/api/Routes.kt</code><pre><span class="k">import</span> <span class="m">com.shop.pricing.calculatePrice</span></pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package → directory</b> <span>top-level functions included</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/main/kotlin/com/shop/pricing/Pricing.kt</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre><span class="k">delete</span>(<span class="s">&quot;/users/{id}&quot;</span>) {</pre><div class="fwt"><span style="--c:#7F52FF"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ktor/ktor-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Ktor</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-cs" aria-labelledby="lt-cs" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">Api/OrdersController.cs</code><pre><span class="k">using</span> <span class="m">Shop.Pricing</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>namespace</b> <span>files declaring Shop.Pricing whose types this file names</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">Pricing/PriceService.cs</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>[<span class="k">HttpDelete</span>(<span class="s">&quot;users/{id}&quot;</span>)]</pre><div class="fwt"><span style="--c:#178600"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/dotnetcore/dotnetcore-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">ASP.NET</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-php" aria-labelledby="lt-php" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">app/Http/Controllers/OrderController.php</code><pre><span class="k">use</span> <span class="m">App\Pricing\PriceService</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>composer.json PSR-4</b> <span>App\ → app/</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">app/Pricing/PriceService.php</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>Route::<span class="k">delete</span>(<span class="s">&#x27;/users/{id}&#x27;</span>, [UserController::class, <span class="s">&#x27;destroy&#x27;</span>]);</pre><div class="fwt"><span style="--c:#4F5D95"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/laravel/laravel-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Laravel</span><span style="--c:#4F5D95"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/symfony/symfony-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Symfony</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-rb" aria-labelledby="lt-rb" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">app/controllers/orders_controller.rb</code><pre>total = <span class="m">PriceCalculator</span>.call(order)</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>Zeitwerk autoload</b> <span>PriceCalculator → price_calculator.rb</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">app/services/price_calculator.rb</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre><span class="k">delete</span> <span class="s">&#x27;/users/:id&#x27;</span> <span class="k">do</span></pre><div class="fwt"><span style="--c:#CC342D"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rails/rails-plain.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Rails</span><span style="--c:#CC342D"><span class="mono-ic">Si</span>Sinatra</span></div></div>
+      </div>
+      </div>
+    </div>
+    <p class="fine">Route and auth checks cover 20 frameworks across these languages. Logos belong to their owners. Icons from Devicon.</p>
   </div>
 </section>
 
@@ -769,6 +830,10 @@ document.querySelectorAll('.copy-btn').forEach(b=>b.addEventListener('click',asy
 // Workflow: excerpt or whole file
 const wfBtn=document.querySelector('.wf-toggle');
 wfBtn.addEventListener('click',()=>{const full=document.getElementById('wf-full'),open=full.hidden;full.hidden=!open;document.getElementById('wf-short').hidden=open;document.getElementById('wf-label').hidden=open;wfBtn.textContent=open?'Show the excerpt':'Show the whole file';wfBtn.setAttribute('aria-expanded',open)});
+// Language demo tabs (arrow keys move between languages)
+const lts=[...document.querySelectorAll('.lt')];
+function pickLang(t){lts.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
+lts.forEach((t,i)=>{t.addEventListener('click',()=>pickLang(t));t.addEventListener('keydown',e=>{const d=(e.key==='ArrowDown'||e.key==='ArrowRight')?1:(e.key==='ArrowUp'||e.key==='ArrowLeft')?-1:0;if(d){e.preventDefault();const n=lts[(i+d+lts.length)%lts.length];pickLang(n);n.focus()}})});
 // Tabs (roving tabindex, arrow keys)
 const tabs=[...document.querySelectorAll('.tab')];
 function select(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
