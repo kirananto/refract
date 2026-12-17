@@ -11,9 +11,7 @@
 <meta property="og:description" content="Risk, blast radius, broken callers and leaked secrets from any git diff. Zero dependencies, offline, deterministic.">
 <meta property="og:type" content="website">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="assets/fonts/plex.css" rel="stylesheet">
 <style>
 :root{
   --ink:#101114; --body:#2E313A; --muted:#575B67; --line:rgba(16,17,20,.13); --line-2:rgba(16,17,20,.07);
@@ -334,7 +332,7 @@ footer{padding:112px 0 0}
   .land{min-height:980px}
 }
 </style>
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/animejs@5.1.0/+esm" crossorigin>
+<link rel="modulepreload" href="assets/anime/anime-5.1.0.esm.js">
 <style>.pre-motion .hero .wrap{opacity:0}</style>
 <script>if(!matchMedia("(prefers-reduced-motion: reduce)").matches){document.documentElement.classList.add("pre-motion");setTimeout(function(){document.documentElement.classList.remove("pre-motion")},2500)}</script>
 </head>
@@ -360,13 +358,13 @@ footer{padding:112px 0 0}
     <div class="agent">
       <div class="agent-bar"><strong>Paste into your coding agent</strong><span>Claude Code, Cursor, Copilot, Codex, Windsurf</span><button class="btn copy-btn" data-copy-target="prompt-text" aria-label="Copy the setup prompt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15V6a3 3 0 0 1 3-3h9"/></svg><span>Copy prompt</span></button></div>
 <pre id="prompt-text">Set up refract (https://github.com/kirananto/refract) for pull request reviews in this repo.
-<span class="n">1.</span> If <b>refract --version</b> fails, install it: <b>cargo install --locked --git https://github.com/kirananto/refract</b>
+<span class="n">1.</span> If <b>refract --version</b> fails, install it: <b>curl -fsSL https://raw.githubusercontent.com/kirananto/refract/main/install.sh | sh</b>
 <span class="n">2.</span> Run <b>refract init</b> in the repo root.
-<span class="n">3.</span> For every PR you review or open, run <b>refract --format agent</b> and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
+<span class="n">3.</span> For every PR you review or open, run <b>refract --format agent --budget 3000</b> and read that brief instead of the full diff. Open other hunks only when its summary is not enough.
 <span class="n">4.</span> Lead your review with its Critical and High issues, and check each one in the code.
 <span class="n">5.</span> When you create or edit a PR, put the output of <b>refract --format github-md</b> in the description.</pre>
     </div>
-    <p class="manual">Or install it yourself: <code>cargo install --locked --git https://github.com/kirananto/refract</code>, then run <code>refract init</code>.</p>
+    <p class="manual">Or install it yourself: <code>curl -fsSL https://raw.githubusercontent.com/kirananto/refract/main/install.sh | sh</code>, then run <code>refract init</code>. On Windows, and for the other ways to install, see the <a href="https://github.com/kirananto/refract#install">README</a>.</p>
     <div class="stage" aria-label="Example output">
       <div class="window">
         <div class="chrome"><i></i><i></i><i></i><span>refract --format svg · main → feature</span></div>
@@ -381,7 +379,7 @@ footer{padding:112px 0 0}
 <span class="c-head">ISSUES</span><span class="c-dim"> (most severe first; check each in the code)</span>
 <span class="c-dim">#1</span> <span class="c-crit">CRITICAL</span> <span class="c-cat">breaking-change</span> <span class="c-loc">app/utils.py:1</span> format_name removed but 1 caller not updated: app/api.py:5
 <span class="c-dim">#2</span> <span class="c-crit">CRITICAL</span> <span class="c-cat">secret</span> <span class="c-loc">src/config.ts:1</span> AWS access key ID committed
-<span class="c-dim">#5</span> <span class="c-high">HIGH</span> <span class="c-cat">breaking-change</span> <span class="c-loc">src/lib/pricing.ts:1</span> calculatePrice signature changed (base) → (base, currency) but 5 callers not updated: src/jobs/report.ts:4, src/routes/orders.ts:8, src/services/checkout.ts:5, +2 more
+<span class="c-dim">#4</span> <span class="c-high">HIGH</span> <span class="c-cat">untested-blast-radius</span> <span class="c-loc">src/lib/pricing.ts</span> Change reaches 8 downstream files but the PR changes no tests
 <span class="c-dim">#6</span> <span class="c-high">HIGH</span> <span class="c-cat">unauth-route</span> <span class="c-loc">src/routes/admin.ts:6</span> New route DELETE /admin/users/:id has no auth/guard/middleware nearby
 <span class="c-dim">#7</span> <span class="c-high">HIGH</span> <span class="c-cat">dangerous-sink</span> <span class="c-loc">src/routes/admin.ts:7</span> SQL built by string interpolation (injection risk)
 <span class="c-dim">… 4 more issues · FILES · DIFF (risky hunks only)</span></pre>
@@ -433,7 +431,7 @@ footer{padding:112px 0 0}
       </article>
       <article class="tile w3">
         <h3>Catch secrets and open routes</h3>
-        <p>Secrets in 17 provider formats plus JWTs, database URLs and key files. Unguarded routes in 20 frameworks. <code>eval</code>, shell calls and SQL built from strings.</p>
+        <p>Secrets in 17 provider formats plus JWTs, database URLs and key files. Unguarded routes in 25 frameworks. <code>eval</code>, shell calls and SQL built from strings.</p>
         <div class="viz tags"><span>unauth-route</span><span>secret</span><span>dangerous-sink</span><span>new-dependency</span><span>breaking-change</span><span>destructive-migration</span><span>circular-import</span><span>untested-blast-radius</span></div>
       </article>
       <article class="tile w2">
@@ -580,16 +578,22 @@ A src/services/discount.ts [core] +discount | 2 dependents
       <div class="panel-foot"><span>No scripts, so GitHub renders it inline. Follows light and dark mode.</span><a href="demo/report.html">Open the interactive HTML report</a></div>
     </div>
     <div class="panel" role="tabpanel" id="p-sarif" aria-labelledby="t-sarif" hidden>
-      <div class="panel-body"><pre><span class="y-c"># .github/workflows/refract.yml (excerpt)</span>
+      <div class="panel-body"><pre><span class="y-c"># what `refract init --ci --sarif` adds to the workflow</span>
 <span class="y-k">permissions</span>:<span class="y-s"></span>
   <span class="y-k">security-events</span>:<span class="y-s"> write</span>
 <span class="y-k">steps</span>:<span class="y-s"></span>
-  - <span class="y-k">run</span>:<span class="y-s"> refract --base &quot;origin/${{ github.base_ref }}&quot; --head HEAD --format sarif --out refract.sarif</span>
-  - <span class="y-k">uses</span>:<span class="y-s"> github/codeql-action/upload-sarif@v3</span>
+  - <span class="y-k">name</span>:<span class="y-s"> Write SARIF</span>
+    <span class="y-k">env</span>:<span class="y-s"></span>
+      <span class="y-k">BASE_REF</span>:<span class="y-s"> ${{ github.base_ref }}</span>
+    <span class="y-k">run</span>:<span class="y-s"> |</span>
+      refract --base &quot;origin/$BASE_REF&quot; --head HEAD \
+        --format sarif --out refract.sarif
+  - <span class="y-k">name</span>:<span class="y-s"> Upload to code scanning</span>
+    <span class="y-k">uses</span>:<span class="y-s"> github/codeql-action/upload-sarif@v4</span>
     <span class="y-k">with</span>:<span class="y-s"></span>
       <span class="y-k">sarif_file</span>:<span class="y-s"> refract.sarif</span>
       <span class="y-k">category</span>:<span class="y-s"> refract</span></pre></div>
-      <div class="panel-foot"><span>SARIF 2.1.0 with stable fingerprints. Findings show as annotations on the changed lines.</span><code>refract --format sarif</code></div>
+      <div class="panel-foot"><span>SARIF 2.1.0 with stable fingerprints. Findings show as annotations on the changed lines.</span><code>refract init --ci --sarif</code></div>
     </div>
   </div>
 </section>
@@ -598,32 +602,36 @@ A src/services/discount.ts [core] +discount | 2 dependents
   <div class="wrap">
     <div class="head">
       <h2>Follow imports the way your build does.</h2>
-      <p class="lead">refract parses 9 languages and resolves each import with that language's own rules, so a changed file leads to every caller. Pick one to see how.</p>
+      <p class="lead">refract parses 13 languages and resolves each import with that language's own rules, so a changed file leads to every caller. Pick one to see how.</p>
     </div>
     <div class="ldemo">
       <div class="ltabs" role="tablist" aria-label="Languages">
-        <button class="lt" role="tab" id="lt-ts" aria-controls="lp-ts" aria-selected="true" style="--c:#3178C6"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/typescript/typescript-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/javascript/javascript-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">TypeScript</span><span class="lc">4</span></button>
-        <button class="lt" role="tab" id="lt-py" aria-controls="lp-py" aria-selected="false" tabindex="-1" style="--c:#3572A5"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/python/python-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Python</span><span class="lc">2</span></button>
-        <button class="lt" role="tab" id="lt-rs" aria-controls="lp-rs" aria-selected="false" tabindex="-1" style="--c:#B7410E"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rust/rust-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Rust</span><span class="lc">2</span></button>
-        <button class="lt" role="tab" id="lt-go" aria-controls="lp-go" aria-selected="false" tabindex="-1" style="--c:#00ADD8"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original-wordmark.svg" alt="" width="28" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Go</span><span class="lc">3</span></button>
-        <button class="lt" role="tab" id="lt-java" aria-controls="lp-java" aria-selected="false" tabindex="-1" style="--c:#B07219"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/java/java-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Java</span><span class="lc">3</span></button>
-        <button class="lt" role="tab" id="lt-kt" aria-controls="lp-kt" aria-selected="false" tabindex="-1" style="--c:#7F52FF"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/kotlin/kotlin-original.svg" alt="" width="18" height="18" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Kotlin</span><span class="lc">1</span></button>
-        <button class="lt" role="tab" id="lt-cs" aria-controls="lp-cs" aria-selected="false" tabindex="-1" style="--c:#178600"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/csharp/csharp-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">C#</span><span class="lc">1</span></button>
-        <button class="lt" role="tab" id="lt-php" aria-controls="lp-php" aria-selected="false" tabindex="-1" style="--c:#4F5D95"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/php/php-original.svg" alt="" width="28" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">PHP</span><span class="lc">2</span></button>
-        <button class="lt" role="tab" id="lt-rb" aria-controls="lp-rb" aria-selected="false" tabindex="-1" style="--c:#CC342D"><span class="li"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ruby/ruby-original.svg" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer"></span><span class="ln">Ruby</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-ts" aria-controls="lp-ts" aria-selected="true" style="--c:#3178C6"><span class="li"><img src="assets/devicon/typescript-original.svg" alt="" width="18" height="18" loading="lazy"><img src="assets/devicon/javascript-original.svg" alt="" width="18" height="18" loading="lazy"></span><span class="ln">TypeScript</span><span class="lc">4</span></button>
+        <button class="lt" role="tab" id="lt-py" aria-controls="lp-py" aria-selected="false" tabindex="-1" style="--c:#3572A5"><span class="li"><img src="assets/devicon/python-original.svg" alt="" width="22" height="22" loading="lazy"></span><span class="ln">Python</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-rs" aria-controls="lp-rs" aria-selected="false" tabindex="-1" style="--c:#B7410E"><span class="li"><img src="assets/devicon/rust-original.svg" alt="" width="22" height="22" loading="lazy"></span><span class="ln">Rust</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-go" aria-controls="lp-go" aria-selected="false" tabindex="-1" style="--c:#00ADD8"><span class="li"><img src="assets/devicon/go-original-wordmark.svg" alt="" width="28" height="22" loading="lazy"></span><span class="ln">Go</span><span class="lc">3</span></button>
+        <button class="lt" role="tab" id="lt-java" aria-controls="lp-java" aria-selected="false" tabindex="-1" style="--c:#B07219"><span class="li"><img src="assets/devicon/java-original.svg" alt="" width="22" height="22" loading="lazy"></span><span class="ln">Java</span><span class="lc">3</span></button>
+        <button class="lt" role="tab" id="lt-kt" aria-controls="lp-kt" aria-selected="false" tabindex="-1" style="--c:#7F52FF"><span class="li"><img src="assets/devicon/kotlin-original.svg" alt="" width="18" height="18" loading="lazy"></span><span class="ln">Kotlin</span><span class="lc">1</span></button>
+        <button class="lt" role="tab" id="lt-cs" aria-controls="lp-cs" aria-selected="false" tabindex="-1" style="--c:#178600"><span class="li"><img src="assets/devicon/csharp-original.svg" alt="" width="22" height="22" loading="lazy"></span><span class="ln">C#</span><span class="lc">1</span></button>
+        <button class="lt" role="tab" id="lt-php" aria-controls="lp-php" aria-selected="false" tabindex="-1" style="--c:#4F5D95"><span class="li"><img src="assets/devicon/php-original.svg" alt="" width="28" height="22" loading="lazy"></span><span class="ln">PHP</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-rb" aria-controls="lp-rb" aria-selected="false" tabindex="-1" style="--c:#CC342D"><span class="li"><img src="assets/devicon/ruby-original.svg" alt="" width="22" height="22" loading="lazy"></span><span class="ln">Ruby</span><span class="lc">2</span></button>
+        <button class="lt" role="tab" id="lt-swift" aria-controls="lp-swift" aria-selected="false" tabindex="-1" style="--c:#F05138"><span class="li"><img src="assets/devicon/swift-original.svg" alt="" width="22" height="22" loading="lazy"></span><span class="ln">Swift</span><span class="lc">1</span></button>
+        <button class="lt" role="tab" id="lt-dart" aria-controls="lp-dart" aria-selected="false" tabindex="-1" style="--c:#0175C2"><span class="li"><img src="assets/devicon/dart-original.svg" alt="" width="22" height="22" loading="lazy"></span><span class="ln">Dart</span><span class="lc">1</span></button>
+        <button class="lt" role="tab" id="lt-scala" aria-controls="lp-scala" aria-selected="false" tabindex="-1" style="--c:#C22D40"><span class="li"><img src="assets/devicon/scala-original.svg" alt="" width="22" height="22" loading="lazy"></span><span class="ln">Scala</span><span class="lc">1</span></button>
+        <button class="lt" role="tab" id="lt-ex" aria-controls="lp-ex" aria-selected="false" tabindex="-1" style="--c:#6E4A7E"><span class="li"><img src="assets/devicon/elixir-original.svg" alt="" width="22" height="22" loading="lazy"></span><span class="ln">Elixir</span><span class="lc">2</span></button>
       </div>
       <div class="tile dark lpanel">
       <div class="lp" role="tabpanel" id="lp-ts" aria-labelledby="lt-ts">
         <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/routes/orders.ts</code><pre><span class="k">import</span> { calculatePrice } <span class="k">from</span> <span class="m">&quot;@/lib/pricing&quot;</span>;</pre></div></div>
         <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>tsconfig paths</b> <span>@/* → src/*</span></p></div></div>
         <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/lib/pricing.ts</code><span class="pill">changed in this PR</span></div></div>
-        <div class="routes"><small>checks routes for auth</small><pre>router.<span class="k">delete</span>(<span class="s">&quot;/admin/users/:id&quot;</span>, removeUser);</pre><div class="fwt"><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/express/express-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Express</span><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastify/fastify-plain.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Fastify</span><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nextjs/nextjs-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Next.js</span><span style="--c:#3178C6"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/nestjs/nestjs-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">NestJS</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>router.<span class="k">delete</span>(<span class="s">&quot;/admin/users/:id&quot;</span>, removeUser);</pre><div class="fwt"><span style="--c:#3178C6"><img src="assets/devicon/express-original.svg" alt="" width="13" height="13" loading="lazy">Express</span><span style="--c:#3178C6"><img src="assets/devicon/fastify-plain.svg" alt="" width="13" height="13" loading="lazy">Fastify</span><span style="--c:#3178C6"><img src="assets/devicon/nextjs-original.svg" alt="" width="13" height="13" loading="lazy">Next.js</span><span style="--c:#3178C6"><img src="assets/devicon/nestjs-original.svg" alt="" width="13" height="13" loading="lazy">NestJS</span></div></div>
       </div>
       <div class="lp" role="tabpanel" id="lp-py" aria-labelledby="lt-py" hidden>
         <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">app/api.py</code><pre><span class="k">from</span> <span class="m">app.utils</span> <span class="k">import</span> format_name</pre></div></div>
         <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package path</b> <span>app.utils → app/utils.py</span></p></div></div>
         <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">app/utils.py</code><span class="pill">changed in this PR</span></div></div>
-        <div class="routes"><small>checks routes for auth</small><pre>@app.<span class="k">delete</span>(<span class="s">&quot;/users/&lt;int:id&gt;&quot;</span>)</pre><div class="fwt"><span style="--c:#3572A5"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/flask/flask-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Flask</span><span style="--c:#3572A5"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/fastapi/fastapi-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">FastAPI</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>@app.<span class="k">delete</span>(<span class="s">&quot;/users/&lt;int:id&gt;&quot;</span>)</pre><div class="fwt"><span style="--c:#3572A5"><img src="assets/devicon/flask-original.svg" alt="" width="13" height="13" loading="lazy">Flask</span><span style="--c:#3572A5"><img src="assets/devicon/fastapi-original.svg" alt="" width="13" height="13" loading="lazy">FastAPI</span></div></div>
       </div>
       <div class="lp" role="tabpanel" id="lp-rs" aria-labelledby="lt-rs" hidden>
         <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/routes/orders.rs</code><pre><span class="k">use</span> <span class="m">crate::billing::invoice</span>;</pre></div></div>
@@ -635,41 +643,65 @@ A src/services/discount.ts [core] +discount | 2 dependents
         <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">cmd/api/main.go</code><pre><span class="k">import</span> <span class="m">&quot;example.com/shop/internal/pricing&quot;</span></pre></div></div>
         <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>go.mod module</b> <span>example.com/shop → repo root</span></p></div></div>
         <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">internal/pricing/pricing.go</code><span class="pill">changed in this PR</span></div></div>
-        <div class="routes"><small>checks routes for auth</small><pre>http.HandleFunc(<span class="s">&quot;/admin/users&quot;</span>, removeUser)</pre><div class="fwt"><span style="--c:#00ADD8"><span class="mono-ic">gin</span>gin</span><span style="--c:#00ADD8"><span class="mono-ic">chi</span>chi</span><span style="--c:#00ADD8"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/go/go-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">net/http</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>http.HandleFunc(<span class="s">&quot;/admin/users&quot;</span>, removeUser)</pre><div class="fwt"><span style="--c:#00ADD8"><span class="mono-ic">gin</span>gin</span><span style="--c:#00ADD8"><span class="mono-ic">chi</span>chi</span><span style="--c:#00ADD8"><img src="assets/devicon/go-original.svg" alt="" width="13" height="13" loading="lazy">net/http</span></div></div>
       </div>
       <div class="lp" role="tabpanel" id="lp-java" aria-labelledby="lt-java" hidden>
         <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/main/java/com/shop/api/OrderController.java</code><pre><span class="k">import</span> <span class="m">com.shop.pricing.PriceService</span>;</pre></div></div>
         <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package → directory</b> <span>com.shop.pricing → com/shop/pricing/</span></p></div></div>
         <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/main/java/com/shop/pricing/PriceService.java</code><span class="pill">changed in this PR</span></div></div>
-        <div class="routes"><small>checks routes for auth</small><pre>@<span class="k">DeleteMapping</span>(<span class="s">&quot;/users/{id}&quot;</span>)</pre><div class="fwt"><span style="--c:#B07219"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/spring/spring-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Spring</span><span style="--c:#B07219"><span class="mono-ic">JX</span>JAX-RS</span><span style="--c:#B07219"><span class="mono-ic">Jv</span>Javalin</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>@<span class="k">DeleteMapping</span>(<span class="s">&quot;/users/{id}&quot;</span>)</pre><div class="fwt"><span style="--c:#B07219"><img src="assets/devicon/spring-original.svg" alt="" width="13" height="13" loading="lazy">Spring</span><span style="--c:#B07219"><span class="mono-ic">JX</span>JAX-RS</span><span style="--c:#B07219"><span class="mono-ic">Jv</span>Javalin</span></div></div>
       </div>
       <div class="lp" role="tabpanel" id="lp-kt" aria-labelledby="lt-kt" hidden>
         <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/main/kotlin/com/shop/api/Routes.kt</code><pre><span class="k">import</span> <span class="m">com.shop.pricing.calculatePrice</span></pre></div></div>
         <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package → directory</b> <span>top-level functions included</span></p></div></div>
         <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/main/kotlin/com/shop/pricing/Pricing.kt</code><span class="pill">changed in this PR</span></div></div>
-        <div class="routes"><small>checks routes for auth</small><pre><span class="k">delete</span>(<span class="s">&quot;/users/{id}&quot;</span>) {</pre><div class="fwt"><span style="--c:#7F52FF"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/ktor/ktor-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Ktor</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre><span class="k">delete</span>(<span class="s">&quot;/users/{id}&quot;</span>) {</pre><div class="fwt"><span style="--c:#7F52FF"><img src="assets/devicon/ktor-original.svg" alt="" width="13" height="13" loading="lazy">Ktor</span></div></div>
       </div>
       <div class="lp" role="tabpanel" id="lp-cs" aria-labelledby="lt-cs" hidden>
         <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">Api/OrdersController.cs</code><pre><span class="k">using</span> <span class="m">Shop.Pricing</span>;</pre></div></div>
         <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>namespace</b> <span>files declaring Shop.Pricing whose types this file names</span></p></div></div>
         <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">Pricing/PriceService.cs</code><span class="pill">changed in this PR</span></div></div>
-        <div class="routes"><small>checks routes for auth</small><pre>[<span class="k">HttpDelete</span>(<span class="s">&quot;users/{id}&quot;</span>)]</pre><div class="fwt"><span style="--c:#178600"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/dotnetcore/dotnetcore-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">ASP.NET</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>[<span class="k">HttpDelete</span>(<span class="s">&quot;users/{id}&quot;</span>)]</pre><div class="fwt"><span style="--c:#178600"><img src="assets/devicon/dotnetcore-original.svg" alt="" width="13" height="13" loading="lazy">ASP.NET</span></div></div>
       </div>
       <div class="lp" role="tabpanel" id="lp-php" aria-labelledby="lt-php" hidden>
         <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">app/Http/Controllers/OrderController.php</code><pre><span class="k">use</span> <span class="m">App\Pricing\PriceService</span>;</pre></div></div>
         <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>composer.json PSR-4</b> <span>App\ → app/</span></p></div></div>
         <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">app/Pricing/PriceService.php</code><span class="pill">changed in this PR</span></div></div>
-        <div class="routes"><small>checks routes for auth</small><pre>Route::<span class="k">delete</span>(<span class="s">&#x27;/users/{id}&#x27;</span>, [UserController::class, <span class="s">&#x27;destroy&#x27;</span>]);</pre><div class="fwt"><span style="--c:#4F5D95"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/laravel/laravel-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Laravel</span><span style="--c:#4F5D95"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/symfony/symfony-original.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Symfony</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>Route::<span class="k">delete</span>(<span class="s">&#x27;/users/{id}&#x27;</span>, [UserController::class, <span class="s">&#x27;destroy&#x27;</span>]);</pre><div class="fwt"><span style="--c:#4F5D95"><img src="assets/devicon/laravel-original.svg" alt="" width="13" height="13" loading="lazy">Laravel</span><span style="--c:#4F5D95"><img src="assets/devicon/symfony-original.svg" alt="" width="13" height="13" loading="lazy">Symfony</span></div></div>
       </div>
       <div class="lp" role="tabpanel" id="lp-rb" aria-labelledby="lt-rb" hidden>
         <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">app/controllers/orders_controller.rb</code><pre>total = <span class="m">PriceCalculator</span>.call(order)</pre></div></div>
         <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>Zeitwerk autoload</b> <span>PriceCalculator → price_calculator.rb</span></p></div></div>
         <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">app/services/price_calculator.rb</code><span class="pill">changed in this PR</span></div></div>
-        <div class="routes"><small>checks routes for auth</small><pre><span class="k">delete</span> <span class="s">&#x27;/users/:id&#x27;</span> <span class="k">do</span></pre><div class="fwt"><span style="--c:#CC342D"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/rails/rails-plain.svg" alt="" width="13" height="13" loading="lazy" referrerpolicy="no-referrer">Rails</span><span style="--c:#CC342D"><span class="mono-ic">Si</span>Sinatra</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre><span class="k">delete</span> <span class="s">&#x27;/users/:id&#x27;</span> <span class="k">do</span></pre><div class="fwt"><span style="--c:#CC342D"><img src="assets/devicon/rails-plain.svg" alt="" width="13" height="13" loading="lazy">Rails</span><span style="--c:#CC342D"><span class="mono-ic">Si</span>Sinatra</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-swift" aria-labelledby="lt-swift" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">Sources/App/Checkout.swift</code><pre><span class="k">let</span> total = <span class="m">PriceCalculator</span>().total(cents: cents)</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>module scope</b> <span>no import: the file that declares PriceCalculator</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">Sources/App/PriceCalculator.swift</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>app.<span class="k">delete</span>(<span class="s">&quot;users&quot;</span>, <span class="s">&quot;:id&quot;</span>) { req <span class="k">in</span></pre><div class="fwt"><span style="--c:#F05138"><span class="mono-ic">va</span>Vapor</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-dart" aria-labelledby="lt-dart" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">lib/cart.dart</code><pre><span class="k">import</span> <span class="m">&#x27;package:shop/src/price.dart&#x27;</span>;</pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>pubspec.yaml name</b> <span>package:shop/ → lib/</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">lib/src/price.dart</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre>router.<span class="k">delete</span>(<span class="s">&#x27;/users/&lt;id&gt;&#x27;</span>, removeUser);</pre><div class="fwt"><span style="--c:#0175C2"><span class="mono-ic">sh</span>shelf_router</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-scala" aria-labelledby="lt-scala" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">src/main/scala/com/shop/orders/OrderService.scala</code><pre><span class="k">import</span> <span class="m">com.shop.pricing.{Money, PriceCalculator}</span></pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>package → directory</b> <span>com.shop.pricing → com/shop/pricing/</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">src/main/scala/com/shop/pricing/PriceCalculator.scala</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre><span class="k">case</span> <span class="k">DELETE</span> -&gt; Root / <span class="s">&quot;users&quot;</span> / IntVar(id) =&gt;</pre><div class="fwt"><span style="--c:#C22D40"><span class="mono-ic">h4</span>http4s</span></div></div>
+      </div>
+      <div class="lp" role="tabpanel" id="lp-ex" aria-labelledby="lt-ex" hidden>
+        <div class="step"><span class="dot"></span><div><small>reads</small><code class="path">lib/shop/checkout.ex</code><pre><span class="k">alias</span> <span class="m">Shop.Pricing</span></pre></div></div>
+        <div class="step rule"><span class="dot"></span><div><small>resolves by</small><p><b>module name</b> <span>the file that defines Shop.Pricing</span></p></div></div>
+        <div class="step hit"><span class="dot"></span><div><small>lands on</small><code class="path">lib/shop/pricing.ex</code><span class="pill">changed in this PR</span></div></div>
+        <div class="routes"><small>checks routes for auth</small><pre><span class="k">delete</span> <span class="s">&quot;/users/:id&quot;</span>, UserController, :delete</pre><div class="fwt"><span style="--c:#6E4A7E"><img src="assets/devicon/phoenix-original.svg" alt="" width="13" height="13" loading="lazy">Phoenix</span><span style="--c:#6E4A7E"><span class="mono-ic">pl</span>Plug</span></div></div>
       </div>
       </div>
     </div>
-    <p class="fine">Route and auth checks cover 20 frameworks across these languages. Logos belong to their owners. Icons from Devicon.</p>
+    <p class="fine">Route and auth checks cover 25 frameworks across these languages. Logos belong to their owners. Icons from Devicon.</p>
   </div>
 </section>
 
@@ -714,9 +746,10 @@ A src/services/discount.ts [core] +discount | 2 dependents
 
       - <span class="y-k">name</span>:<span class="y-s"> Install refract</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
-          <span class="y-k">REFRACT_GIT_URL</span>:<span class="y-s"> ${{ vars.REFRACT_GIT_URL }}</span>
+          <span class="y-k">REFRACT_VERSION</span>:<span class="y-s"> v0.1.0</span>
         <span class="y-k">run</span>:<span class="y-s"> |</span>
-          cargo install --locked --git &quot;$REFRACT_GIT_URL&quot; refract
+          curl -fsSL &quot;https://raw.githubusercontent.com/kirananto/refract/$REFRACT_VERSION/install.sh&quot; | sh
+          echo &quot;$HOME/.local/bin&quot; &gt;&gt; &quot;$GITHUB_PATH&quot;
 
       - <span class="y-k">name</span>:<span class="y-s"> Project the PR</span>
         <span class="y-k">env</span>:<span class="y-s"></span>
@@ -744,10 +777,11 @@ A src/services/discount.ts [core] +discount | 2 dependents
     <div class="sticky">
       <h2>Gate every PR in 60 seconds.</h2>
       <ul class="checks">
-        <li><code>refract init --ci</code> writes the GitHub workflow and an Agent Skill for Claude Code, Copilot and Cursor.</li>
+        <li><code>refract init --ci</code> writes the GitHub workflow and an Agent Skill for Claude Code, Copilot and Cursor. It installs a prebuilt binary and checks its SHA-256: nothing to compile.</li>
         <li>The workflow comments on every pull request and edits that comment as the PR changes.</li>
         <li><code>--fail-on critical</code> fails the check. Make it stricter with 1 repository variable.</li>
         <li>Exit codes: 0 clean, 1 gated, 2 refract itself failed.</li>
+        <li>Elsewhere: <code>--ci=gitlab</code> and <code>--ci=bitbucket</code> write the same check for those hosts, and <code>--hook</code> runs the gate before you push.</li>
       </ul>
     </div>
   </div>
@@ -805,7 +839,7 @@ A src/services/discount.ts [core] +discount | 2 dependents
         </div>
         <div><h4>Product</h4><ul><li><a href="#findings">What it finds</a></li><li><a href="#outputs">Outputs</a></li><li><a href="#languages">Languages</a></li><li><a href="demo/report.html">Live report</a></li></ul></div>
         <div><h4>Docs</h4><ul><li><a href="https://github.com/kirananto/refract#readme">README</a></li><li><a href="https://github.com/kirananto/refract#usage">CLI usage</a></li><li><a href="https://github.com/kirananto/refract#what-it-checks">What it checks</a></li><li><a href="https://github.com/kirananto/refract#accepting-findings">Accepting findings</a></li></ul></div>
-        <div><h4>Project</h4><ul><li><a href="https://github.com/kirananto/refract">Source</a></li><li><a href="https://github.com/kirananto/refract/issues">Issues</a></li><li><a href="https://github.com/kirananto/refract/commits">Changelog</a></li><li><a href="brand/">Brand kit</a></li></ul></div>
+        <div><h4>Project</h4><ul><li><a href="https://github.com/kirananto/refract">Source</a></li><li><a href="https://github.com/kirananto/refract/issues">Issues</a></li><li><a href="https://github.com/kirananto/refract/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="brand/">Brand kit</a></li></ul></div>
       </div>
       <div class="land-bottom"><span>© 2026 refract contributors. MIT licensed.</span><span>Built with Rust <code>std</code> and nothing else.</span></div>
       </div>
@@ -846,7 +880,7 @@ tabs.forEach((t,i)=>{t.addEventListener('click',()=>select(t));t.addEventListene
 // Motion, with anime.js. Only animates what carries meaning, plays once, and stays out of the way:
 // nothing is hidden until anime.js has loaded, and "reduce motion" turns all of it off.
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-if (!reduce) import('https://cdn.jsdelivr.net/npm/animejs@5.1.0/+esm').then(run).catch(() => {});
+if (!reduce) import('./assets/anime/anime-5.1.0.esm.js').then(run).catch(() => {});
 
 function run({ animate, stagger, createTimeline, svg, splitText, utils }) {
   const $ = (s, r = document) => r.querySelector(s);

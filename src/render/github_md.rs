@@ -116,7 +116,7 @@ fn mermaid(r: &Report) -> String {
         let _ = writeln!(o, "    c{i}[\"{}\"]", card_label(c));
     }
     if v.hidden_cards > 0 {
-        let _ = writeln!(o, "    cmore[\"+{} more\"]", plural(v.hidden_cards, "file", "files"));
+        let _ = writeln!(o, "    cmore[\"+{}\"]", plural(v.hidden_cards, "more file", "more files"));
     }
     o.push_str("  end\n");
 
@@ -131,7 +131,7 @@ fn mermaid(r: &Report) -> String {
             let _ = writeln!(o, "    d{i}[\"{label}\"]");
         }
         if v.hidden_dependents > 0 {
-            let _ = writeln!(o, "    dmore[\"+{} more\"]", plural(v.hidden_dependents, "file", "files"));
+            let _ = writeln!(o, "    dmore[\"+{}\"]", plural(v.hidden_dependents, "more file", "more files"));
         }
         o.push_str("  end\n");
     }

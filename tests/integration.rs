@@ -1090,9 +1090,9 @@ fn impact_map_accounts_for_every_dependent_in_the_headline() {
     let md = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "github-md"]);
     assert!(md.contains("2 other files depend on them"), "{md}");
     assert!(md.contains("<b>cart.ts</b>") && !md.contains("<b>checkout.ts</b>"), "only the direct importer is drawn: {md}");
-    assert!(md.contains("dmore[\"+1 file more\"]"), "the indirect dependent is accounted for: {md}");
+    assert!(md.contains("dmore[\"+1 more file\"]"), "the indirect dependent is accounted for: {md}");
     let svg = r.ok(&["--base", "HEAD~1", "--head", "HEAD", "--format", "svg"]);
-    assert!(svg.contains("+1 file more"), "{svg}");
+    assert!(svg.contains("+1 more file"), "{svg}");
 }
 
 /// A symbol whose body is unchanged under a new name is one rename, not a removal plus an

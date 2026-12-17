@@ -227,7 +227,7 @@ pub fn vendored_note(r: &Report) -> Option<String> {
     }
     let mut dirs: Vec<String> = r.vendored.iter().take(3).map(|(d, n)| format!("{d}/ {n}")).collect();
     if r.vendored.len() > 3 {
-        dirs.push(format!("+{} more", plural(r.vendored.len() - 3, "directory", "directories")));
+        dirs.push(format!("+{}", plural(r.vendored.len() - 3, "more directory", "more directories")));
     }
     Some(format!("{} not read ({})", plural(total, "vendored or generated file", "vendored or generated files"), dirs.join(", ")))
 }

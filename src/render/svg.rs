@@ -226,7 +226,7 @@ pub fn render(r: &Report) -> String {
         card(&mut o, r, c, y, v.links.iter().any(|l| l.from == k));
     }
     if v.hidden_cards > 0 {
-        let _ = writeln!(o, r#"<text class="foot" x="{LX}" y="{}">+{} more changed</text>"#, left_end - 10, plural(v.hidden_cards, "file", "files"));
+        let _ = writeln!(o, r#"<text class="foot" x="{LX}" y="{}">+{}</text>"#, left_end - 10, plural(v.hidden_cards, "more changed file", "more changed files"));
     }
     for (d, &y) in v.dependents.iter().zip(&dep_y) {
         dependent(&mut o, d, y);
@@ -235,7 +235,7 @@ pub fn render(r: &Report) -> String {
         let _ = writeln!(o, r#"<text class="foot" x="{RX}" y="{}">Nothing outside this PR is affected through imports.</text>"#, TOP + 18);
     }
     if v.hidden_dependents > 0 {
-        let _ = writeln!(o, r#"<text class="foot" x="{RX}" y="{}">+{} more</text>"#, right_end - 10, plural(v.hidden_dependents, "file", "files"));
+        let _ = writeln!(o, r#"<text class="foot" x="{RX}" y="{}">+{}</text>"#, right_end - 10, plural(v.hidden_dependents, "more file", "more files"));
     }
 
     issues(&mut o, r, issues_top);

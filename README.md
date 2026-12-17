@@ -12,6 +12,7 @@
   <a href="https://kirananto.github.io/refract/demo/report.html">Live report</a> ·
   <a href="#agent-setup-60-seconds">Agent setup</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://kirananto.github.io/refract/brand/">Brand kit</a>
 </p>
 
@@ -106,6 +107,7 @@ flowchart LR
     d3["<b>orders.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
     d4["<b>invoice.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
     d5["<b>pricing.test.ts</b><br/>uses calculatePrice<br/>❌ not updated"]
+    dmore["+1 more file"]
   end
   c2 --> c3
   c3 --> c6
@@ -121,6 +123,7 @@ flowchart LR
   class c2,c3,c4 high
   class c6 added
   class c5 modified
+  class dmore impacted
   class d0,d1,d2,d3,d4,d5 broken
   linkStyle 3,5,6,7,8,9 stroke:#ef4444,stroke-width:2.5px
 ```
@@ -388,26 +391,32 @@ the change) are in [CLAUDE.md](CLAUDE.md). What is planned next is in [ROADMAP.m
 
 ### Website and brand
 
-`docs/` is the [website](https://kirananto.github.io/refract/), served by GitHub Pages from `main`.
-It is static HTML with no build step, so a change is live once it is merged.
+`docs/` is the [website](https://kirananto.github.io/refract/), served by GitHub Pages from `main`,
+so a change is live once it is merged. The landing page is built from `site/`. It serves its own
+fonts, logos and scripts and makes no third-party requests.
 
 | Path | What it is |
 | --- | --- |
-| `docs/index.html` | The landing page |
+| `site/index.tpl.html` | The landing page's source |
+| `site/build.py` | Fills the template with real output (Python standard library only) |
+| `docs/index.html` | The built landing page |
 | `docs/demo/report.html` | A real `--format html` report for the test fixture |
 | `docs/assets/sample.svg` | A real `--format svg` map for the test fixture (also shown in this README) |
 | `docs/brand/` | The brand kit: logo, colours and type |
 | `docs/assets/brand/` | Logo, wordmark and glyph files |
+| `docs/assets/fonts/`, `devicon/`, `anime/` | IBM Plex (OFL-1.1), Devicon logos (MIT) and anime.js (MIT), each with its license |
 
-Every sample on the site is real output from the test fixture. When an output format changes,
-regenerate them and update the copies:
+Every sample on the site is real output from the test fixture. When an output format or the
+template changes, rebuild:
 
 ```bash
+mkdir -p /tmp/refract-sample
 REFRACT_SAMPLE_DIR=/tmp/refract-sample cargo test -- --ignored print_sample
+python3 site/build.py /tmp/refract-sample
 ```
 
-That writes `sample.md`, `sample.svg`, `sample.brief.txt` and `sample.html` to the directory (which
-must exist).
+The test writes the brief, the Markdown, the SVG, the HTML report, the SARIF and the workflows
+`refract init` generates; the script puts them into `docs/`.
 
 ## License
 
