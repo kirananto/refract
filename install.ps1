@@ -26,7 +26,11 @@ if ($env:REFRACT_BASE_URL) {
 $work = Join-Path ([IO.Path]::GetTempPath()) ("refract-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    Invoke-WebRequest -Uri "$base/$asset" -OutFile (Join-Path $work $asset) -UseBasicParsing
+    try {
+        Invoke-WebRequest -Uri "$base/$asset" -OutFile (Join-Path $work $asset) -UseBasicParsing
+    } catch {
+        throw "refract install: could not download $base/$asset`n  The release may not have a build for Windows: see https://github.com/$repo/releases`n  To build it instead: cargo install --locked --git https://github.com/$repo"
+    }
     Invoke-WebRequest -Uri "$base/SHA256SUMS" -OutFile (Join-Path $work 'SHA256SUMS') -UseBasicParsing
 
     $want = $null

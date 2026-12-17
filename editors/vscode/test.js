@@ -84,8 +84,8 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   assert.strictEqual(state.panels.length, 1);
   assert.strictEqual(panel.revealed, 1);
 
-  // A save redraws it.
-  fs.writeFileSync(path.join(repo, "extra.ts"), "export const extra = 1;\n");
+  // A save redraws it. The new file uses the changed one: a file with no link is not drawn.
+  fs.writeFileSync(path.join(repo, "extra.ts"), "import { total } from './price';\nexport const extra = total(1, 'EUR');\n");
   state.onSave();
   await wait(1500);
   assert.match(panel.webview.html, /extra\.ts/, "the new file appears after a save");

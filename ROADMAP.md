@@ -60,14 +60,6 @@ Every item has to fit these. They are why refract is fast, safe to run in CI and
 
 ## Now
 
-### Publish `v0.1.0`
-
-The tag is pushed and the Linux and Windows binaries are built. The release is published when the
-macOS builds finish, and until then `install.sh`, `install.ps1` and the CI configurations
-`refract init` writes download a file that is not there.
-
-*Done when:* the install command on the website works on a clean Linux, macOS and Windows machine.
-
 ### Does a review from the brief find what a review from the diff finds?
 
 The backtest left a ready set of cases: 411 changes that were later reverted, each with a revert
@@ -249,7 +241,8 @@ These would break a ground rule, or put refract where it should not be.
   A key that points at a secret (`[%key:common::data::password%]`) is not one.
 - Unprotected routes, judged by each route's own registration, class or router group.
 - Dangerous calls in every supported language's own idiom, destructive migrations, new packages,
-  new import cycles, untested reach.
+  new import cycles (a Python import inside a function or under `if TYPE_CHECKING:` closes
+  none), untested reach.
 - Test hints: which tests use each changed function, and which changed functions no test uses.
 
 **Workflow**
@@ -275,6 +268,8 @@ These would break a ground rule, or put refract where it should not be.
 - A release workflow that builds binaries for Linux, macOS and Windows on each tag, with SHA-256
   checksums, and `install.sh` / `install.ps1` that verify them.
 - The generated CI configurations download that binary instead of compiling.
+- Published releases: `v0.1.0` and `v0.2.0`, with builds for Linux (x86-64, arm64), macOS (Intel,
+  Apple silicon) and Windows. The install command was run on an Apple silicon Mac.
 - An MIT `LICENSE` file.
 
 **Speed**

@@ -1,6 +1,6 @@
 [package]
 name = "refract"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Zero-dependency visual PR projection: risk score, blast radius, findings and diagrams from a git diff"
 license = "MIT"
